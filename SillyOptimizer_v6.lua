@@ -834,6 +834,17 @@ local EN = { -- EN_DICT
 	["Cor do contorno ou do preenchimento"] = "Outline or fill color",
 	["Opacidade do preenchimento"] = "Fill opacity",
 	["Só vale no modo Preenchido"] = "Only in Filled mode",
+	["Contorno dos jogadores através das paredes"] = "Player outline through walls",
+	["Preenchimento dos jogadores através das paredes"] = "Player fill through walls",
+	["Caixa 2D ao redor de cada jogador"] = "2D box around each player",
+	["Nome e distância acima de cada jogador"] = "Name and distance above each player",
+	["Linhas da parte de baixo da tela até cada jogador"] = "Lines from the bottom of the screen to each player",
+	["Escolha a cor deste efeito"] = "Pick this effect's color",
+	["Quanto o efeito aparece"] = "How visible the effect is",
+	["Cor"] = "Color",
+	["Verde"] = "Green",
+	["Azul"] = "Blue",
+	["Roxo"] = "Purple",
 	["GALERIA"] = "GALLERY",
 	["Noite neon"] = "Neon night",
 	["Dia limpo"] = "Clear day",
@@ -1001,7 +1012,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { mode = 1, color = 1, alpha = 2 },
+	hl = { oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -3215,69 +3226,266 @@ Ext.run(function()
 		FOV.cam, FOV.orig = nil, nil
 	end
 
-	-- wallhack (ESP) com Highlight, aparece através das paredes
-	local HL_COLORS = { { "Salmão", C.Salmon }, { "Pêssego", C.Peach }, { "Amarelo", C.Gold }, { "Rosa", C.Pink }, { "Branco", C.White } }
-	local HL_ALPHA = { 0.2, 0.35, 0.5 }
+	-- ESP: Outline e Highlight (mesmo Highlight), Box, Nametag e Lines, cada um com cor e opacidade próprias
+	local HL_COLORS = {
+		{ "Salmão", C.Salmon }, { "Pêssego", C.Peach }, { "Amarelo", C.Gold }, { "Rosa", C.Pink },
+		{ "Branco", C.White }, { "Verde", C.Good }, { "Azul", rgb(140, 190, 255) }, { "Roxo", rgb(196, 160, 255) },
+	}
+	local HL_ALPHA = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
 	Ext.HL_COLORS, Ext.HL_ALPHA = HL_COLORS, HL_ALPHA
-	local HLS = { list = setmetatable({}, { __mode = "k" }), conns = {} }
+	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
+	local ESP_PARTS = { "hl", "tag", "box", "line" }
+	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
+
+	local function espCol(k)
+		local c = HL_COLORS[Ext.hl[k .. "Color"]] or HL_COLORS[1]
+		return c[2]
+	end
+	local function espTr(k)
+		return 1 - (HL_ALPHA[Ext.hl[k .. "Alpha"]] or 1)
+	end
+	local function espAny()
+		return Active.vis_outline or Active.vis_highlight or Active.vis_box or Active.vis_name or Active.vis_lines
+	end
+	local function drop(it, k)
+		if it[k] then
+			it[k]:Destroy()
+			it[k] = nil
+		end
+	end
+
 	local function hlStyle(h)
-		local col = HL_COLORS[Ext.hl.color][2]
 		h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		if Ext.hl.mode == 1 then
-			h.FillTransparency = 1
-			h.OutlineTransparency = 0
-			h.OutlineColor = col
+		h.FillColor = espCol("f")
+		h.FillTransparency = Active.vis_highlight and espTr("f") or 1
+		h.OutlineColor = espCol("o")
+		h.OutlineTransparency = Active.vis_outline and espTr("o") or 1
+	end
+
+	-- cria, atualiza ou remove cada parte do jogador conforme os recursos ligados
+	local function espSync(it)
+		local char = it.char
+		local alive = char ~= nil and char.Parent ~= nil
+		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
+
+		if alive and (Active.vis_outline or Active.vis_highlight) then
+			if not (it.hl and it.hl.Parent) then
+				drop(it, "hl")
+				local h = Instance.new("Highlight")
+				h.Name = "SillyHighlight"
+				h:SetAttribute("SillyFx", true)
+				h.Adornee = char
+				h.Parent = char
+				it.hl = h
+			end
+			hlStyle(it.hl)
 		else
-			h.FillColor = col
-			h.FillTransparency = 1 - HL_ALPHA[Ext.hl.alpha]
-			h.OutlineTransparency = 1
+			drop(it, "hl")
+		end
+
+		if root and Active.vis_name then
+			if not (it.tag and it.tag.Parent and it.tag.Adornee == root) then
+				drop(it, "tag")
+				local label = make("TextLabel", {
+					BackgroundTransparency = 1,
+					Size = UDim2.fromScale(1, 1),
+					Font = F.Bold,
+					TextSize = 13,
+					Text = it.name,
+					TextStrokeColor3 = C.Black,
+				})
+				it.tag = make("BillboardGui", {
+					Name = "SillyNametag",
+					Adornee = root,
+					AlwaysOnTop = true,
+					LightInfluence = 0,
+					ResetOnSpawn = false,
+					MaxDistance = math.huge,
+					Size = UDim2.fromOffset(180, 18),
+					StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0),
+					Parent = char,
+				}, { label })
+				it.tag:SetAttribute("SillyFx", true)
+				it.label = label
+			end
+			it.label.TextColor3 = espCol("n")
+			it.label.TextTransparency = espTr("n")
+			it.label.TextStrokeTransparency = 0.4 + espTr("n") * 0.6
+		else
+			drop(it, "tag")
+			it.label = nil
+		end
+
+		if Active.vis_box and ESP.gui then
+			if not (it.box and it.box.Parent) then
+				drop(it, "box")
+				local st = make("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+				it.box = make("Frame", { Name = "Box", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = ESP.gui }, { st })
+				it.boxStroke = st
+			end
+			it.boxStroke.Color = espCol("b")
+			it.boxStroke.Transparency = espTr("b")
+		else
+			drop(it, "box")
+			it.boxStroke = nil
+		end
+
+		if Active.vis_lines and ESP.gui then
+			if not (it.line and it.line.Parent) then
+				drop(it, "line")
+				it.line = make("Frame", { Name = "Line", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false, Parent = ESP.gui })
+			end
+			it.line.BackgroundColor3 = espCol("l")
+			it.line.BackgroundTransparency = espTr("l")
+		else
+			drop(it, "line")
 		end
 	end
-	local function hlChar(char)
-		if HLS.list[char] then
-			HLS.list[char]:Destroy()
-		end
-		local h = Instance.new("Highlight")
-		h.Name = "SillyHighlight"
-		h:SetAttribute("SillyFx", true)
-		h.Adornee = char
-		hlStyle(h)
-		h.Parent = char
-		HLS.list[char] = h
-	end
-	local function hlPlr(plr)
-		if plr == LocalPlayer then
+
+	-- Box e Lines seguem a câmera todo frame; o texto da Nametag atualiza 5 vezes por segundo
+	local function espStep(dt)
+		local cam = Workspace.CurrentCamera
+		if not cam then
 			return
 		end
+		local vp, camPos = cam.ViewportSize, cam.CFrame.Position
+		ESP.acc += dt
+		local doName = ESP.acc >= 0.2
+		if doName then
+			ESP.acc = 0
+		end
+		for _, it in pairs(ESP.items) do
+			local char = it.char
+			local root = char and char.Parent and char:FindFirstChild("HumanoidRootPart")
+			local rp = root and root.Position
+			local c = rp and cam:WorldToViewportPoint(rp)
+			local show = c ~= nil and c.Z > 0 and math.abs(c.X) < 1e4 and math.abs(c.Y) < 1e4
+			if it.box then
+				if show then
+					local t = cam:WorldToViewportPoint(rp + BOX_TOP).Y
+					local b = cam:WorldToViewportPoint(rp + BOX_BOTTOM).Y
+					local h = math.abs(b - t)
+					local w = h * 0.55
+					it.box.Position = UDim2.fromOffset(c.X - w / 2, math.min(t, b))
+					it.box.Size = UDim2.fromOffset(w, h)
+				end
+				it.box.Visible = show
+			end
+			if it.line then
+				if show then
+					local fx, fy = vp.X / 2, vp.Y
+					local dx, dy = c.X - fx, c.Y - fy
+					it.line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 2)
+					it.line.Position = UDim2.fromOffset(fx + dx / 2, fy + dy / 2)
+					it.line.Rotation = math.deg(math.atan2(dy, dx))
+				end
+				it.line.Visible = show
+			end
+			if doName and it.label and rp then
+				it.label.Text = it.name .. " · " .. math.floor((camPos - rp).Magnitude) .. "m"
+			end
+		end
+	end
+
+	local function espChar(plr, char)
+		local it = ESP.items[plr]
+		if not it then
+			return
+		end
+		drop(it, "hl")
+		drop(it, "tag")
+		it.char = char
+		espSync(it)
+		task.spawn(function()
+			char:WaitForChild("HumanoidRootPart", 10)
+			if ESP.items[plr] == it and it.char == char then
+				espSync(it)
+			end
+		end)
+	end
+	local function espTrack(plr)
+		if plr == LocalPlayer or ESP.items[plr] then
+			return
+		end
+		local it = { plr = plr, name = plr.DisplayName ~= "" and plr.DisplayName or plr.Name }
+		ESP.items[plr] = it
+		it.conn = plr.CharacterAdded:Connect(function(ch)
+			espChar(plr, ch)
+		end)
 		if plr.Character then
-			hlChar(plr.Character)
+			espChar(plr, plr.Character)
 		end
-		table.insert(HLS.conns, plr.CharacterAdded:Connect(hlChar))
 	end
-	local function hlOn()
-		for _, plr in ipairs(Players:GetPlayers()) do
-			hlPlr(plr)
+	local function espUntrack(plr)
+		local it = ESP.items[plr]
+		if not it then
+			return
 		end
-		table.insert(HLS.conns, Players.PlayerAdded:Connect(hlPlr))
-		return true
+		ESP.items[plr] = nil
+		if it.conn then
+			it.conn:Disconnect()
+		end
+		for _, k in ipairs(ESP_PARTS) do
+			drop(it, k)
+		end
 	end
-	local function hlOff()
-		for _, c in ipairs(HLS.conns) do
+	local function espStop()
+		if ESP.rconn then
+			ESP.rconn:Disconnect()
+			ESP.rconn = nil
+		end
+		for _, c in ipairs(ESP.conns) do
 			c:Disconnect()
 		end
-		table.clear(HLS.conns)
-		for _, h in pairs(HLS.list) do
-			pcall(function()
-				h:Destroy()
-			end)
+		table.clear(ESP.conns)
+		for plr in pairs(ESP.items) do
+			espUntrack(plr)
 		end
-		table.clear(HLS.list)
+		if ESP.gui then
+			ESP.gui:Destroy()
+			ESP.gui = nil
+		end
 	end
-	function Ext.hlRestyle()
-		for _, h in pairs(HLS.list) do
-			if h.Parent then
-				hlStyle(h)
+	-- chamado ao ligar ou desligar qualquer recurso do ESP
+	local function espUse()
+		if not espAny() then
+			espStop()
+			return true
+		end
+		if not ESP.gui then
+			ESP.gui = make("ScreenGui", {
+				Name = "SillyEsp",
+				ResetOnSpawn = false,
+				IgnoreGuiInset = true,
+				ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+				DisplayOrder = 900,
+			})
+			mount(ESP.gui)
+		end
+		if #ESP.conns == 0 then
+			for _, plr in ipairs(Players:GetPlayers()) do
+				espTrack(plr)
 			end
+			table.insert(ESP.conns, Players.PlayerAdded:Connect(espTrack))
+			table.insert(ESP.conns, Players.PlayerRemoving:Connect(espUntrack))
+		end
+		for _, it in pairs(ESP.items) do
+			espSync(it)
+		end
+		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_name
+		if needLoop and not ESP.rconn then
+			ESP.acc = 1
+			ESP.rconn = RunService.RenderStepped:Connect(espStep)
+		elseif not needLoop and ESP.rconn then
+			ESP.rconn:Disconnect()
+			ESP.rconn = nil
+		end
+		return true
+	end
+	local ESP_CUSTOM = { on = espUse, off = espUse }
+	function Ext.hlRestyle()
+		for _, it in pairs(ESP.items) do
+			espSync(it)
 		end
 	end
 
@@ -3357,17 +3565,16 @@ Ext.run(function()
 			  return { CameraMaxZoomDistance = Ext.zoom }
 		  end } } },
 
-		{ id = "vis_highlight", cat = "JOGADORES", title = "Wallhack (ESP)",
-		  desc = "Mostra os jogadores através das paredes e de longe",
-		  choices = { 1, 2 }, choiceIndex = 1,
-		  fmt = function(v)
-			  return v == 1 and T("Contorno") or T("Preenchido")
-		  end,
-		  onChoice = function(v)
-			  Ext.hl.mode = v
-			  Ext.hlRestyle()
-		  end,
-		  custom = { on = hlOn, off = hlOff } },
+		{ id = "vis_outline", cat = "JOGADORES", title = "Outline",
+		  desc = "Contorno dos jogadores através das paredes", custom = ESP_CUSTOM },
+		{ id = "vis_highlight", cat = "JOGADORES", title = "Highlight",
+		  desc = "Preenchimento dos jogadores através das paredes", custom = ESP_CUSTOM },
+		{ id = "vis_box", cat = "JOGADORES", title = "Box",
+		  desc = "Caixa 2D ao redor de cada jogador", custom = ESP_CUSTOM },
+		{ id = "vis_name", cat = "JOGADORES", title = "Nametag",
+		  desc = "Nome e distância acima de cada jogador", custom = ESP_CUSTOM },
+		{ id = "vis_lines", cat = "JOGADORES", title = "Lines",
+		  desc = "Linhas da parte de baixo da tela até cada jogador", custom = ESP_CUSTOM },
 	}
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
 		register(opt)
@@ -8753,36 +8960,45 @@ Ext.run(function()
 		end
 	end
 
-	-- VISUAL: wallhack (ESP) com cor e opacidade
+	-- VISUAL: ESP separado em Outline, Highlight, Box, Nametag e Lines, cada um com cor e opacidade
 	collect(1, function()
-		buildCat("JOGADORES")
-		-- cor e opacidade do destaque
-		local colorRow = Row(body, nextOrder(), { title = "Cor do destaque", desc = "Cor do contorno ou do preenchimento", accent = A, rightWidth = 150, pressable = false })
-		Ext.hlColorStepper = Stepper(colorRow.frame, {
-			choices = { 1, 2, 3, 4, 5 },
-			index = Ext.hl.color,
-			fmt = function(v)
-				return T(Ext.HL_COLORS[v][1])
-			end,
-			onChange = function(v)
-				Ext.hl.color = v
-				Ext.hlRestyle()
-				scheduleSave()
-			end,
-		}, A, 16)
-		local alphaRow = Row(body, nextOrder(), { title = "Opacidade do preenchimento", desc = "Só vale no modo Preenchido", accent = A, rightWidth = 150, pressable = false })
-		Ext.hlAlphaStepper = Stepper(alphaRow.frame, {
-			choices = { 1, 2, 3 },
-			index = Ext.hl.alpha,
-			fmt = function(v)
-				return math.floor(Ext.HL_ALPHA[v] * 100 + 0.5) .. "%"
-			end,
-			onChange = function(v)
-				Ext.hl.alpha = v
-				Ext.hlRestyle()
-				scheduleSave()
-			end,
-		}, A, 16)
+		Ext.hlSteppers = {}
+		for _, f in ipairs({
+			{ "vis_outline", "o", "OUTLINE" }, { "vis_highlight", "f", "HIGHLIGHT" }, { "vis_box", "b", "BOX" },
+			{ "vis_name", "n", "NAMETAG" }, { "vis_lines", "l", "LINES" },
+		}) do
+			local id, k = f[1], f[2]
+			Section(body, nextOrder(), f[3], A)
+			optionRow(body, nextOrder(), G.ById[id], A, function(v)
+				setOptions({ [id] = v })
+			end)
+			local colorRow = Row(body, nextOrder(), { title = "Cor", desc = "Escolha a cor deste efeito", accent = A, rightWidth = 150, pressable = false })
+			Ext.hlSteppers[k .. "Color"] = Stepper(colorRow.frame, {
+				choices = { 1, 2, 3, 4, 5, 6, 7, 8 },
+				index = Ext.hl[k .. "Color"],
+				fmt = function(v)
+					return T(Ext.HL_COLORS[v][1])
+				end,
+				onChange = function(v)
+					Ext.hl[k .. "Color"] = v
+					Ext.hlRestyle()
+					scheduleSave()
+				end,
+			}, A, 16)
+			local alphaRow = Row(body, nextOrder(), { title = "Opacidade", desc = "Quanto o efeito aparece", accent = A, rightWidth = 150, pressable = false })
+			Ext.hlSteppers[k .. "Alpha"] = Stepper(alphaRow.frame, {
+				choices = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
+				index = Ext.hl[k .. "Alpha"],
+				fmt = function(v)
+					return math.floor(Ext.HL_ALPHA[v] * 100 + 0.5) .. "%"
+				end,
+				onChange = function(v)
+					Ext.hl[k .. "Alpha"] = v
+					Ext.hlRestyle()
+					scheduleSave()
+				end,
+			}, A, 16)
+		end
 	end)
 
 	-- MOVEMENT: WalkSpeed e Fly em caixas com controle deslizante; Infinite Jump e NoClip em caixas simples
@@ -10014,8 +10230,9 @@ local function applyPrefsToUI()
 	if Ext.shotHideStepper then
 		Ext.shotHideStepper.Set(Prefs.shotHide, true)
 	end
-	Ext.hlColorStepper.Set(Ext.hl.color, true)
-	Ext.hlAlphaStepper.Set(Ext.hl.alpha, true)
+	for k, st in pairs(Ext.hlSteppers) do
+		st.Set(Ext.hl[k], true)
+	end
 	refreshKeyCap()
 	applyHudPrefs()
 	Ext.applyFab()
