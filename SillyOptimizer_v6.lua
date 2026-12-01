@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "6.8"
+local VERSION = "6.9"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -220,6 +220,18 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Nova sub-aba Movement em EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump e NoClip"] = "New Movement sub-tab in EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump and NoClip",
+	["Sub-abas do Universal reordenadas: Visual, Movement e Câmera"] = "Universal sub-tabs reordered: Look, Movement and Camera",
+	["Novo controle deslizante preciso: arraste, ajuste fino puxando para longe da barra, botões - e + e campo numérico"] = "New precise slider: drag, fine-tune by pulling away from the bar, - and + buttons and a number field",
+	["Novos ícones de movimento, voo, pulo e NoClip"] = "New movement, flight, jump and NoClip icons",
+	["VELOCIDADE"] = "SPEED",
+	["VOO"] = "FLIGHT",
+	["OUTROS"] = "OTHER",
+	["Quantia de boost"] = "Boost amount",
+	["Corre mais rápido (o padrão do Roblox é 16)"] = "Run faster (Roblox default is 16)",
+	["Voa pelo mapa · Espaço sobe, Ctrl desce"] = "Fly around the map · Space goes up, Ctrl goes down",
+	["Pula de novo no ar, quantas vezes quiser"] = "Jump again in mid-air, as many times as you like",
+	["Atravessa paredes e chão · use com Fly"] = "Walk through walls and floor · use with Fly",
 	["Universal ganhou sub-abas próprias: Câmera e Visual"] = "Universal now has its own sub-tabs: Camera and Look",
 	["Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera"] = "Camera options (FOV, no-collision camera and zoom) left the Look tab and now live in EXPLOITS › Universal › Camera",
 	["Destaque de jogadores virou Wallhack (ESP) e agora fica em EXPLOITS › Universal › Visual"] = "Player highlight became Wallhack (ESP) and now lives in EXPLOITS › Universal › Look",
@@ -1020,6 +1032,10 @@ local ICON_DATA = {
 	sparkle = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAAEiklEQVR4nO3c3YtVVRjH8d+KVCJHSVKjNG9CU3PqxurGwqJS0LoJuoiCLoIggqgbCXqhvyC6rahLc6K30V6ueiXSqbQJnQwvjCgIysYZC8aZ6dvNs3FzOnM8Z/bLOuvs5wMb9pw57PXsZ52z9l4v+0jOOeecc84555xLBHAVsCZ2HEVcEjuAgoZtS9YgVMC22EEUcWnsAAq6SdJ87CCKSL0Cdkiaix1EIwHruGBd7HgWK+VrwM7c/m0R4ygk5Qq4N7e/N2IczQMsA6ZyTdAksDR2XIuR6jfgbklDub9XSrozYjzNArzL/x2IHVcjAGuB820qYCbFYYkUm6DHJS1p8/pSSY9FiKc5gJXAmTaf/syfwFAXh+obqX0DnpR0RYf/r5L0RI3xNAewHjjX4dOf+RvYEDvegQO83UXyMyOx4x0owCM9JD/zUOy4BwKwucump9U0sDF2/EkDVgMnF5H8zClgbezzSBIwBHxTIPmZI8Dy2OeTFOvtlpH8zFiKveQorM0/VWLyMyeBTbHPr68BDy/ygtutf4BHY59n3wE2AO9UmPhWbwHrY593dDa287z1Xut2DngWWBE7D7WzFW0vAn9FSHyrM8ALA3+7atOIe62paTeeH9t5G+7YAyyrKy+hyoNbO7tT0h5Ju1qmEfvZtKSPJI1K+jSE8EtVBZVWAfYVHpZ0o61Y2yHp2rKOH9nPkr6QdEzSuKTxEMLvZRy4zPkAbJu3bZBWrM1L+te27DxLUXUTdI2k223dzm5bvZCCSUkfWhP0WQjht9gBFQYsAXYDIzaB3m9mgAPALqDdnPPgANYAz9kcbmx/WH9gdey81M5GPJ+pePhhIVPAPh8pvbDSeaTG5O+365PLA+63dZ5VmQIejH2efQ3YWHAWbCETwHWxzy8JwCrgqxKTf6SRF9kigOWWuKK+9gvtIgFXAj8WSP5PPhVZELDJlpj06qy3+SUBHlhEBfjdTpl67Cfsjx3vwLHOWjdN0ZR3sipiYzYXsy92nAMLWOEPaEQUQpiS9HKHt7wUQpiuMaTmGbSH9JK0wCKuN2PH1Ri2dKTVPbHjagxbY3Q2l/zJVKcRk7oIZ0IIM5I+zr10KIQwW3W51he5usxjJlkBZjS3f6imMrfbVpqUK+CT3P7nNZV5i6Sbayqr/wGngVM1lncCmCjzmKn/ZtyXdf1oHzAsabPtbw0hHC/juCk3QZJ0VNJ3NZX1dG7/qZrK7G/AXcAdNZRzAzCXu+2dA7ZUXW7fs2GJSh+ssLnpH9p0/E408umaOlnyP+gw+nrQJ/wrYs1Ou09+q++9OSoRsA14o6XNv5g54HWg59+xrvT5gBTY9OV2SbdKuk/S9QUPOSHpPUmHJY2FEH7t9ObUb0PLgD35Ml9Sn6L1aRrXC2Ar8FqPTdAs8KpfC0oEbAHGu0j+UaBos+XasdvQgx2SPwpcHjvOgQZcBnzbJvnHPPk1seYof02Y9WanZnafn3kldjyNYx20jN/txAAcB8bLPGbqEzJ1e986WKXxCujN4bJn4LwCejPmwwvOOeecc84551wR/wH4NcdDtF9GkAAAAABJRU5ErkJggg==",
 	key = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAAEaUlEQVR4nO2bzWteRRSHz02sUtsoSFuwSXGXjctW020F7VYptPix9W9wI8WNtbrTbvxYCDVQLEasC8GFuharO4W6MI1tLdgobbXQguZxcwIhJu+ZuTP3nbn3PQ9kk5l3zpnfuXfumXPnijiO4ziOEwwwDywBt/VvCZgv7ddEACwAN/k/f3oQOmaE+OsslfZxsASID3CrtJ+DJFB8D0AXRIjvS1BuIsX3h3BOgIMqagg3gYXSPg8GF78gLn5BXPyCuPgFcfEL4uIXJDLPd/Fz4uIXxMUvSG3iT3U5eG2omF+KyMOlfZk4Iq98X4JykiC+ByGVyDzfCsLh0vPpFRnF9yDE0iLbqSYz6j1tUs3a0tPekiKkv4JMJMdV7C/hW5JzCRnnMZRB7IRz73CbpvlWRI6KiJ/zsehyh+tHEQ3GscP1w7jbkEH8mCD4cfSN+A63IB3ucIssKU2XgwNTIrIgIkdE5KCIzIvIrIjs1i5/i8hvInJJRL4Xka9E5Lumada2GS8m27mlmYxE/ObTpmmOhc+wUoADwGngaovl4Ir+dm7TmOPY4fY77QT2AO8B91oIv5l7wLs65rh2uP0NAPAC8EcG4bcS9E5E35Qdbv/yemAH8H4msVMIqlAOKq8HHgS+KCD2ZqLKw4PI6/XK7534g6FPy87g0AduDL8Ap4Cngf169+wAZvV/bwDLkWPemVTx90ZkO8vAcd2QWeNOASeAy4FjrwK7rXEHh+b5IZwFdrUYfwb4LNDGyW5mWSm6ww3ZZL0FtC5z6N3wQYCd28C+vLOsGC0RWJxNEX+DrSngQoC9U3lmVznAdEBtZ7nNsjPC5gxwzbD5a8gzpvcAhwOuxuMd2H05wO6Tue2Oi5gr5ymjfVlEPkn0Zys+FJEVo4/lW7XEBOCQ0X5uuzp+Ck3T/CMiHxvdLN+qJSYAVq3km0RfRvG10d6vOs4GYgLwqNH+U6Ivo/jRaLd8q5aYAFi7ztVEX0Zxw2if6dB2pww/faucmAD8ZbTvSfRlFHuNdsu3aokJwHWj/fFEX1LGtnyrlpgA/Gy0H0n0ZRRWnn+pQ9udEhOAi0b7812UBIBpETlhdLN86z/6MtvCEqqN3ZcC7D6R2251aHXyiiHEZSBbSgg8pMW2Uaz0uRgX7LiWGRaNbo+JyEc5BNExFkXkgNF1sYsSSJUAc4EvZN5OCYLebe8E2LkLzOadZeXoccEQLrRZjnTZ+TzQxpluZlkxelZzNVCga1rPvy9g3GngxYDnzDq/A4+MZ9aVARwD1gKFQh+Up4FndBm7H3hA3zEfBd7UPqH8CzxbWoeiAK9FCJabV0vPvzhAA5wrIP5Sjpf+gwDYCZwfo/jngZ2l510Veie8outyV6zpM6S3G67OAZ4Drncg/o2Jf+CGAuwCTuqJtVTuAmcmNtVMAdinp6GtOs5WrACvA/tLz2McjOMz1UNaz1//THVu02eqV/Vdw0X9TPWHiantOI7jOI7jOI7jOI7jOI7jOI7jOM7g+Q+d/nW9B3l4sQAAAABJRU5ErkJggg==",
 	activity = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAADLElEQVR4nO3cQU4UQRTG8VckJrgzcAJJ9AZ4AjbEGFe6RXSjrr2EBzC4Iq41REmQlR5AvIJ4AkKMC4kY+LtpDBlnul4XVVMz3d8vYcNUp19Xzbx+/aYyZiIiIiIiIiIiIiIiIiIiIgUBt4Ed4GfztwPcrh3XIDSTf8z/joFbtePrPeDDmMm/8LZ2fL0GrABnLQtwCizVjrOkhcrnfxaJ4ZqZ3Z9iPMMBLAJHLe/+C/u1Y+0l4JFj8nufhmqmoOfOcUpDuQF3nO9+paESgDcdF6DXaWiqgGXgpOMCAGzWjr2EGveAJ2a2mHDcgwKxDAuwABwmvPt7m4am/QlYN7OVxGN7WQ1NewG8peckSkOpHH0fgG9DS0PT/ATE+j7nZvbQzE5bxvQyDRUHXHf0ffaasfuRcXoo68rZ91lvxm4OLQ0VBxxEJvUQWGjG3gB+R8b38qGsCGff58XIMUpDuTj6Pr+A5ZFjlIZycPZ9tsccN5g0VLoM9fR9tkb/EUL4YWafI8cN56FsZN9OTgct58yehgpex2V59zW17NvJYaPlvEvNJLdxp6HC1zHOcZZFaFazhCPgeuTc2aqhyP6jUnZicXnuAWvei+xoO4RwEhnzLvL6micNAStmdq9beFlE567Wl/LnZvbaMW7XzP60vO7tDT2dgT1QY3mC+lTgvHshhO+xQSGEY8f5W6shYNHMHneOMI+rz12Bm1enm9NVqyFgI2PsXeS5CVu+8i2pPLtqNeToQ+XWv+31qdVQSh9KxkhNQyl9KBkjpTeU2oeatpkszUYl9oaS+lAyQZc05Nx/9KX2Nc2VLmkIuBsZR1sfSibwVkPAx8i4o+YBTbpwpqFVx/6jl7WvZS45H8pim7vOmuacpHCkoZi92tdw2VyUoSNiLeqYV5niGCZnNTTJv/1Hs2KmgvFwPpRNshVCOM8c0vA4qqFx1PfJJTENVe/79EpCNbRaO+Zx5u4ecEmXaugghPC1YCzD0zENqe9TgjMNRfcf1TTPKcicaciz/0hSONLQGXCzdpy9BrxvWYDd2vH1XuRH//qzNWSW6WcvRURERERERERERERERERkFv0F8TEPu1wqD8gAAAAASUVORK5CYII=",
+	move = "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",
+	plane = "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",
+	arrowup = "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",
+	ghost = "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",
 	camera = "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",
 	knife = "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",
 }
@@ -5309,6 +5325,10 @@ function Ext.drawIcon(parent, kind, size)
 		part(0, 0, 18, 18, "full")
 		part(0, 0, 11, 11, "full", 0, true)
 		part(0, 0, 5, 5, "full", 0, false, true)
+	elseif kind == "move" then -- movimento (setas em cruz)
+		part(0, 0, 17, 3, "full")
+		part(0, 0, 3, 17, "full")
+		part(0, 0, 7, 7, 2, 45)
 	elseif kind == "camera" then -- câmera
 		part(0, 2, 20, 14, 3.5)
 		part(-3, -6, 7, 3.5, 1.5)
@@ -5759,6 +5779,247 @@ local function optionRow(parent, order, opt, accent, onToggle)
 	G.OptionRows[opt.id] = r
 	return r
 end
+
+--------------------------------------------------------------------------
+-- MOVIMENTO (EXPLOITS › Universal › Movement): WalkSpeed, Fly, Infinite Jump e NoClip
+--------------------------------------------------------------------------
+Ext.mv = { speed = 50, flySpeed = 60 }
+
+-- velocidade do voo: entrada relativa à câmera (x direita, y sobe, z trás), com a diagonal limitada à velocidade
+function Ext.mvVelocity(look, right, x, y, z, speed)
+	local dir = right * x + look * -z + Vector3.new(0, y, 0)
+	if dir.Magnitude > 1 then
+		dir = dir.Unit
+	end
+	return dir * speed
+end
+
+Ext.run(function()
+	local function myHum()
+		local ch = LocalPlayer.Character
+		return ch and ch:FindFirstChildOfClass("Humanoid")
+	end
+
+	-- WalkSpeed: reaplica a cada frame e devolve a velocidade original ao desligar
+	local WS = { conn = nil, orig = setmetatable({}, { __mode = "k" }) }
+	local function wsOn()
+		WS.conn = RunService.Heartbeat:Connect(function()
+			local hum = myHum()
+			if hum and hum.Health > 0 then
+				if WS.orig[hum] == nil then
+					WS.orig[hum] = hum.WalkSpeed
+				end
+				if hum.WalkSpeed ~= Ext.mv.speed then
+					hum.WalkSpeed = Ext.mv.speed
+				end
+			end
+		end)
+		return true
+	end
+	local function wsOff()
+		if WS.conn then
+			WS.conn:Disconnect()
+			WS.conn = nil
+		end
+		for hum, orig in pairs(WS.orig) do
+			pcall(function()
+				hum.WalkSpeed = orig
+			end)
+		end
+		table.clear(WS.orig)
+	end
+
+	-- Fly: LinearVelocity + AlignOrientation no HumanoidRootPart; a direção vem do controle do jogo
+	local FLY = { conns = {}, objs = {}, hum = nil, root = nil, lv = nil, ao = nil, prev = nil, controls = nil }
+	local function flyControls()
+		if FLY.controls == nil then
+			FLY.controls = false
+			pcall(function()
+				local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+				local mod = ps and ps:FindFirstChild("PlayerModule")
+				if mod then
+					FLY.controls = require(mod):GetControls()
+				end
+			end)
+		end
+		return FLY.controls or nil
+	end
+	local function flyInput()
+		local typing = UserInputService:GetFocusedTextBox() ~= nil
+		local x, z, got = 0, 0, false
+		local c = flyControls()
+		if c then
+			local ok, v = pcall(function()
+				return c:GetMoveVector()
+			end)
+			if ok and typeof(v) == "Vector3" then
+				x, z, got = v.X, v.Z, true
+			end
+		end
+		local function key(k)
+			return (not typing and UserInputService:IsKeyDown(k)) and 1 or 0
+		end
+		if not got then
+			x = key(Enum.KeyCode.D) - key(Enum.KeyCode.A)
+			z = key(Enum.KeyCode.S) - key(Enum.KeyCode.W)
+		end
+		local y = key(Enum.KeyCode.Space) - math.max(key(Enum.KeyCode.LeftControl), key(Enum.KeyCode.LeftShift))
+		return x, y, z
+	end
+	local function flyStep()
+		local cam = Workspace.CurrentCamera
+		local root, lv, ao = FLY.root, FLY.lv, FLY.ao
+		if not (cam and root and root.Parent and lv and lv.Parent and ao) then
+			return
+		end
+		local x, y, z = flyInput()
+		local cf = cam.CFrame
+		lv.VectorVelocity = Ext.mvVelocity(cf.LookVector, cf.RightVector, x, y, z, Ext.mv.flySpeed)
+		local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+		if flat.Magnitude > 0.01 then
+			ao.CFrame = CFrame.lookAt(Vector3.zero, flat)
+		end
+	end
+	local function flyDetach()
+		for _, o in ipairs(FLY.objs) do
+			pcall(function()
+				o:Destroy()
+			end)
+		end
+		table.clear(FLY.objs)
+		local hum, root, prev = FLY.hum, FLY.root, FLY.prev
+		pcall(function()
+			if hum and prev ~= nil then
+				hum.PlatformStand = prev
+			end
+			if root then
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end)
+		FLY.hum, FLY.root, FLY.lv, FLY.ao, FLY.prev = nil, nil, nil, nil, nil
+	end
+	local function flyAttach(char)
+		flyDetach()
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if not (hum and root) then
+			return
+		end
+		local att = Instance.new("Attachment")
+		att.Name = "SillyFlyAttachment"
+		att.Parent = root
+		local lv = Instance.new("LinearVelocity")
+		lv.Name = "SillyFlyVelocity"
+		lv.Attachment0 = att
+		lv.RelativeTo = Enum.ActuatorRelativeTo.World
+		lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+		lv.MaxForce = math.huge
+		lv.VectorVelocity = Vector3.zero
+		lv.Parent = root
+		local ao = Instance.new("AlignOrientation")
+		ao.Name = "SillyFlyOrientation"
+		ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
+		ao.Attachment0 = att
+		ao.RigidityEnabled = false
+		ao.MaxTorque = math.huge
+		ao.Responsiveness = 30
+		ao.CFrame = root.CFrame.Rotation
+		ao.Parent = root
+		FLY.objs = { att, lv, ao }
+		FLY.hum, FLY.root, FLY.lv, FLY.ao = hum, root, lv, ao
+		FLY.prev = hum.PlatformStand
+		hum.PlatformStand = true
+	end
+	local function flyOn()
+		if LocalPlayer.Character then
+			flyAttach(LocalPlayer.Character)
+		end
+		table.insert(FLY.conns, LocalPlayer.CharacterAdded:Connect(function(char)
+			char:WaitForChild("Humanoid", 10)
+			char:WaitForChild("HumanoidRootPart", 10)
+			if Active.mv_fly then
+				flyAttach(char)
+			end
+		end))
+		table.insert(FLY.conns, RunService.Heartbeat:Connect(flyStep))
+		return true
+	end
+	local function flyOff()
+		for _, c in ipairs(FLY.conns) do
+			c:Disconnect()
+		end
+		table.clear(FLY.conns)
+		flyDetach()
+	end
+
+	-- Infinite Jump: cada pedido de pulo vira um pulo novo, mesmo no ar
+	local JUMP = { conn = nil }
+	local function jumpOn()
+		JUMP.conn = UserInputService.JumpRequest:Connect(function()
+			local hum = myHum()
+			if hum and hum.Health > 0 then
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+		end)
+		return true
+	end
+	local function jumpOff()
+		if JUMP.conn then
+			JUMP.conn:Disconnect()
+			JUMP.conn = nil
+		end
+	end
+
+	-- NoClip: tira a colisão das partes do personagem a cada passo da física e devolve ao desligar
+	local CLIP = { conn = nil, orig = setmetatable({}, { __mode = "k" }) }
+	local function clipOn()
+		CLIP.conn = RunService.Stepped:Connect(function()
+			local ch = LocalPlayer.Character
+			if not ch then
+				return
+			end
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") and p.CanCollide then
+					CLIP.orig[p] = true
+					p.CanCollide = false
+				end
+			end
+		end)
+		return true
+	end
+	local function clipOff()
+		if CLIP.conn then
+			CLIP.conn:Disconnect()
+			CLIP.conn = nil
+		end
+		for p in pairs(CLIP.orig) do
+			pcall(function()
+				p.CanCollide = true
+			end)
+		end
+		table.clear(CLIP.orig)
+	end
+
+	G.MOVEMENT_OPTIONS = {
+		{ id = "mv_speed", cat = "VELOCIDADE", title = "WalkSpeed", desc = "Corre mais rápido (o padrão do Roblox é 16)",
+		  custom = { on = wsOn, off = wsOff },
+		  statusText = function()
+			  return T("Ativo") .. " · " .. Ext.mv.speed
+		  end },
+		{ id = "mv_fly", cat = "VOO", title = "Fly", desc = "Voa pelo mapa · Espaço sobe, Ctrl desce",
+		  custom = { on = flyOn, off = flyOff },
+		  statusText = function()
+			  return T("Ativo") .. " · " .. Ext.mv.flySpeed
+		  end },
+		{ id = "mv_jump", cat = "OUTROS", title = "Infinite Jump", desc = "Pula de novo no ar, quantas vezes quiser",
+		  custom = { on = jumpOn, off = jumpOff } },
+		{ id = "mv_noclip", cat = "OUTROS", title = "NoClip", desc = "Atravessa paredes e chão · use com Fly",
+		  custom = { on = clipOn, off = clipOff } },
+	}
+	for _, opt in ipairs(G.MOVEMENT_OPTIONS) do
+		register(opt)
+	end
+end)
 
 --------------------------------------------------------------------------
 -- ABA 1 · PRESETS
@@ -6999,6 +7260,268 @@ function Ext.card(parent, order, h, auto)
 	return f, st
 end
 
+-- valor do controle deslizante: limita, encaixa no passo e evita erro de ponto flutuante
+function Ext.snapValue(v, min, max, step, decimals)
+	v = math.clamp(v, min, max)
+	v = min + math.floor((v - min) / step + 0.5) * step
+	return math.clamp(tonumber(string.format("%." .. decimals .. "f", v)), min, max)
+end
+
+-- arrasto relativo: dx em pixels vira variação do valor; fine reduz a sensibilidade para ajuste milimétrico
+function Ext.dragValue(anchorValue, dx, trackWidth, min, max, fine)
+	local factor = fine and 0.12 or 1
+	return math.clamp(anchorValue + dx / math.max(1, trackWidth) * (max - min) * factor, min, max)
+end
+
+-- controle deslizante preciso: arrastar (puxe para longe da barra para ajuste fino),
+-- botões - e + com repetição acelerada e campo numérico para digitar o valor exato
+function Ext.slider(parent, cfg, accent)
+	local min, max, step = cfg.min, cfg.max, cfg.step or 1
+	local decimals = cfg.decimals or (step < 1 and 1 or 0)
+	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Parent = parent })
+	text({ Text = cfg.label, Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, -84, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
+	local box = make("TextBox", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromOffset(72, 24),
+		BackgroundColor3 = C.Surface2,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Font = F.Bold,
+		TextSize = 12,
+		TextColor3 = accent,
+		Text = "",
+		Parent = holder,
+	}, { corner(8) })
+	local function stepButton(glyph, anchorX)
+		return make("TextButton", {
+			Text = glyph,
+			Font = F.Bold,
+			TextSize = 20,
+			TextColor3 = accent,
+			AutoButtonColor = false,
+			BackgroundColor3 = C.Surface2,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(anchorX, 0),
+			Position = UDim2.new(anchorX, 0, 0, 30),
+			Size = UDim2.fromOffset(30, 30),
+			Parent = holder,
+		}, { corner(10) })
+	end
+	local minus, plus = stepButton("-", 0), stepButton("+", 1)
+	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(38, 30), Size = UDim2.new(1, -76, 0, 30), Parent = holder })
+	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, 8), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
+	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = rail }, { corner("full") })
+	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
+	make("UIStroke", { Color = C.Black, Transparency = 0.8, Thickness = 1, Parent = knob })
+
+	local function paint()
+		local f = (api.value - min) / (max - min)
+		fill.Size = UDim2.fromScale(f, 1)
+		knob.Position = UDim2.fromScale(f, 0.5)
+		if not box:IsFocused() then
+			box.Text = string.format("%." .. decimals .. "f", api.value)
+		end
+		minus.TextColor3 = api.value > min and accent or C.Off
+		plus.TextColor3 = api.value < max and accent or C.Off
+	end
+	function api.Set(v, silent)
+		v = Ext.snapValue(v, min, max, step, decimals)
+		if v == api.value then
+			paint()
+			return
+		end
+		api.value = v
+		paint()
+		if not silent and cfg.onChange then
+			cfg.onChange(v)
+		end
+	end
+	function api.SetActive(on)
+		tween(fill, 0.25, { BackgroundColor3 = on and accent or C.Dim })
+	end
+
+	-- arrastar
+	local drag
+	hit.InputBegan:Connect(function(input)
+		if not isPress(input) then
+			return
+		end
+		local width = math.max(1, rail.AbsoluteSize.X)
+		local raw = min + math.clamp((input.Position.X - rail.AbsolutePosition.X) / width, 0, 1) * (max - min)
+		api.Set(raw)
+		drag = { input = input, x = input.Position.X, y = input.Position.Y, v = raw, raw = raw, fine = false }
+		if cfg.scroller then
+			cfg.scroller.ScrollingEnabled = false
+		end
+	end)
+	-- repetição dos botões - e +: acelera se ficar pressionado
+	local holdId = 0
+	local function bindHold(btn, dir)
+		btn.InputBegan:Connect(function(input)
+			if not isPress(input) then
+				return
+			end
+			holdId += 1
+			local id = holdId
+			api.Set(api.value + dir * step)
+			task.spawn(function()
+				task.wait(0.4)
+				local t0 = os.clock()
+				while holdId == id and not Destroyed do
+					local held = os.clock() - t0
+					api.Set(api.value + dir * step * (held > 2.5 and 10 or (held > 1.2 and 4 or 1)))
+					task.wait(0.07)
+				end
+			end)
+		end)
+	end
+	bindHold(minus, -1)
+	bindHold(plus, 1)
+	track(UserInputService.InputChanged:Connect(function(input)
+		if not drag then
+			return
+		end
+		local t = input.UserInputType
+		if t ~= Enum.UserInputType.MouseMovement and t ~= Enum.UserInputType.Touch then
+			return
+		end
+		if drag.input.UserInputType == Enum.UserInputType.Touch and input ~= drag.input then
+			return
+		end
+		local fine = math.abs(input.Position.Y - drag.y) > 40
+		if fine ~= drag.fine then
+			drag.fine, drag.x, drag.v = fine, input.Position.X, drag.raw
+			tween(knob, 0.15, { BackgroundColor3 = fine and accent or C.White })
+		end
+		drag.raw = Ext.dragValue(drag.v, input.Position.X - drag.x, rail.AbsoluteSize.X, min, max, fine)
+		api.Set(drag.raw)
+	end))
+	track(UserInputService.InputEnded:Connect(function(input)
+		if not isPress(input) then
+			return
+		end
+		holdId += 1
+		if drag and (drag.input.UserInputType ~= Enum.UserInputType.Touch or input == drag.input) then
+			drag = nil
+			tween(knob, 0.15, { BackgroundColor3 = C.White })
+			if cfg.scroller then
+				cfg.scroller.ScrollingEnabled = true
+			end
+		end
+	end))
+
+	-- campo numérico: digite o valor exato e confirme
+	box.FocusLost:Connect(function()
+		local n = tonumber((box.Text:gsub(",", ".")))
+		if n then
+			api.Set(n)
+		end
+		paint()
+	end)
+	api.frame = holder
+	paint()
+	return api
+end
+
+-- caixa com título, descrição, status e switch; com "slider" na config ganha o controle deslizante embaixo
+function Ext.toggleCard(parent, order, cfg)
+	local accent = cfg.accent
+	local HEAD = 78
+	local card, st = Ext.card(parent, order, cfg.slider and 164 or HEAD)
+	local scale = card:FindFirstChildOfClass("UIScale")
+	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, HEAD), Parent = card })
+	local mark = make("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 0, 0, HEAD / 2),
+		Size = UDim2.fromOffset(3, HEAD - 32),
+		BackgroundColor3 = accent,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { corner("full") })
+	local hasIcon = cfg.icon ~= nil and Ext.iconIds[cfg.icon] ~= nil
+	local tx = hasIcon and 66 or 18
+	if hasIcon then
+		local tile = make("Frame", { Position = UDim2.fromOffset(16, 20), Size = UDim2.fromOffset(38, 38), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = card }, { corner(11) })
+		Ext.icon(tile, cfg.icon, 22, accent)
+	end
+	text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx, 14), Size = UDim2.new(1, -(tx + 80), 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
+	text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(tx, 34), Size = UDim2.new(1, -(tx + 80), 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
+	local dot = make("Frame", { Position = UDim2.fromOffset(tx, 59), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = card }, { corner("full") })
+	local sl = text({ Text = "Desligado", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(tx + 12, 54), Size = UDim2.new(1, -(tx + 92), 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
+	local sw = Switch(card, accent, false)
+	sw.frame.Position = UDim2.new(1, -16, 0, HEAD / 2)
+
+	local api = { frame = card, accent = accent, switch = sw }
+	local on = false
+	local lastColor = C.Dim
+	local function base()
+		return on and C.Surface:Lerp(accent, 0.07) or C.Surface
+	end
+	function api.SetOn(v)
+		on = v
+		tween(card, 0.3, { BackgroundColor3 = base() })
+		tween(st, 0.3, { Color = v and C.Stroke:Lerp(accent, 0.5) or C.Stroke })
+		tween(mark, 0.3, { BackgroundTransparency = v and 0 or 1 })
+		if api.slider then
+			api.slider.SetActive(v)
+		end
+	end
+	function api.SetStatus(t, color)
+		if sl.Text ~= t then
+			sl.Text = t
+		end
+		if lastColor ~= color then
+			lastColor = color
+			tween(sl, 0.25, { TextColor3 = color })
+			tween(dot, 0.25, { BackgroundColor3 = color })
+		end
+	end
+	function api.Set(v)
+		if sw.value ~= v then
+			sw.Set(v, true)
+			api.SetOn(v)
+		end
+	end
+	sw.onChange = function(v)
+		api.SetOn(v)
+		if cfg.onToggle then
+			cfg.onToggle(v)
+		end
+	end
+	hit.Activated:Connect(function()
+		sw.Toggle()
+	end)
+	hit.MouseEnter:Connect(function()
+		tween(card, 0.15, { BackgroundColor3 = base():Lerp(C.Surface2, 0.5) })
+	end)
+	hit.MouseLeave:Connect(function()
+		tween(card, 0.2, { BackgroundColor3 = base() })
+		tween(scale, 0.2, { Scale = 1 })
+	end)
+	hit.InputBegan:Connect(function(i)
+		if isPress(i) then
+			tween(scale, 0.12, { Scale = 0.985 }, EASE.Quad)
+		end
+	end)
+	hit.InputEnded:Connect(function(i)
+		if isPress(i) then
+			tween(scale, 0.35, { Scale = 1 }, EASE.Back)
+		end
+	end)
+
+	if cfg.slider then
+		make("Frame", { Position = UDim2.fromOffset(16, HEAD), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = C.Stroke, BorderSizePixel = 0, Parent = card })
+		cfg.slider.scroller = parent
+		api.slider = Ext.slider(card, cfg.slider, accent)
+		api.slider.frame.Position = UDim2.fromOffset(16, HEAD + 14)
+		api.slider.frame.Size = UDim2.new(1, -32, 0, 60)
+	end
+	return api
+end
+
 function Ext.kicker(parent, txt, color, order)
 	return text({
 		LayoutOrder = order or 0,
@@ -8180,7 +8703,7 @@ Ext.run(function()
 end)
 
 --------------------------------------------------------------------------
--- ABA EXPLOITS · UNIVERSAL (sub-abas Câmera e Visual)
+-- ABA EXPLOITS · UNIVERSAL (sub-abas Visual, Movement e Câmera)
 --------------------------------------------------------------------------
 Ext.run(function()
 	local tab, body = TABS[G.TI.universal], G.Bodies[G.TI.universal]
@@ -8198,7 +8721,7 @@ Ext.run(function()
 	body.Size = UDim2.new(1, 0, 1, -(barY + 50))
 
 	-- cada sub-aba guarda as próprias linhas; trocar de sub-aba só mostra e esconde
-	local lists = { {}, {} }
+	local lists = { {}, {}, {} }
 	local function collect(k, build)
 		local before = {}
 		for _, c in ipairs(body:GetChildren()) do
@@ -8230,13 +8753,8 @@ Ext.run(function()
 		end
 	end
 
-	-- CÂMERA: FOV, câmera sem colisão e zoom
-	collect(1, function()
-		buildCat("CÂMERA")
-	end)
-
 	-- VISUAL: wallhack (ESP) com cor e opacidade
-	collect(2, function()
+	collect(1, function()
 		buildCat("JOGADORES")
 		-- cor e opacidade do destaque
 		local colorRow = Row(body, nextOrder(), { title = "Cor do destaque", desc = "Cor do contorno ou do preenchimento", accent = A, rightWidth = 150, pressable = false })
@@ -8267,6 +8785,51 @@ Ext.run(function()
 		}, A, 16)
 	end)
 
+	-- MOVEMENT: WalkSpeed e Fly em caixas com controle deslizante; Infinite Jump e NoClip em caixas simples
+	local function moveCard(id, icon, slider)
+		local opt = G.ById[id]
+		local card = Ext.toggleCard(body, nextOrder(), {
+			title = opt.title,
+			desc = opt.desc,
+			accent = A,
+			icon = icon,
+			slider = slider,
+			onToggle = function(v)
+				setOptions({ [id] = v })
+			end,
+		})
+		G.OptionRows[id] = card
+		return card
+	end
+	local function sliderCfg(id, label, key, min, max)
+		return {
+			label = label,
+			min = min,
+			max = max,
+			step = 1,
+			value = Ext.mv[key],
+			onChange = function(v)
+				Ext.mv[key] = v
+				local t, kind = statusOf(id)
+				G.OptionRows[id].SetStatus(t, kindColor(kind, A))
+			end,
+		}
+	end
+	collect(2, function()
+		Section(body, nextOrder(), "VELOCIDADE", A)
+		moveCard("mv_speed", "zap", sliderCfg("mv_speed", "Quantia de boost", "speed", 16, 300))
+		Section(body, nextOrder(), "VOO", A)
+		moveCard("mv_fly", "plane", sliderCfg("mv_fly", "Fly speed", "flySpeed", 10, 300))
+		Section(body, nextOrder(), "OUTROS", A)
+		moveCard("mv_jump", "arrowup")
+		moveCard("mv_noclip", "ghost")
+	end)
+
+	-- CÂMERA: FOV, câmera sem colisão e zoom
+	collect(3, function()
+		buildCat("CÂMERA")
+	end)
+
 	local function show(k)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
@@ -8277,8 +8840,9 @@ Ext.run(function()
 	local bar
 	bar = Ext.subBar({
 		items = {
-			{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
 			{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
+			{ id = "movement", name = "Movement", glyph = "move", pic = "move" },
+			{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
 		},
 		accent = A,
 		parent = page,
@@ -9464,7 +10028,7 @@ Ext.applyPrefsToUI = applyPrefsToUI
 -- desliga tudo de todas as abas (Restaurar tudo / Reset de fábrica)
 function Ext.restoreEverything()
 	local map = {}
-	for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.PROTECT_LIST, G.NETWORK_OPTIONS }) do
+	for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.PROTECT_LIST, G.NETWORK_OPTIONS }) do
 		for _, opt in ipairs(l) do
 			map[opt.id] = false
 		end
@@ -9497,6 +10061,7 @@ local function refreshBadges()
 			end
 		end
 	end
+	nExp += countActive(G.MOVEMENT_OPTIONS)
 	local nPro = countActive(G.PROTECT_LIST)
 	local nNet = countActive(G.NETWORK_OPTIONS)
 	local audioOn = Audio.needed() or Audio.mult.voice ~= 1
@@ -9664,6 +10229,12 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "6.9", items = {
+			"Nova sub-aba Movement em EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump e NoClip",
+			"Sub-abas do Universal reordenadas: Visual, Movement e Câmera",
+			"Novo controle deslizante preciso: arraste, ajuste fino puxando para longe da barra, botões - e + e campo numérico",
+			"Novos ícones de movimento, voo, pulo e NoClip",
+		} },
 		{ v = "6.8", items = {
 			"Universal ganhou sub-abas próprias: Câmera e Visual",
 			"Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera",
@@ -10097,7 +10668,7 @@ destroyAll = function()
 		c:Disconnect()
 	end
 	table.clear(Connections)
-	for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS }) do
+	for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.PROTECT_LIST, G.NETWORK_OPTIONS }) do
 		for _, opt in ipairs(l) do
 			clearWatchers(opt.id)
 			if Active[opt.id] then
