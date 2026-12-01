@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "6.9"
+local VERSION = "7.0"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -608,6 +608,10 @@ local EN = { -- EN_DICT
 	["Ativo · nada disso neste mapa"] = "On · none of this in this map",
 	["objeto"] = "object",
 	["bloqueados"] = "blocked",
+	["Bloqueia spam de efeitos, sons e explosões que travam o jogo"] = "Blocks effect, sound and explosion spam that freezes the game",
+	["Voa movendo o CFrame · alternativa ao Fly normal"] = "Flies by moving the CFrame · alternative to normal Fly",
+	["Nova opção Anti-crash na aba Proteção: bloqueia spam de efeitos, sons e explosões"] = "New Anti-crash option in the Protection tab: blocks effect, sound and explosion spam",
+	["Novo CFly (Fly por CFrame) no Movement, com slider de velocidade próprio"] = "New CFly (CFrame Fly) in Movement, with its own speed slider",
 	["luz"] = "light",
 	["luzes"] = "lights",
 	["efeito"] = "effect",
@@ -3711,6 +3715,16 @@ Ext.run(function()
 				  end
 			  end },
 		  } },
+		{ id = "anticrash", cat = "PROTEÇÃO", tab = "protect", title = "Anti-crash",
+		  desc = "Bloqueia spam de efeitos, sons e explosões que travam o jogo",
+		  statusText = function()
+			  return T("Ativo") .. " · " .. Ext.ac.blocked .. " " .. T("bloqueados")
+		  end,
+		  custom = { on = function()
+			  return Ext.acOn()
+		  end, off = function()
+			  Ext.acOff()
+		  end } },
 		{ id = "streamer", cat = "PRIVACIDADE", tab = "protect", title = "Modo streamer",
 		  desc = "Esconde nomes, a lista de jogadores e o ID do servidor",
 		  custom = { on = strOn, off = strOff } },
@@ -3718,7 +3732,68 @@ Ext.run(function()
 	for _, opt in ipairs(protect) do
 		register(opt)
 	end
-	G.PROTECT_LIST = { G.ById.antifling, G.ById.antiafk, G.ById.reconnect, G.ById.antilag, G.ById.streamer }
+	G.PROTECT_LIST = { G.ById.antifling, G.ById.antiafk, G.ById.reconnect, G.ById.antilag, G.ById.anticrash, G.ById.streamer }
+end)
+
+--------------------------------------------------------------------------
+-- ANTI-CRASH: segura spam de efeitos, sons e explosões criados em massa (travamento por sobrecarga)
+--------------------------------------------------------------------------
+Ext.ac = { blocked = 0, conns = {}, st = { win = {}, hold = {} } }
+-- limite de instâncias novas por segundo, por classe; passou disso, a classe fica bloqueada por 3 segundos
+Ext.AC_LIMITS = {
+	ParticleEmitter = 80, Sound = 40, Explosion = 20, Fire = 80, Smoke = 80, Sparkles = 80,
+	Beam = 100, Trail = 100, PointLight = 150, SpotLight = 150, SurfaceLight = 150,
+	Decal = 1500, Texture = 1500, BillboardGui = 300, SurfaceGui = 300, ForceField = 60,
+}
+
+-- true quando a instância nova deve ser bloqueada (janela de 1 s por classe)
+function Ext.acCheck(st, class, now, limits)
+	local limit = limits[class]
+	if not limit then
+		return false
+	end
+	local w = st.win[class]
+	if not w or now - w.t0 >= 1 then
+		w = { t0 = now, n = 0 }
+		st.win[class] = w
+	end
+	w.n += 1
+	if w.n > limit then
+		st.hold[class] = now + 3
+	end
+	local h = st.hold[class]
+	return h ~= nil and now < h
+end
+
+Ext.run(function()
+	local function onAdded(inst)
+		if not Ext.AC_LIMITS[inst.ClassName] or inst:GetAttribute("SillyFx") then
+			return
+		end
+		local ch = LocalPlayer.Character
+		if ch and inst:IsDescendantOf(ch) then
+			return
+		end
+		if Ext.acCheck(Ext.ac.st, inst.ClassName, os.clock(), Ext.AC_LIMITS) then
+			Ext.ac.blocked += 1
+			pcall(inst.Destroy, inst)
+		end
+	end
+	function Ext.acOn()
+		Ext.ac.blocked = 0
+		table.clear(Ext.ac.st.win)
+		table.clear(Ext.ac.st.hold)
+		for _, root in ipairs({ Workspace, game:GetService("SoundService"), game:GetService("Lighting") }) do
+			table.insert(Ext.ac.conns, root.DescendantAdded:Connect(onAdded))
+		end
+		return true
+	end
+	function Ext.acOff()
+		for _, c in ipairs(Ext.ac.conns) do
+			c:Disconnect()
+		end
+		table.clear(Ext.ac.conns)
+	end
 end)
 
 --------------------------------------------------------------------------
@@ -5990,7 +6065,7 @@ end
 --------------------------------------------------------------------------
 -- MOVIMENTO (EXPLOITS › Universal › Movement): WalkSpeed, Fly, Infinite Jump e NoClip
 --------------------------------------------------------------------------
-Ext.mv = { speed = 50, flySpeed = 60 }
+Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60 }
 
 -- velocidade do voo: entrada relativa à câmera (x direita, y sobe, z trás), com a diagonal limitada à velocidade
 function Ext.mvVelocity(look, right, x, y, z, speed)
@@ -6159,6 +6234,57 @@ Ext.run(function()
 		flyDetach()
 	end
 
+	-- CFly: voa movendo o CFrame do HumanoidRootPart (sem LinearVelocity), para jogos que detectam o Fly normal
+	local CF = { conn = nil, hum = nil, root = nil, prev = nil }
+	local function cflyRelease()
+		local hum, root, prev = CF.hum, CF.root, CF.prev
+		pcall(function()
+			if hum and prev ~= nil then
+				hum.PlatformStand = prev
+			end
+			if root then
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+		end)
+		CF.hum, CF.root, CF.prev = nil, nil, nil
+	end
+	local function cflyStep(dt)
+		local cam = Workspace.CurrentCamera
+		local ch = LocalPlayer.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		local root = ch and ch:FindFirstChild("HumanoidRootPart")
+		if not (cam and hum and root and hum.Health > 0) then
+			return
+		end
+		if CF.hum ~= hum then
+			cflyRelease()
+			CF.hum, CF.root, CF.prev = hum, root, hum.PlatformStand
+			hum.PlatformStand = true
+		end
+		local x, y, z = flyInput()
+		local cf = cam.CFrame
+		local pos = root.Position + Ext.mvVelocity(cf.LookVector, cf.RightVector, x, y, z, Ext.mv.cflySpeed) * math.min(dt, 0.1)
+		local flat = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		if flat.Magnitude > 0.01 then
+			root.CFrame = CFrame.lookAt(pos, pos + flat)
+		else
+			root.CFrame = CFrame.new(pos) * root.CFrame.Rotation
+		end
+	end
+	local function cflyOn()
+		CF.conn = RunService.Heartbeat:Connect(cflyStep)
+		return true
+	end
+	local function cflyOff()
+		if CF.conn then
+			CF.conn:Disconnect()
+			CF.conn = nil
+		end
+		cflyRelease()
+	end
+
 	-- Infinite Jump: cada pedido de pulo vira um pulo novo, mesmo no ar
 	local JUMP = { conn = nil }
 	local function jumpOn()
@@ -6217,6 +6343,11 @@ Ext.run(function()
 		  custom = { on = flyOn, off = flyOff },
 		  statusText = function()
 			  return T("Ativo") .. " · " .. Ext.mv.flySpeed
+		  end },
+		{ id = "mv_cfly", cat = "VOO", title = "CFly (CFrame)", desc = "Voa movendo o CFrame · alternativa ao Fly normal",
+		  custom = { on = cflyOn, off = cflyOff },
+		  statusText = function()
+			  return T("Ativo") .. " · " .. Ext.mv.cflySpeed
 		  end },
 		{ id = "mv_jump", cat = "OUTROS", title = "Infinite Jump", desc = "Pula de novo no ar, quantas vezes quiser",
 		  custom = { on = jumpOn, off = jumpOff } },
@@ -9011,7 +9142,12 @@ Ext.run(function()
 			icon = icon,
 			slider = slider,
 			onToggle = function(v)
-				setOptions({ [id] = v })
+				local other = id == "mv_fly" and "mv_cfly" or (id == "mv_cfly" and "mv_fly" or nil)
+				if v and other and Active[other] then
+					setOptions({ [other] = false, [id] = true })
+				else
+					setOptions({ [id] = v })
+				end
 			end,
 		})
 		G.OptionRows[id] = card
@@ -9036,6 +9172,7 @@ Ext.run(function()
 		moveCard("mv_speed", "zap", sliderCfg("mv_speed", "Quantia de boost", "speed", 16, 300))
 		Section(body, nextOrder(), "VOO", A)
 		moveCard("mv_fly", "plane", sliderCfg("mv_fly", "Fly speed", "flySpeed", 10, 300))
+		moveCard("mv_cfly", "move", sliderCfg("mv_cfly", "CFly speed", "cflySpeed", 10, 300))
 		Section(body, nextOrder(), "OUTROS", A)
 		moveCard("mv_jump", "arrowup")
 		moveCard("mv_noclip", "ghost")
@@ -10446,6 +10583,10 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "7.0", items = {
+			"Nova opção Anti-crash na aba Proteção: bloqueia spam de efeitos, sons e explosões",
+			"Novo CFly (Fly por CFrame) no Movement, com slider de velocidade próprio",
+		} },
 		{ v = "6.9", items = {
 			"Nova sub-aba Movement em EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump e NoClip",
 			"Sub-abas do Universal reordenadas: Visual, Movement e Câmera",
