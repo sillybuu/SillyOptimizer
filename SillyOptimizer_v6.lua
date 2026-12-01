@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "6.7"
+local VERSION = "6.8"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -220,13 +220,17 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Universal ganhou sub-abas próprias: Câmera e Visual"] = "Universal now has its own sub-tabs: Camera and Look",
+	["Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera"] = "Camera options (FOV, no-collision camera and zoom) left the Look tab and now live in EXPLOITS › Universal › Camera",
+	["Destaque de jogadores virou Wallhack (ESP) e agora fica em EXPLOITS › Universal › Visual"] = "Player highlight became Wallhack (ESP) and now lives in EXPLOITS › Universal › Look",
+	["Aba Visual ficou só com o ambiente: horário, céu, shaders, fullbright e galeria"] = "The Look tab now only has the environment: time, sky, shaders, fullbright and gallery",
+	["Novo ícone de câmera"] = "New camera icon",
+	["Câmera"] = "Camera",
 	["Destaque de jogadores agora aparece através das paredes e de longe"] = "Player highlight now shows through walls and from far away",
 	["Aba EXPLOITS ganhou sub-abas horizontais: Universal e Murder"] = "EXPLOITS tab now has horizontal sub-tabs: Universal and Murder",
 	["Murder em sub-aba própria, com ícone de faca e o script do Murder Mystery 2"] = "Murder now has its own sub-tab, with a knife icon and the Murder Mystery 2 script",
 	["Nova sub-aba Universal: as opções entram nas próximas versões"] = "New Universal sub-tab: options arrive in upcoming versions",
 	["Opções para qualquer jogo"] = "Options for any game",
-	["Em breve"] = "Coming soon",
-	["As opções universais vão aparecer aqui"] = "Universal options will show up here",
 	["Botão flutuante sempre dentro da tela e sem o X pequeno: o botão abre e fecha"] = "Floating button always on screen and no tiny X: the button opens and closes",
 	["Arrastar a câmera por cima do HUD ou do botão não puxa mais eles junto"] = "Dragging the camera over the HUD or button no longer drags them along",
 	["FFlags que não existem na sua versão do Roblox não aparecem mais"] = "FFlags that don't exist in your Roblox version no longer show up",
@@ -573,7 +577,6 @@ local EN = { -- EN_DICT
 	["Zoom máximo maior"] = "Bigger max zoom",
 	["Deixa afastar mais a câmera"] = "Lets you pull the camera further out",
 	["JOGADORES"] = "PLAYERS",
-	["Destaque de jogadores"] = "Player highlight",
 	["Mostra os jogadores através das paredes e de longe"] = "Shows players through walls and from far away",
 	["Contorno"] = "Outline",
 	["Preenchido"] = "Filled",
@@ -620,7 +623,7 @@ local EN = { -- EN_DICT
 	["Servidor"] = "Server",
 	["Reentre, ache um servidor melhor ou chame amigos"] = "Rejoin, find a better server or invite friends",
 	["Deixe do seu jeito"] = "Make it yours",
-	["Horário, céu, shaders, câmera, destaque e print limpa"] = "Time, sky, shaders, camera, highlight and clean screenshot",
+	["Horário, céu, shaders e print limpa"] = "Time, sky, shaders and clean screenshot",
 	["Áudio"] = "Audio",
 	["ÁUDIO"] = "AUDIO",
 	["Ouça o que importa"] = "Hear what matters",
@@ -1017,6 +1020,7 @@ local ICON_DATA = {
 	sparkle = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAAEiklEQVR4nO3c3YtVVRjH8d+KVCJHSVKjNG9CU3PqxurGwqJS0LoJuoiCLoIggqgbCXqhvyC6rahLc6K30V6ueiXSqbQJnQwvjCgIysYZC8aZ6dvNs3FzOnM8Z/bLOuvs5wMb9pw57PXsZ52z9l4v+0jOOeecc84555xLBHAVsCZ2HEVcEjuAgoZtS9YgVMC22EEUcWnsAAq6SdJ87CCKSL0Cdkiaix1EIwHruGBd7HgWK+VrwM7c/m0R4ygk5Qq4N7e/N2IczQMsA6ZyTdAksDR2XIuR6jfgbklDub9XSrozYjzNArzL/x2IHVcjAGuB820qYCbFYYkUm6DHJS1p8/pSSY9FiKc5gJXAmTaf/syfwFAXh+obqX0DnpR0RYf/r5L0RI3xNAewHjjX4dOf+RvYEDvegQO83UXyMyOx4x0owCM9JD/zUOy4BwKwucump9U0sDF2/EkDVgMnF5H8zClgbezzSBIwBHxTIPmZI8Dy2OeTFOvtlpH8zFiKveQorM0/VWLyMyeBTbHPr68BDy/ygtutf4BHY59n3wE2AO9UmPhWbwHrY593dDa287z1Xut2DngWWBE7D7WzFW0vAn9FSHyrM8ALA3+7atOIe62paTeeH9t5G+7YAyyrKy+hyoNbO7tT0h5Ju1qmEfvZtKSPJI1K+jSE8EtVBZVWAfYVHpZ0o61Y2yHp2rKOH9nPkr6QdEzSuKTxEMLvZRy4zPkAbJu3bZBWrM1L+te27DxLUXUTdI2k223dzm5bvZCCSUkfWhP0WQjht9gBFQYsAXYDIzaB3m9mgAPALqDdnPPgANYAz9kcbmx/WH9gdey81M5GPJ+pePhhIVPAPh8pvbDSeaTG5O+365PLA+63dZ5VmQIejH2efQ3YWHAWbCETwHWxzy8JwCrgqxKTf6SRF9kigOWWuKK+9gvtIgFXAj8WSP5PPhVZELDJlpj06qy3+SUBHlhEBfjdTpl67Cfsjx3vwLHOWjdN0ZR3sipiYzYXsy92nAMLWOEPaEQUQpiS9HKHt7wUQpiuMaTmGbSH9JK0wCKuN2PH1Ri2dKTVPbHjagxbY3Q2l/zJVKcRk7oIZ0IIM5I+zr10KIQwW3W51he5usxjJlkBZjS3f6imMrfbVpqUK+CT3P7nNZV5i6Sbayqr/wGngVM1lncCmCjzmKn/ZtyXdf1oHzAsabPtbw0hHC/juCk3QZJ0VNJ3NZX1dG7/qZrK7G/AXcAdNZRzAzCXu+2dA7ZUXW7fs2GJSh+ssLnpH9p0/E408umaOlnyP+gw+nrQJ/wrYs1Ou09+q++9OSoRsA14o6XNv5g54HWg59+xrvT5gBTY9OV2SbdKuk/S9QUPOSHpPUmHJY2FEH7t9ObUb0PLgD35Ml9Sn6L1aRrXC2Ar8FqPTdAs8KpfC0oEbAHGu0j+UaBos+XasdvQgx2SPwpcHjvOgQZcBnzbJvnHPPk1seYof02Y9WanZnafn3kldjyNYx20jN/txAAcB8bLPGbqEzJ1e986WKXxCujN4bJn4LwCejPmwwvOOeecc84551wR/wH4NcdDtF9GkAAAAABJRU5ErkJggg==",
 	key = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAAEaUlEQVR4nO2bzWteRRSHz02sUtsoSFuwSXGXjctW020F7VYptPix9W9wI8WNtbrTbvxYCDVQLEasC8GFuharO4W6MI1tLdgobbXQguZxcwIhJu+ZuTP3nbn3PQ9kk5l3zpnfuXfumXPnijiO4ziOEwwwDywBt/VvCZgv7ddEACwAN/k/f3oQOmaE+OsslfZxsASID3CrtJ+DJFB8D0AXRIjvS1BuIsX3h3BOgIMqagg3gYXSPg8GF78gLn5BXPyCuPgFcfEL4uIXJDLPd/Fz4uIXxMUvSG3iT3U5eG2omF+KyMOlfZk4Iq98X4JykiC+ByGVyDzfCsLh0vPpFRnF9yDE0iLbqSYz6j1tUs3a0tPekiKkv4JMJMdV7C/hW5JzCRnnMZRB7IRz73CbpvlWRI6KiJ/zsehyh+tHEQ3GscP1w7jbkEH8mCD4cfSN+A63IB3ucIssKU2XgwNTIrIgIkdE5KCIzIvIrIjs1i5/i8hvInJJRL4Xka9E5Lumada2GS8m27mlmYxE/ObTpmmOhc+wUoADwGngaovl4Ir+dm7TmOPY4fY77QT2AO8B91oIv5l7wLs65rh2uP0NAPAC8EcG4bcS9E5E35Qdbv/yemAH8H4msVMIqlAOKq8HHgS+KCD2ZqLKw4PI6/XK7534g6FPy87g0AduDL8Ap4Cngf169+wAZvV/bwDLkWPemVTx90ZkO8vAcd2QWeNOASeAy4FjrwK7rXEHh+b5IZwFdrUYfwb4LNDGyW5mWSm6ww3ZZL0FtC5z6N3wQYCd28C+vLOsGC0RWJxNEX+DrSngQoC9U3lmVznAdEBtZ7nNsjPC5gxwzbD5a8gzpvcAhwOuxuMd2H05wO6Tue2Oi5gr5ymjfVlEPkn0Zys+FJEVo4/lW7XEBOCQ0X5uuzp+Ck3T/CMiHxvdLN+qJSYAVq3km0RfRvG10d6vOs4GYgLwqNH+U6Ivo/jRaLd8q5aYAFi7ztVEX0Zxw2if6dB2pww/faucmAD8ZbTvSfRlFHuNdsu3aokJwHWj/fFEX1LGtnyrlpgA/Gy0H0n0ZRRWnn+pQ9udEhOAi0b7812UBIBpETlhdLN86z/6MtvCEqqN3ZcC7D6R2251aHXyiiHEZSBbSgg8pMW2Uaz0uRgX7LiWGRaNbo+JyEc5BNExFkXkgNF1sYsSSJUAc4EvZN5OCYLebe8E2LkLzOadZeXoccEQLrRZjnTZ+TzQxpluZlkxelZzNVCga1rPvy9g3GngxYDnzDq/A4+MZ9aVARwD1gKFQh+Up4FndBm7H3hA3zEfBd7UPqH8CzxbWoeiAK9FCJabV0vPvzhAA5wrIP5Sjpf+gwDYCZwfo/jngZ2l510Veie8outyV6zpM6S3G67OAZ4Drncg/o2Jf+CGAuwCTuqJtVTuAmcmNtVMAdinp6GtOs5WrACvA/tLz2McjOMz1UNaz1//THVu02eqV/Vdw0X9TPWHiantOI7jOI7jOI7jOI7jOI7jOI7jOM7g+Q+d/nW9B3l4sQAAAABJRU5ErkJggg==",
 	activity = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAADLElEQVR4nO3cQU4UQRTG8VckJrgzcAJJ9AZ4AjbEGFe6RXSjrr2EBzC4Iq41REmQlR5AvIJ4AkKMC4kY+LtpDBlnul4XVVMz3d8vYcNUp19Xzbx+/aYyZiIiIiIiIiIiIiIiIiIiIgUBt4Ed4GfztwPcrh3XIDSTf8z/joFbtePrPeDDmMm/8LZ2fL0GrABnLQtwCizVjrOkhcrnfxaJ4ZqZ3Z9iPMMBLAJHLe/+C/u1Y+0l4JFj8nufhmqmoOfOcUpDuQF3nO9+paESgDcdF6DXaWiqgGXgpOMCAGzWjr2EGveAJ2a2mHDcgwKxDAuwABwmvPt7m4am/QlYN7OVxGN7WQ1NewG8peckSkOpHH0fgG9DS0PT/ATE+j7nZvbQzE5bxvQyDRUHXHf0ffaasfuRcXoo68rZ91lvxm4OLQ0VBxxEJvUQWGjG3gB+R8b38qGsCGff58XIMUpDuTj6Pr+A5ZFjlIZycPZ9tsccN5g0VLoM9fR9tkb/EUL4YWafI8cN56FsZN9OTgct58yehgpex2V59zW17NvJYaPlvEvNJLdxp6HC1zHOcZZFaFazhCPgeuTc2aqhyP6jUnZicXnuAWvei+xoO4RwEhnzLvL6micNAStmdq9beFlE567Wl/LnZvbaMW7XzP60vO7tDT2dgT1QY3mC+lTgvHshhO+xQSGEY8f5W6shYNHMHneOMI+rz12Bm1enm9NVqyFgI2PsXeS5CVu+8i2pPLtqNeToQ+XWv+31qdVQSh9KxkhNQyl9KBkjpTeU2oeatpkszUYl9oaS+lAyQZc05Nx/9KX2Nc2VLmkIuBsZR1sfSibwVkPAx8i4o+YBTbpwpqFVx/6jl7WvZS45H8pim7vOmuacpHCkoZi92tdw2VyUoSNiLeqYV5niGCZnNTTJv/1Hs2KmgvFwPpRNshVCOM8c0vA4qqFx1PfJJTENVe/79EpCNbRaO+Zx5u4ecEmXaugghPC1YCzD0zENqe9TgjMNRfcf1TTPKcicaciz/0hSONLQGXCzdpy9BrxvWYDd2vH1XuRH//qzNWSW6WcvRURERERERERERERERERkFv0F8TEPu1wqD8gAAAAASUVORK5CYII=",
+	camera = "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",
 	knife = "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",
 }
 
@@ -3195,7 +3199,7 @@ Ext.run(function()
 		FOV.cam, FOV.orig = nil, nil
 	end
 
-	-- destaque de jogadores (Highlight, aparece através das paredes)
+	-- wallhack (ESP) com Highlight, aparece através das paredes
 	local HL_COLORS = { { "Salmão", C.Salmon }, { "Pêssego", C.Peach }, { "Amarelo", C.Gold }, { "Rosa", C.Pink }, { "Branco", C.White } }
 	local HL_ALPHA = { 0.2, 0.35, 0.5 }
 	Ext.HL_COLORS, Ext.HL_ALPHA = HL_COLORS, HL_ALPHA
@@ -3337,7 +3341,7 @@ Ext.run(function()
 			  return { CameraMaxZoomDistance = Ext.zoom }
 		  end } } },
 
-		{ id = "vis_highlight", cat = "JOGADORES", title = "Destaque de jogadores",
+		{ id = "vis_highlight", cat = "JOGADORES", title = "Wallhack (ESP)",
 		  desc = "Mostra os jogadores através das paredes e de longe",
 		  choices = { 1, 2 }, choiceIndex = 1,
 		  fmt = function(v)
@@ -4901,7 +4905,7 @@ local TABS = {
 	{ id = "friends", name = "Amigos", kicker = "AMIGOS", accent = C.Butter,
 	  title = "Amigos", sub = "Quem está online, entrar no servidor deles e convidar" },
 	{ id = "visual", name = "Visual", kicker = "VISUAL", accent = C.Pink,
-	  title = "Deixe do seu jeito", sub = "Horário, céu, shaders, câmera, destaque e print limpa" },
+	  title = "Deixe do seu jeito", sub = "Horário, céu, shaders e print limpa" },
 	{ id = "audio", name = "Áudio", kicker = "ÁUDIO", accent = C.Rose,
 	  title = "Ouça o que importa", sub = "Mixer, realce de passos e combate, equalizador e voice" },
 	{ id = "protect", name = "Proteção", kicker = "PROTEÇÃO", accent = C.Terra,
@@ -5201,7 +5205,7 @@ local GLYPH = {
 	home = "home", presets = "spark", tweaks = "sliders", farm = "battery",
 	visual = "eye", hud = "panel", audio = "wave", server = "server",
 	friends = "people", protect = "lock", config = "gear", profiles = "card", fab = "target",
-	universal = "spark", murder = "knife",
+	universal = "spark", murder = "knife", camera = "camera",
 }
 function Ext.drawIcon(parent, kind, size)
 	size = size or 22
@@ -5305,6 +5309,11 @@ function Ext.drawIcon(parent, kind, size)
 		part(0, 0, 18, 18, "full")
 		part(0, 0, 11, 11, "full", 0, true)
 		part(0, 0, 5, 5, "full", 0, false, true)
+	elseif kind == "camera" then -- câmera
+		part(0, 2, 20, 14, 3.5)
+		part(-3, -6, 7, 3.5, 1.5)
+		part(0, 2, 9, 9, "full", 0, true)
+		part(0, 2, 4.5, 4.5, "full", 0, false, true)
 	elseif kind == "knife" then -- murder (faca)
 		part(2.6, -3.7, 6, 14, 2.5, 35)
 		part(-1.7, 2.5, 11, 3, "full", 35)
@@ -5447,14 +5456,14 @@ end
 function Ext.subBar(cfg)
 	local accent = cfg.accent
 	local n = #cfg.items
-	local itemW = 132
+	local itemW = cfg.itemW or 132
 	local f = make("Frame", {
-		Position = UDim2.fromOffset(G.SIDE_W + 20, 14),
+		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, 14),
 		Size = UDim2.fromOffset(n * itemW, 40),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
-		Visible = false,
-		Parent = Window,
+		Visible = cfg.visible == true,
+		Parent = cfg.parent or Window,
 	}, { corner(12), stroke(C.Stroke, 1, 0) })
 	local pill = make("Frame", {
 		Size = UDim2.new(1 / n, -6, 1, -6),
@@ -7992,7 +8001,9 @@ Ext.run(function()
 
 	local lastCat
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
-		if opt.locked then
+		if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" then
+			-- essas opções ficam em EXPLOITS › Universal (sub-abas Câmera e Visual)
+		elseif opt.locked then
 			Ext.hidden["G.VISUAL_OPTIONS"] = (Ext.hidden["G.VISUAL_OPTIONS"] or 0) + 1
 		else
 			if opt.cat ~= lastCat then
@@ -8004,34 +8015,6 @@ Ext.run(function()
 			end)
 		end
 	end
-
-	-- cor e opacidade do destaque
-	local colorRow = Row(body, nextOrder(), { title = "Cor do destaque", desc = "Cor do contorno ou do preenchimento", accent = A, rightWidth = 150, pressable = false })
-	Ext.hlColorStepper = Stepper(colorRow.frame, {
-		choices = { 1, 2, 3, 4, 5 },
-		index = Ext.hl.color,
-		fmt = function(v)
-			return T(Ext.HL_COLORS[v][1])
-		end,
-		onChange = function(v)
-			Ext.hl.color = v
-			Ext.hlRestyle()
-			scheduleSave()
-		end,
-	}, A, 16)
-	local alphaRow = Row(body, nextOrder(), { title = "Opacidade do preenchimento", desc = "Só vale no modo Preenchido", accent = A, rightWidth = 150, pressable = false })
-	Ext.hlAlphaStepper = Stepper(alphaRow.frame, {
-		choices = { 1, 2, 3 },
-		index = Ext.hl.alpha,
-		fmt = function(v)
-			return math.floor(Ext.HL_ALPHA[v] * 100 + 0.5) .. "%"
-		end,
-		onChange = function(v)
-			Ext.hl.alpha = v
-			Ext.hlRestyle()
-			scheduleSave()
-		end,
-	}, A, 16)
 
 	-- galeria de visuais
 	Section(body, nextOrder(), "GALERIA", A)
@@ -8194,6 +8177,119 @@ Ext.run(function()
 			Ext.takeShot()
 		end
 	end)
+end)
+
+--------------------------------------------------------------------------
+-- ABA EXPLOITS · UNIVERSAL (sub-abas Câmera e Visual)
+--------------------------------------------------------------------------
+Ext.run(function()
+	local tab, body = TABS[G.TI.universal], G.Bodies[G.TI.universal]
+	local page = G.Pages[G.TI.universal]
+	local A = tab.accent
+	local order = 0
+	local function nextOrder()
+		order += 1
+		return order
+	end
+
+	-- a barra de sub-abas fica fixa em cima da lista; a lista desce para abrir espaço
+	local barY = body.Position.Y.Offset
+	body.Position = UDim2.fromOffset(0, barY + 50)
+	body.Size = UDim2.new(1, 0, 1, -(barY + 50))
+
+	-- cada sub-aba guarda as próprias linhas; trocar de sub-aba só mostra e esconde
+	local lists = { {}, {} }
+	local function collect(k, build)
+		local before = {}
+		for _, c in ipairs(body:GetChildren()) do
+			before[c] = true
+		end
+		build()
+		for _, c in ipairs(body:GetChildren()) do
+			if not before[c] and c:IsA("GuiObject") then
+				table.insert(lists[k], c)
+			end
+		end
+	end
+	local function buildCat(cat)
+		local lastCat
+		for _, opt in ipairs(G.VISUAL_OPTIONS) do
+			if opt.cat == cat then
+				if opt.locked then
+					Ext.hidden["G.VISUAL_OPTIONS"] = (Ext.hidden["G.VISUAL_OPTIONS"] or 0) + 1
+				else
+					if opt.cat ~= lastCat then
+						lastCat = opt.cat
+						Section(body, nextOrder(), opt.cat, A)
+					end
+					optionRow(body, nextOrder(), opt, A, function(v)
+						setOptions({ [opt.id] = v })
+					end)
+				end
+			end
+		end
+	end
+
+	-- CÂMERA: FOV, câmera sem colisão e zoom
+	collect(1, function()
+		buildCat("CÂMERA")
+	end)
+
+	-- VISUAL: wallhack (ESP) com cor e opacidade
+	collect(2, function()
+		buildCat("JOGADORES")
+		-- cor e opacidade do destaque
+		local colorRow = Row(body, nextOrder(), { title = "Cor do destaque", desc = "Cor do contorno ou do preenchimento", accent = A, rightWidth = 150, pressable = false })
+		Ext.hlColorStepper = Stepper(colorRow.frame, {
+			choices = { 1, 2, 3, 4, 5 },
+			index = Ext.hl.color,
+			fmt = function(v)
+				return T(Ext.HL_COLORS[v][1])
+			end,
+			onChange = function(v)
+				Ext.hl.color = v
+				Ext.hlRestyle()
+				scheduleSave()
+			end,
+		}, A, 16)
+		local alphaRow = Row(body, nextOrder(), { title = "Opacidade do preenchimento", desc = "Só vale no modo Preenchido", accent = A, rightWidth = 150, pressable = false })
+		Ext.hlAlphaStepper = Stepper(alphaRow.frame, {
+			choices = { 1, 2, 3 },
+			index = Ext.hl.alpha,
+			fmt = function(v)
+				return math.floor(Ext.HL_ALPHA[v] * 100 + 0.5) .. "%"
+			end,
+			onChange = function(v)
+				Ext.hl.alpha = v
+				Ext.hlRestyle()
+				scheduleSave()
+			end,
+		}, A, 16)
+	end)
+
+	local function show(k)
+		for j, list in ipairs(lists) do
+			for _, f in ipairs(list) do
+				f.Visible = j == k
+			end
+		end
+	end
+	local bar
+	bar = Ext.subBar({
+		items = {
+			{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
+			{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
+		},
+		accent = A,
+		parent = page,
+		position = UDim2.fromOffset(20, barY),
+		visible = true,
+		onChange = function(k)
+			bar.Set(k)
+			show(k)
+		end,
+	})
+	show(1)
 end)
 
 --------------------------------------------------------------------------
@@ -9391,7 +9487,16 @@ end
 --------------------------------------------------------------------------
 local function refreshBadges()
 	local nOpt = countActive(OPTIONS)
-	local nVis = countActive(G.VISUAL_OPTIONS)
+	local nVis, nExp = 0, 0
+	for _, opt in ipairs(G.VISUAL_OPTIONS) do
+		if Active[opt.id] then
+			if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" then
+				nExp += 1
+			else
+				nVis += 1
+			end
+		end
+	end
 	local nPro = countActive(G.PROTECT_LIST)
 	local nNet = countActive(G.NETWORK_OPTIONS)
 	local audioOn = Audio.needed() or Audio.mult.voice ~= 1
@@ -9402,6 +9507,7 @@ local function refreshBadges()
 	local values = {
 		optimize = optimize,
 		visual = nVis > 0 and tostring(nVis) or "",
+		custom = nExp > 0 and tostring(nExp) or "",
 		audio = audioOn and "ON" or "",
 		server = (Ext.friendsInGame or 0) > 0 and tostring(Ext.friendsInGame) or "",
 		protect = nPro > 0 and tostring(nPro) or "",
@@ -9558,6 +9664,13 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "6.8", items = {
+			"Universal ganhou sub-abas próprias: Câmera e Visual",
+			"Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera",
+			"Destaque de jogadores virou Wallhack (ESP) e agora fica em EXPLOITS › Universal › Visual",
+			"Aba Visual ficou só com o ambiente: horário, céu, shaders, fullbright e galeria",
+			"Novo ícone de câmera",
+		} },
 		{ v = "6.7", items = {
 			"Destaque de jogadores agora aparece através das paredes e de longe",
 			"Aba EXPLOITS ganhou sub-abas horizontais: Universal e Murder",
@@ -9968,16 +10081,6 @@ Ext.run(function()
 			end
 		end)
 	end)
-end)
-
---------------------------------------------------------------------------
--- ABA UNIVERSAL (as opções entram aqui nas próximas versões)
---------------------------------------------------------------------------
-Ext.run(function()
-	local tab, body = TABS[G.TI.universal], G.Bodies[G.TI.universal]
-	local A = tab.accent
-	Section(body, 1, "UNIVERSAL", A)
-	Row(body, 2, { title = "Em breve", desc = "As opções universais vão aparecer aqui", accent = A, pressable = false })
 end)
 
 --------------------------------------------------------------------------
