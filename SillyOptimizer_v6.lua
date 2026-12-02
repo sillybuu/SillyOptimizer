@@ -9655,12 +9655,13 @@ Ext.run(function()
 			BackgroundColor3 = C.Surface2,
 			BorderSizePixel = 0,
 			Ambient = Color3.fromRGB(190, 190, 190),
+			LightColor = Color3.new(1, 1, 1),
 			Parent = card,
 		}, { corner(12) })
 		local empty = text({ Text = "Carregando avatar...", TextSize = 12, TextColor3 = C.Dim, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = vp })
 		local cam = make("Camera", { FieldOfView = 30, Parent = vp })
 		vp.CurrentCamera = cam
-		local model, center, angle, ver = nil, Vector3.zero, 0, 0
+		local model, center, angle, ver, dist = nil, Vector3.zero, 0, 0, 12
 		local function shown()
 			local o = vp
 			while o and o ~= Gui do
@@ -9724,7 +9725,31 @@ Ext.run(function()
 			local cf, size = rig:GetBoundingBox()
 			return cf.Position, size
 		end
-		local function place(rig)
+		-- a câmera gira em volta do boneco parado; a luz acompanha a câmera para o rosto nunca ficar no escuro
+		local function aim()
+			local pos = center + Vector3.new(math.sin(angle) * dist, 0.4, -math.cos(angle) * dist)
+			cam.CFrame = CFrame.lookAt(pos, center)
+			vp.LightDirection = cam.CFrame.LookVector + Vector3.new(0, -0.3, 0)
+		end
+		-- boneco só para exibição: peças ancoradas, sem scripts, sem Humanoid e sem transparência local herdada da câmera
+		local function sanitize(rig)
+			for _, d in ipairs(rig:GetDescendants()) do
+				if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("BillboardGui") or d:IsA("Highlight") or d:IsA("Humanoid") then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanCollide = false
+					pcall(function()
+						d.LocalTransparencyModifier = 0
+					end)
+				end
+			end
+			local root = rig:FindFirstChild("HumanoidRootPart")
+			if root then
+				root.Transparency = 1
+			end
+		end
+		local function place(rig, src)
 			if model then
 				model:Destroy()
 				model = nil
@@ -9734,21 +9759,23 @@ Ext.run(function()
 				empty.Visible = true
 				return
 			end
-			for _, d in ipairs(rig:GetDescendants()) do
-				if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("BillboardGui") or d:IsA("Highlight") then
-					d:Destroy()
-				elseif d:IsA("BasePart") then
-					d.Anchored = true
-				end
-			end
+			sanitize(rig)
 			rig:PivotTo(CFrame.new())
 			rig.Parent = vp
 			model = rig
 			local size
 			center, size = bodyBox(rig)
-			local dist = (math.max(size.Y, size.X) * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5)) * 1.15 + size.Z * 0.5
-			cam.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, -dist), center)
+			dist = (math.max(size.Y, size.X) * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5)) * 1.15 + size.Z * 0.5
+			angle = 0
+			aim()
 			empty.Visible = false
+			local body = 0
+			for _, p in ipairs(rig:GetChildren()) do
+				if p:IsA("BasePart") and BODY[p.Name] then
+					body += 1
+				end
+			end
+			warn(string.format("[Silly Optimizer] preview da skin: fonte=%s · peças do corpo=%d · caixa=%.1fx%.1fx%.1f", src, body, size.X, size.Y, size.Z))
 		end
 		local function rebuild()
 			ver += 1
@@ -9762,21 +9789,47 @@ Ext.run(function()
 					empty.Text = T("Carregando avatar...")
 					empty.Visible = true
 				end
-				local rig = Ext.skinRig() or fallbackRig()
+				local src = "conta"
+				local rig = Ext.skinRig()
+				if not rig then
+					src = "personagem"
+					rig = fallbackRig()
+				end
+				if rig then
+					-- espera malhas e texturas carregarem: sem isso o corpo some e só os acessórios aparecem
+					local list = {}
+					for _, d in ipairs(rig:GetDescendants()) do
+						if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Decal") or d:IsA("Texture")
+							or d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") then
+							table.insert(list, d)
+						end
+					end
+					local done = false
+					task.spawn(function()
+						pcall(function()
+							game:GetService("ContentProvider"):PreloadAsync(list)
+						end)
+						done = true
+					end)
+					local t0 = os.clock()
+					while not done and os.clock() - t0 < 8 do
+						task.wait(0.1)
+					end
+				end
 				if my ~= ver or Destroyed then
 					if rig then
 						rig:Destroy()
 					end
 					return
 				end
-				place(rig)
+				place(rig, src)
 			end)
 		end
 		Ext.skinRefresh = rebuild
 		track(RunService.RenderStepped:Connect(function(dt)
 			if model and shown() then
 				angle += dt * 0.9
-				model:PivotTo(CFrame.new(center) * CFrame.Angles(0, angle, 0) * CFrame.new(-center))
+				aim()
 			end
 		end))
 		rebuild()
