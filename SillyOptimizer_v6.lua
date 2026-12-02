@@ -9649,31 +9649,202 @@ Ext.run(function()
 	collect(4, function()
 		Section(body, nextOrder(), "SKIN", A)
 		local card = Ext.card(body, nextOrder(), 232)
-		-- preview = foto oficial do avatar da conta (miniatura do Roblox); Headless e Korblox só aparecem no jogo
-		local img = make("ImageLabel", {
+		-- preview 3D. O boneco fica dentro de um WorldModel: fora do Workspace ou de um WorldModel as juntas e os
+		-- acessórios do rig não montam e as peças ficam espalhadas (e a câmera só enquadra pontinhos)
+		local vp = make("ViewportFrame", {
 			Position = UDim2.fromOffset(14, 14),
 			Size = UDim2.fromOffset(204, 204),
 			BackgroundColor3 = C.Surface2,
 			BorderSizePixel = 0,
-			ScaleType = Enum.ScaleType.Fit,
-			Image = string.format("rbxthumb://type=Avatar&id=%d&w=420&h=420", LocalPlayer.UserId),
+			Ambient = Color3.fromRGB(190, 190, 190),
+			LightColor = Color3.new(1, 1, 1),
 			Parent = card,
 		}, { corner(12) })
-		local empty = text({ Text = "Carregando avatar...", TextSize = 12, TextColor3 = C.Dim, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = img })
-		task.spawn(function()
-			local t0 = os.clock()
-			while not img.IsLoaded and os.clock() - t0 < 15 and not Destroyed do
-				task.wait(0.2)
+		local empty = text({ Text = "Carregando avatar...", TextSize = 12, TextColor3 = C.Dim, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = vp })
+		local cam = make("Camera", { FieldOfView = 30, Parent = vp })
+		vp.CurrentCamera = cam
+		local wm = make("WorldModel", { Parent = vp })
+		local model, center, angle, ver, dist = nil, Vector3.zero, 0, 0, 12
+		local function shown()
+			local o = vp
+			while o and o ~= Gui do
+				if o:IsA("GuiObject") and not o.Visible then
+					return false
+				end
+				o = o.Parent
 			end
-			if Destroyed then
-				return
+			return o == Gui and Gui.Enabled
+		end
+		-- reserva se a API de avatar não responder: clona o personagem vivo, sem ferramentas
+		local function fallbackRig()
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if not (hum and hum.Health > 0) then
+				return nil
 			end
-			if img.IsLoaded then
+			local was = char.Archivable
+			char.Archivable = true
+			local ok, clone = pcall(function()
+				return char:Clone()
+			end)
+			char.Archivable = was
+			if not (ok and clone) then
+				return nil
+			end
+			for _, d in ipairs(clone:GetChildren()) do
+				if d:IsA("Tool") or d:IsA("BackpackItem") then
+					d:Destroy()
+				end
+			end
+			return clone
+		end
+		-- enquadramento só pelas peças do corpo (R15 e R6): acessórios e peças extras do jogo não entram na caixa
+		local BODY = {}
+		for _, n in ipairs({ "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+			"RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+			"RightUpperLeg", "RightLowerLeg", "RightFoot", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }) do
+			BODY[n] = true
+		end
+		local function bodyBox(rig)
+			local lo, hi
+			for _, p in ipairs(rig:GetChildren()) do
+				if p:IsA("BasePart") and BODY[p.Name] then
+					local h = p.Size * 0.5
+					for _, sx in ipairs({ -1, 1 }) do
+						for _, sy in ipairs({ -1, 1 }) do
+							for _, sz in ipairs({ -1, 1 }) do
+								local v = p.CFrame:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+								lo = lo and lo:Min(v) or v
+								hi = hi and hi:Max(v) or v
+							end
+						end
+					end
+				end
+			end
+			if lo and hi then
+				return (lo + hi) * 0.5, hi - lo
+			end
+			return Vector3.zero, Vector3.zero
+		end
+		-- a câmera gira em volta do boneco parado; a luz acompanha a câmera para o rosto nunca ficar no escuro
+		local function aim()
+			local pos = center + Vector3.new(math.sin(angle) * dist, 0.4, -math.cos(angle) * dist)
+			cam.CFrame = CFrame.lookAt(pos, center)
+			vp.LightDirection = cam.CFrame.LookVector + Vector3.new(0, -0.3, 0)
+		end
+		-- só o HumanoidRootPart fica ancorado: o resto precisa da física do WorldModel para as juntas e acessórios montarem
+		local function prepare(rig)
+			for _, d in ipairs(rig:GetDescendants()) do
+				if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("BillboardGui") or d:IsA("Highlight") then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
+					d.CanCollide = false
+					pcall(function()
+						d.LocalTransparencyModifier = 0
+					end)
+				end
+			end
+			local root = rig:FindFirstChild("HumanoidRootPart")
+			if root then
+				root.Anchored = true
+				root.Transparency = 1
+			end
+			local hum = rig:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			end
+		end
+		local function rebuild()
+			ver += 1
+			local my = ver
+			task.spawn(function()
+				task.wait(0.15)
+				if my ~= ver or Destroyed then
+					return
+				end
+				if not model then
+					empty.Text = T("Carregando avatar...")
+					empty.Visible = true
+				end
+				local src = "conta"
+				local rig = Ext.skinRig()
+				if not rig then
+					src = "personagem"
+					rig = fallbackRig()
+				end
+				if rig then
+					-- espera malhas e texturas carregarem antes de mostrar
+					local list = {}
+					for _, d in ipairs(rig:GetDescendants()) do
+						if d:IsA("MeshPart") or d:IsA("SpecialMesh") or d:IsA("Decal") or d:IsA("Texture")
+							or d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") then
+							table.insert(list, d)
+						end
+					end
+					local done = false
+					task.spawn(function()
+						pcall(function()
+							game:GetService("ContentProvider"):PreloadAsync(list)
+						end)
+						done = true
+					end)
+					local t0 = os.clock()
+					while not done and os.clock() - t0 < 8 do
+						task.wait(0.1)
+					end
+				end
+				if my ~= ver or Destroyed then
+					if rig then
+						rig:Destroy()
+					end
+					return
+				end
+				if not rig then
+					if model then
+						model:Destroy()
+						model = nil
+					end
+					empty.Text = T("Avatar indisponível neste executor")
+					empty.Visible = true
+					return
+				end
+				prepare(rig)
+				rig:PivotTo(CFrame.new())
+				rig.Parent = wm
+				-- espera a física montar juntas e acessórios; só mede o corpo quando ele tem altura de gente
+				local size = Vector3.zero
+				local c = center
+				for i = 1, 40 do
+					RunService.Heartbeat:Wait()
+					c, size = bodyBox(rig)
+					if i >= 5 and size.Y >= 2 then
+						break
+					end
+				end
+				if my ~= ver or Destroyed then
+					rig:Destroy()
+					return
+				end
+				if model then
+					model:Destroy()
+				end
+				model = rig
+				center = c
+				dist = (math.max(size.Y, size.X) * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5)) * 1.15 + size.Z * 0.5
+				angle = 0
+				aim()
 				empty.Visible = false
-			else
-				empty.Text = T("Avatar indisponível neste executor")
+				warn(string.format("[Silly Optimizer] preview da skin: fonte=%s · caixa do corpo=%.1fx%.1fx%.1f", src, size.X, size.Y, size.Z))
+			end)
+		end
+		Ext.skinRefresh = rebuild
+		track(RunService.RenderStepped:Connect(function(dt)
+			if model and shown() then
+				angle += dt * 0.9
+				aim()
 			end
-		end)
+		end))
+		rebuild()
 
 		local side = make("Frame", {
 			Position = UDim2.fromOffset(232, 14),
