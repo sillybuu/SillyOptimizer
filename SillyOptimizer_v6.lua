@@ -849,6 +849,14 @@ local EN = { -- EN_DICT
 	["Verde"] = "Green",
 	["Azul"] = "Blue",
 	["Roxo"] = "Purple",
+	["Esconde a sua cabeça e o rosto (só você vê)"] = "Hides your head and face (only you see it)",
+	["Perna direita Korblox no seu avatar R15 (só você vê)"] = "Korblox right leg on your R15 avatar (only you see it)",
+	["Faltam os IDs do mesh · preencha KORBLOX no código"] = "Mesh IDs missing · fill in KORBLOX in the code",
+	["Korblox precisa de avatar R15"] = "Korblox needs an R15 avatar",
+	["perna direita não encontrada"] = "right leg not found",
+	["o executor não deixa trocar o mesh"] = "the executor does not allow changing the mesh",
+	["cabeça não encontrada"] = "head not found",
+	["Sem personagem"] = "No character",
 	["GALERIA"] = "GALLERY",
 	["Noite neon"] = "Neon night",
 	["Dia limpo"] = "Clear day",
@@ -3493,6 +3501,176 @@ Ext.run(function()
 		end
 	end
 
+	-- SKIN CHANGER (só no seu cliente): Headless e Korblox aplicados no seu personagem
+	-- KORBLOX: números do mesh das 3 partes da perna direita R15 e da textura. nil = não definido (a opção fica travada).
+	-- Nenhum ID foi verificado. Para medir: num avatar R15 que use Korblox, leia MeshId e TextureID de
+	-- RightUpperLeg, RightLowerLeg e RightFoot no Explorer (Dex) e preencha só os números aqui.
+	local KORBLOX = { upper = nil, lower = nil, foot = nil, tex = nil }
+	local KORBLOX_READY = KORBLOX.upper ~= nil and KORBLOX.lower ~= nil and KORBLOX.foot ~= nil
+	local SK = { rec = { headless = {}, korblox = {} }, conns = { headless = {}, korblox = {} }, hooked = setmetatable({}, { __mode = "k" }), charConn = nil }
+
+	local function skSame(v, id)
+		return tostring(v):match("(%d+)%s*$") == tostring(id)
+	end
+	local function skWrite(inst, prop, val, asset)
+		local want = asset and ("rbxassetid://" .. val) or val
+		local function good()
+			if asset then
+				return skSame(inst[prop], val)
+			end
+			return inst[prop] == val
+		end
+		pcall(function()
+			inst[prop] = want
+		end)
+		if not good() and Env.sethiddenproperty then
+			pcall(Env.sethiddenproperty, inst, prop, want)
+		end
+		return good()
+	end
+	local function skRemember(feature, inst, prop)
+		local list = SK.rec[feature]
+		for _, r in ipairs(list) do
+			if r.inst == inst and r.prop == prop then
+				return
+			end
+		end
+		table.insert(list, { inst = inst, prop = prop, orig = inst[prop] })
+	end
+	local function skRestore(feature)
+		for _, c in ipairs(SK.conns[feature]) do
+			c:Disconnect()
+		end
+		table.clear(SK.conns[feature])
+		for _, r in ipairs(SK.rec[feature]) do
+			if r.inst.Parent then
+				skWrite(r.inst, r.prop, r.orig, false)
+			end
+		end
+		table.clear(SK.rec[feature])
+	end
+
+	local function headlessApply(char)
+		local head = char:FindFirstChild("Head")
+		if not (head and head:IsA("BasePart")) then
+			return false, "cabeça não encontrada"
+		end
+		local targets = { head }
+		for _, d in ipairs(head:GetChildren()) do
+			if d:IsA("Decal") then
+				table.insert(targets, d)
+			end
+		end
+		for _, t in ipairs(targets) do
+			skRemember("headless", t, "Transparency")
+			skWrite(t, "Transparency", 1, false)
+			if not SK.hooked[t] then
+				SK.hooked[t] = true
+				table.insert(SK.conns.headless, t:GetPropertyChangedSignal("Transparency"):Connect(function()
+					if Active.sk_headless and t.Transparency ~= 1 then
+						skWrite(t, "Transparency", 1, false)
+					end
+				end))
+			end
+		end
+		return true
+	end
+
+	local function korbloxApply(char)
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if not (hum and hum.RigType == Enum.HumanoidRigType.R15) then
+			return false, "Korblox precisa de avatar R15"
+		end
+		local want = { RightUpperLeg = KORBLOX.upper, RightLowerLeg = KORBLOX.lower, RightFoot = KORBLOX.foot }
+		local parts = {}
+		for name in pairs(want) do
+			local part = char:FindFirstChild(name)
+			if not (part and part:IsA("MeshPart")) then
+				return false, "perna direita não encontrada"
+			end
+			parts[name] = part
+		end
+		for name, part in pairs(parts) do
+			skRemember("korblox", part, "MeshId")
+			if KORBLOX.tex then
+				skRemember("korblox", part, "TextureID")
+			end
+			local ok = skWrite(part, "MeshId", want[name], true)
+			if ok and KORBLOX.tex then
+				ok = skWrite(part, "TextureID", KORBLOX.tex, true)
+			end
+			if not ok then
+				skRestore("korblox")
+				return false, "o executor não deixa trocar o mesh"
+			end
+		end
+		return true
+	end
+
+	local function skApplyAll(char)
+		if Active.sk_headless then
+			headlessApply(char)
+		end
+		if Active.sk_korblox then
+			korbloxApply(char)
+		end
+		if Ext.skinRefresh then
+			Ext.skinRefresh()
+		end
+	end
+	local function skCharAdded(char)
+		char:WaitForChild("Humanoid", 10)
+		char:WaitForChild("Head", 10)
+		skRestore("headless")
+		skRestore("korblox")
+		task.wait(0.5)
+		if LocalPlayer.Character ~= char or not (Active.sk_headless or Active.sk_korblox) then
+			return
+		end
+		skApplyAll(char)
+		task.wait(1.5) -- rosto e acessórios carregam depois
+		if LocalPlayer.Character == char then
+			skApplyAll(char)
+		end
+	end
+	local function skConn()
+		local any = Active.sk_headless or Active.sk_korblox
+		if any and not SK.charConn then
+			SK.charConn = LocalPlayer.CharacterAdded:Connect(function(ch)
+				task.spawn(skCharAdded, ch)
+			end)
+		elseif not any and SK.charConn then
+			SK.charConn:Disconnect()
+			SK.charConn = nil
+		end
+	end
+	local function skOn(apply)
+		return function()
+			skConn()
+			local ok, why = true, nil
+			local char = LocalPlayer.Character
+			if char then
+				ok, why = apply(char)
+			end
+			if Ext.skinRefresh then
+				Ext.skinRefresh()
+			end
+			return ok, why
+		end
+	end
+	local function skOff(feature)
+		return function()
+			skRestore(feature)
+			skConn()
+			if Ext.skinRefresh then
+				Ext.skinRefresh()
+			end
+			return true
+		end
+	end
+	local SK_HEADLESS = { on = skOn(headlessApply), off = skOff("headless") }
+	local SK_KORBLOX = { on = skOn(korbloxApply), off = skOff("korblox") }
+
 	local function playerT()
 		return LocalPlayer
 	end
@@ -3579,6 +3757,11 @@ Ext.run(function()
 		  desc = "Nome e distância acima de cada jogador", custom = ESP_CUSTOM },
 		{ id = "vis_lines", cat = "JOGADORES", title = "Lines",
 		  desc = "Linhas da parte de baixo da tela até cada jogador", custom = ESP_CUSTOM },
+		{ id = "sk_headless", cat = "SKIN", title = "Headless",
+		  desc = "Esconde a sua cabeça e o rosto (só você vê)", custom = SK_HEADLESS },
+		{ id = "sk_korblox", cat = "SKIN", title = "Korblox", locked = not KORBLOX_READY,
+		  desc = KORBLOX_READY and "Perna direita Korblox no seu avatar R15 (só você vê)" or "Faltam os IDs do mesh · preencha KORBLOX no código",
+		  custom = SK_KORBLOX },
 	}
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
 		register(opt)
@@ -8862,7 +9045,7 @@ Ext.run(function()
 
 	local lastCat
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
-		if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" then
+		if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" or opt.cat == "SKIN" then
 			-- essas opções ficam em EXPLOITS › Universal (sub-abas Câmera e Visual)
 		elseif opt.locked then
 			Ext.hidden["G.VISUAL_OPTIONS"] = (Ext.hidden["G.VISUAL_OPTIONS"] or 0) + 1
@@ -9059,7 +9242,7 @@ Ext.run(function()
 	body.Size = UDim2.new(1, 0, 1, -(barY + 50))
 
 	-- cada sub-aba guarda as próprias linhas; trocar de sub-aba só mostra e esconde
-	local lists = { {}, {}, {} }
+	local lists = { {}, {}, {}, {} }
 	local function collect(k, build)
 		local before = {}
 		for _, c in ipairs(body:GetChildren()) do
@@ -9183,6 +9366,116 @@ Ext.run(function()
 		buildCat("CÂMERA")
 	end)
 
+	-- SKIN CHANGER: preview ao vivo do seu avatar + Headless e Korblox
+	collect(4, function()
+		Section(body, nextOrder(), "PREVIEW", A)
+		local card = Ext.card(body, nextOrder(), 260)
+		local vp = make("ViewportFrame", {
+			Position = UDim2.fromOffset(14, 14),
+			Size = UDim2.new(1, -28, 1, -28),
+			BackgroundColor3 = C.Surface2,
+			BorderSizePixel = 0,
+			Ambient = Color3.fromRGB(190, 190, 190),
+			Parent = card,
+		}, { corner(12) })
+		local empty = text({ Text = "Sem personagem", TextSize = 13, TextColor3 = C.Dim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 2, Parent = vp })
+		local cam = make("Camera", { FieldOfView = 30, Parent = vp })
+		vp.CurrentCamera = cam
+		local model, center, angle = nil, Vector3.zero, 0
+		local function shown()
+			local o = vp
+			while o and o ~= Gui do
+				if o:IsA("GuiObject") and not o.Visible then
+					return false
+				end
+				o = o.Parent
+			end
+			return o == Gui and Gui.Enabled
+		end
+		local function build()
+			if model then
+				model:Destroy()
+				model = nil
+			end
+			empty.Visible = true
+			local char = LocalPlayer.Character
+			if not char then
+				return
+			end
+			local was = char.Archivable
+			char.Archivable = true
+			local ok, clone = pcall(function()
+				return char:Clone()
+			end)
+			char.Archivable = was
+			if not (ok and clone) then
+				return
+			end
+			for _, d in ipairs(clone:GetDescendants()) do
+				if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("BillboardGui") or d:IsA("Highlight") or d:IsA("Humanoid") then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
+					d.Anchored = true
+				end
+			end
+			clone:PivotTo(CFrame.new())
+			clone.Parent = vp
+			model = clone
+			local cf, size = clone:GetBoundingBox()
+			center = cf.Position
+			local dist = (size.Y * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5)) * 1.25 + size.Z
+			cam.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, -dist), center)
+			empty.Visible = false
+		end
+		local pending = false
+		local function skinQueue()
+			if pending then
+				return
+			end
+			pending = true
+			task.delay(0.25, function()
+				pending = false
+				if not Destroyed then
+					build()
+				end
+			end)
+		end
+		Ext.skinRefresh = skinQueue
+		local wconns = {}
+		local function watch(char)
+			for _, c in ipairs(wconns) do
+				c:Disconnect()
+			end
+			table.clear(wconns)
+			if char then
+				table.insert(wconns, char.DescendantAdded:Connect(skinQueue))
+				table.insert(wconns, char.DescendantRemoving:Connect(skinQueue))
+			end
+		end
+		track(LocalPlayer.CharacterAdded:Connect(function(ch)
+			watch(ch)
+			skinQueue()
+		end))
+		track({ Disconnect = function()
+			watch(nil)
+		end })
+		track(RunService.RenderStepped:Connect(function(dt)
+			if model and shown() then
+				angle += dt * 0.9
+				model:PivotTo(CFrame.new(center) * CFrame.Angles(0, angle, 0) * CFrame.new(-center))
+			end
+		end))
+		watch(LocalPlayer.Character)
+		build()
+
+		Section(body, nextOrder(), "SKINS", A)
+		for _, id in ipairs({ "sk_headless", "sk_korblox" }) do
+			optionRow(body, nextOrder(), G.ById[id], A, function(v)
+				setOptions({ [id] = v })
+			end)
+		end
+	end)
+
 	local function show(k)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
@@ -9196,7 +9489,9 @@ Ext.run(function()
 			{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
 			{ id = "movement", name = "Movement", glyph = "move", pic = "move" },
 			{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
+			{ id = "skin", name = "Skin changer", glyph = "people", pic = "users" },
 		},
+		itemW = 138,
 		accent = A,
 		parent = page,
 		position = UDim2.fromOffset(20, barY),
@@ -10408,7 +10703,7 @@ local function refreshBadges()
 	local nVis, nExp = 0, 0
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
 		if Active[opt.id] then
-			if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" then
+			if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" or opt.cat == "SKIN" then
 				nExp += 1
 			else
 				nVis += 1
