@@ -843,6 +843,8 @@ local EN = { -- EN_DICT
 	["Caixa 2D ao redor de cada jogador"] = "2D box around each player",
 	["Nome e distância acima de cada jogador"] = "Name and distance above each player",
 	["Linhas da parte de baixo da tela até cada jogador"] = "Lines from the bottom of the screen to each player",
+	["O ESP ignora quem está no seu time"] = "ESP skips players on your team",
+	["Deixa as paredes semi transparentes · só você vê"] = "Makes walls semi-transparent · only you see it",
 	["Escolha a cor deste efeito"] = "Pick this effect's color",
 	["Quanto o efeito aparece"] = "How visible the effect is",
 	["Cor"] = "Color",
@@ -3255,6 +3257,12 @@ Ext.run(function()
 	local ESP_PARTS = { "hl", "tag", "box", "line" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
 
+	-- Team check: só vale em jogos com times (Team definido); sem time, ninguém é aliado
+	function ESP.mate(plr)
+		local mine = LocalPlayer.Team
+		return Active.vis_team == true and mine ~= nil and plr.Team == mine
+	end
+
 	local function espCol(k)
 		local c = HL_COLORS[Ext.hl[k .. "Color"]] or HL_COLORS[1]
 		return c[2]
@@ -3283,7 +3291,8 @@ Ext.run(function()
 	-- cria, atualiza ou remove cada parte do jogador conforme os recursos ligados
 	local function espSync(it)
 		local char = it.char
-		local alive = char ~= nil and char.Parent ~= nil
+		local mate = ESP.mate(it.plr)
+		local alive = char ~= nil and char.Parent ~= nil and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
 
 		if alive and (Active.vis_outline or Active.vis_highlight) then
@@ -3334,7 +3343,7 @@ Ext.run(function()
 			it.label = nil
 		end
 
-		if Active.vis_box and ESP.gui then
+		if Active.vis_box and ESP.gui and not mate then
 			if not (it.box and it.box.Parent) then
 				drop(it, "box")
 				local st = make("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
@@ -3348,7 +3357,7 @@ Ext.run(function()
 			it.boxStroke = nil
 		end
 
-		if Active.vis_lines and ESP.gui then
+		if Active.vis_lines and ESP.gui and not mate then
 			if not (it.line and it.line.Parent) then
 				drop(it, "line")
 				it.line = make("Frame", { Name = "Line", AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false, Parent = ESP.gui })
@@ -3430,6 +3439,9 @@ Ext.run(function()
 		it.conn = plr.CharacterAdded:Connect(function(ch)
 			espChar(plr, ch)
 		end)
+		it.tconn = plr:GetPropertyChangedSignal("Team"):Connect(function()
+			espSync(it)
+		end)
 		if plr.Character then
 			espChar(plr, plr.Character)
 		end
@@ -3442,6 +3454,9 @@ Ext.run(function()
 		ESP.items[plr] = nil
 		if it.conn then
 			it.conn:Disconnect()
+		end
+		if it.tconn then
+			it.tconn:Disconnect()
 		end
 		for _, k in ipairs(ESP_PARTS) do
 			drop(it, k)
@@ -3486,6 +3501,9 @@ Ext.run(function()
 			end
 			table.insert(ESP.conns, Players.PlayerAdded:Connect(espTrack))
 			table.insert(ESP.conns, Players.PlayerRemoving:Connect(espUntrack))
+			table.insert(ESP.conns, LocalPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+				Ext.hlRestyle()
+			end))
 		end
 		for _, it in pairs(ESP.items) do
 			espSync(it)
@@ -3505,6 +3523,94 @@ Ext.run(function()
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
+	end
+	Ext.teamCustom = {
+		on = function()
+			Ext.hlRestyle()
+			return true
+		end,
+		off = function()
+			Ext.hlRestyle()
+		end,
+	}
+
+	-- XRAY: paredes semi transparentes só para você. Usa LocalTransparencyModifier (não replica e não mexe no
+	-- Transparency do jogo). "Parede" = peça ancorada, com colisão, visível, com alguma dimensão >= XR_MIN_SIZE,
+	-- fora de Terrain e de modelos com Humanoid (jogadores e NPCs).
+	do
+		local XR = { parts = setmetatable({}, { __mode = "k" }), conn = nil, token = 0 }
+		local XR_ALPHA, XR_MIN_SIZE = 0.6, 8
+		local function xrWall(p)
+			if not p:IsA("BasePart") or p:IsA("Terrain") then
+				return false
+			end
+			if not (p.Anchored and p.CanCollide) or p.Transparency >= 0.95 then
+				return false
+			end
+			local sz = p.Size
+			if math.max(sz.X, sz.Y, sz.Z) < XR_MIN_SIZE then
+				return false
+			end
+			local m = p:FindFirstAncestorOfClass("Model")
+			return not (m and m:FindFirstChildOfClass("Humanoid"))
+		end
+		local function xrApply(p)
+			if XR.parts[p] ~= nil then
+				return
+			end
+			pcall(function()
+				local orig = p.LocalTransparencyModifier
+				p.LocalTransparencyModifier = XR_ALPHA
+				XR.parts[p] = orig
+			end)
+		end
+		local function xrOff()
+			XR.token += 1
+			if XR.conn then
+				XR.conn:Disconnect()
+				XR.conn = nil
+			end
+			for p, orig in pairs(XR.parts) do
+				pcall(function()
+					p.LocalTransparencyModifier = orig
+				end)
+			end
+			table.clear(XR.parts)
+		end
+		local function xrOn()
+			local probe = Instance.new("Part")
+			local okProbe = pcall(function()
+				probe.LocalTransparencyModifier = XR_ALPHA
+			end)
+			probe:Destroy()
+			if not okProbe then
+				return false, "LocalTransparencyModifier indisponível"
+			end
+			XR.token += 1
+			local token = XR.token
+			XR.conn = Workspace.DescendantAdded:Connect(function(d)
+				if XR.token == token and xrWall(d) then
+					xrApply(d)
+				end
+			end)
+			task.spawn(function()
+				local n = 0
+				for _, d in ipairs(Workspace:GetDescendants()) do
+					if XR.token ~= token or Destroyed then
+						return
+					end
+					if xrWall(d) then
+						xrApply(d)
+					end
+					n += 1
+					if n % 400 == 0 then
+						task.wait()
+					end
+				end
+			end)
+			return true
+		end
+		Ext.xrayCustom = { on = xrOn, off = xrOff }
 	end
 
 	-- SKIN CHANGER (só no seu cliente): Headless e Korblox
@@ -3911,6 +4017,10 @@ Ext.run(function()
 			  return { CameraMaxZoomDistance = Ext.zoom }
 		  end } } },
 
+		{ id = "vis_team", cat = "JOGADORES", title = "Team check",
+		  desc = "O ESP ignora quem está no seu time", custom = Ext.teamCustom },
+		{ id = "vis_xray", cat = "JOGADORES", title = "Xray",
+		  desc = "Deixa as paredes semi transparentes · só você vê", custom = Ext.xrayCustom },
 		{ id = "vis_outline", cat = "JOGADORES", title = "Outline",
 		  desc = "Contorno dos jogadores através das paredes", custom = ESP_CUSTOM },
 		{ id = "vis_highlight", cat = "JOGADORES", title = "Highlight",
@@ -9440,6 +9550,12 @@ Ext.run(function()
 	-- VISUAL: ESP separado em Outline, Highlight, Box, Nametag e Lines, cada um com cor e opacidade
 	collect(1, function()
 		Ext.hlSteppers = {}
+		for _, f in ipairs({ { "vis_team", "TEAM CHECK" }, { "vis_xray", "XRAY" } }) do
+			Section(body, nextOrder(), f[2], A)
+			optionRow(body, nextOrder(), G.ById[f[1]], A, function(v)
+				setOptions({ [f[1]] = v })
+			end)
+		end
 		for _, f in ipairs({
 			{ "vis_outline", "o", "OUTLINE" }, { "vis_highlight", "f", "HIGHLIGHT" }, { "vis_box", "b", "BOX" },
 			{ "vis_name", "n", "NAMETAG" }, { "vis_lines", "l", "LINES" },
