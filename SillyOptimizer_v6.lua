@@ -9694,6 +9694,36 @@ Ext.run(function()
 			end
 			return clone
 		end
+		-- enquadramento só pelas peças do corpo (R15 e R6): acessórios, hitboxes e peças extras do jogo
+		-- entravam na caixa e afastavam a câmera, deixando o avatar minúsculo
+		local BODY = {}
+		for _, n in ipairs({ "Head", "UpperTorso", "LowerTorso", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+			"RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+			"RightUpperLeg", "RightLowerLeg", "RightFoot", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }) do
+			BODY[n] = true
+		end
+		local function bodyBox(rig)
+			local lo, hi
+			for _, p in ipairs(rig:GetChildren()) do
+				if p:IsA("BasePart") and BODY[p.Name] then
+					local h = p.Size * 0.5
+					for _, sx in ipairs({ -1, 1 }) do
+						for _, sy in ipairs({ -1, 1 }) do
+							for _, sz in ipairs({ -1, 1 }) do
+								local v = p.CFrame:PointToWorldSpace(Vector3.new(h.X * sx, h.Y * sy, h.Z * sz))
+								lo = lo and lo:Min(v) or v
+								hi = hi and hi:Max(v) or v
+							end
+						end
+					end
+				end
+			end
+			if lo and hi and (hi - lo).Magnitude > 0.5 then
+				return (lo + hi) * 0.5, hi - lo
+			end
+			local cf, size = rig:GetBoundingBox()
+			return cf.Position, size
+		end
 		local function place(rig)
 			if model then
 				model:Destroy()
@@ -9714,8 +9744,8 @@ Ext.run(function()
 			rig:PivotTo(CFrame.new())
 			rig.Parent = vp
 			model = rig
-			local cf, size = rig:GetBoundingBox()
-			center = cf.Position
+			local size
+			center, size = bodyBox(rig)
 			local dist = (math.max(size.Y, size.X) * 0.5) / math.tan(math.rad(cam.FieldOfView * 0.5)) * 1.15 + size.Z * 0.5
 			cam.CFrame = CFrame.lookAt(center + Vector3.new(0, 0, -dist), center)
 			empty.Visible = false
