@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v6.4
+	Silly Optimizer  ·  v7.0
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -121,19 +121,21 @@ local function rgb(r, g, b)
 end
 
 local C = {
-	Bg = rgb(15, 16, 18), -- janela
-	Side = rgb(20, 21, 24), -- menu lateral
-	Surface = rgb(28, 29, 33), -- cartões
-	Surface2 = rgb(40, 42, 47), -- controles / hover
-	Stroke = rgb(44, 46, 52),
-	Text = rgb(242, 243, 245),
-	Sub = rgb(178, 182, 190),
-	Dim = rgb(120, 124, 134),
-	Off = rgb(62, 64, 72), -- trilho do switch desligado
-	Ink = rgb(34, 25, 23), -- texto sobre cor pastel
+	-- carvão azulado: fundo profundo, cartões separados por contraste e bordas discretas
+	Bg = rgb(13, 15, 22), -- janela
+	Side = rgb(18, 20, 29), -- menu lateral
+	Surface = rgb(25, 28, 39), -- cartões
+	Surface2 = rgb(35, 39, 53), -- controles / hover
+	Stroke = rgb(52, 58, 76),
+	Text = rgb(245, 246, 250),
+	Sub = rgb(180, 186, 202),
+	Dim = rgb(126, 135, 155),
+	Off = rgb(58, 65, 82), -- trilho do switch desligado
+	Ink = rgb(39, 24, 31), -- texto sobre cor pastel
 	White = rgb(255, 255, 255),
 	Black = rgb(0, 0, 0),
 
+	-- acentos coordenados: coral, rosa e pêssego
 	Salmon = rgb(255, 166, 154),
 	Peach = rgb(255, 190, 148),
 	Gold = rgb(240, 198, 116),
@@ -143,7 +145,7 @@ local C = {
 	Rose = rgb(246, 164, 192),
 	Blush = rgb(255, 200, 214),
 	Terra = rgb(236, 166, 136),
-	Coral = rgb(255, 178, 168),
+	Coral = rgb(255, 132, 143),
 
 	Good = rgb(156, 226, 180),
 	Warn = rgb(255, 150, 128),
@@ -5144,14 +5146,14 @@ local function Switch(parent, accent, initial)
 	local trackF = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -16, 0.5, 0),
-		Size = UDim2.fromOffset(46, 28),
+		Size = UDim2.fromOffset(48, 28),
 		BackgroundColor3 = initial and accent or C.Off,
 		BorderSizePixel = 0,
 		Parent = parent,
 	}, { corner("full") })
 	local knob = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0, initial and 32 or 14, 0.5, 0),
+		Position = UDim2.new(0, initial and 34 or 14, 0.5, 0),
 		Size = UDim2.fromOffset(22, 22),
 		BackgroundColor3 = C.White,
 		BorderSizePixel = 0,
@@ -5165,7 +5167,7 @@ local function Switch(parent, accent, initial)
 		api.value = v
 		tween(trackF, 0.25, { BackgroundColor3 = v and accent or C.Off }, EASE.Quad)
 		tween(knob, 0.1, { Size = UDim2.fromOffset(28, 22) }, EASE.Quad)
-		tween(knob, 0.38, { Position = UDim2.new(0, v and 32 or 14, 0.5, 0) }, EASE.Back)
+		tween(knob, 0.38, { Position = UDim2.new(0, v and 34 or 14, 0.5, 0) }, EASE.Back)
 		task.delay(0.1, function()
 			tween(knob, 0.25, { Size = UDim2.fromOffset(22, 22) }, EASE.Back)
 		end)
@@ -5195,7 +5197,7 @@ local function Stepper(parent, cfg, accent, rightOffset)
 		Active = true,
 		ClipsDescendants = true,
 		Parent = parent,
-	}, { corner(12) })
+	}, { corner(12), stroke(C.Stroke, 1, 0.18) })
 	local value = text({
 		Text = "",
 		Font = F.Bold,
@@ -5265,13 +5267,13 @@ local function Segmented(parent, cfg)
 		Position = cfg.position or UDim2.new(),
 		AnchorPoint = cfg.anchor or Vector2.zero,
 		LayoutOrder = cfg.order or 0,
-		BackgroundColor3 = C.Surface,
+		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Active = true,
 		Parent = parent,
-	}, { corner(10), stroke(C.Stroke, 1, 0) })
+	}, { corner(12), stroke(C.Stroke, 1, 0.18) })
 	local pill = make("Frame", {
-		BackgroundColor3 = C.Surface2:Lerp(accent, 0.12),
+		BackgroundColor3 = C.Surface:Lerp(accent, 0.22),
 		BorderSizePixel = 0,
 		Parent = f,
 	}, { corner(8) })
@@ -5335,7 +5337,8 @@ local function Button(parent, cfg)
 		end
 		return C.Surface2, C.Text
 	end
-	local bg, fg = colors(cfg.style or "filled")
+	local style = cfg.style or "filled"
+	local bg, fg = colors(style)
 	local b = make("TextButton", {
 		Text = T(cfg.text),
 		Font = F.Bold,
@@ -5349,9 +5352,11 @@ local function Button(parent, cfg)
 		AnchorPoint = cfg.anchor or Vector2.zero,
 		LayoutOrder = cfg.order or 0,
 		Parent = parent,
-	}, { corner(cfg.radius or 10) })
+	}, { corner(cfg.radius or 12) })
+	local edge = stroke(style == "filled" and C.White or accent, 1, style == "filled" and 0.78 or 0.58)
+	edge.Parent = b
 	local sc = make("UIScale", { Parent = b })
-	local api = { inst = b, base = bg, Activated = b.Activated }
+	local api = { inst = b, base = bg, edge = edge, Activated = b.Activated }
 	b.MouseEnter:Connect(function()
 		tween(b, 0.15, { BackgroundColor3 = api.base:Lerp(C.White, 0.1) })
 	end)
@@ -5374,6 +5379,7 @@ local function Button(parent, cfg)
 		local bg2, fg2 = colors(style)
 		api.base = bg2
 		tween(b, 0.25, { BackgroundColor3 = bg2, TextColor3 = fg2 })
+		tween(edge, 0.25, { Color = style == "filled" and C.White or accent, Transparency = style == "filled" and 0.78 or 0.58 })
 		if label then
 			b.Text = T(label)
 		end
@@ -5388,13 +5394,29 @@ local function Section(parent, order, title, accent)
 		BackgroundTransparency = 1,
 		Parent = parent,
 	})
+	make("Frame", {
+		Position = UDim2.fromOffset(5, 13),
+		Size = UDim2.fromOffset(3, 12),
+		BackgroundColor3 = accent,
+		BorderSizePixel = 0,
+		Parent = f,
+	}, { corner("full") })
 	text({
 		Text = title,
 		Font = F.Bold,
 		TextSize = 11,
-		TextColor3 = accent:Lerp(C.Sub, 0.35),
-		Position = UDim2.fromOffset(6, 14),
-		Size = UDim2.new(1, -12, 0, 14),
+		TextColor3 = accent:Lerp(C.Sub, 0.2),
+		Position = UDim2.fromOffset(16, 12),
+		Size = UDim2.new(1, -30, 0, 16),
+		Parent = f,
+	})
+	make("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 16, 1, -1),
+		Size = UDim2.new(1, -26, 0, 1),
+		BackgroundColor3 = C.Stroke,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
 		Parent = f,
 	})
 	return f
@@ -5404,15 +5426,15 @@ end
 local function Row(parent, order, cfg)
 	local accent = cfg.accent
 	local hasStatus = cfg.status == true
-	local h = cfg.tall and 108 or (hasStatus and 78 or 64)
+	local h = cfg.tall and 112 or (hasStatus and 82 or 68)
 	local row = make("Frame", {
 		LayoutOrder = order,
 		Size = UDim2.new(1, 0, 0, h),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = parent,
-	}, { corner(14) })
-	local st = stroke(C.Stroke, 1, 0)
+	}, { corner(16) })
+	local st = stroke(C.Stroke, 1, 0.16)
 	st.Parent = row
 	local scale = make("UIScale", { Parent = row })
 	local hit = make("TextButton", {
@@ -5487,7 +5509,7 @@ local function Row(parent, order, cfg)
 	end
 	local on = false
 	local function baseColor()
-		return on and C.Surface:Lerp(accent, 0.07) or C.Surface
+		return on and C.Surface:Lerp(accent, 0.10) or C.Surface
 	end
 	function api.SetOn(v)
 		on = v
@@ -5673,14 +5695,14 @@ Hooks.toast = toast
 --------------------------------------------------------------------------
 -- JANELA
 --------------------------------------------------------------------------
-G.WIN_W, G.WIN_H = 790, 520
-G.SIDE_W, G.HEAD_H = 206, 96
-G.TAB_H, G.TAB_GAP = 48, 4
+G.WIN_W, G.WIN_H = 900, 600
+G.SIDE_W, G.HEAD_H = 218, 104
+G.TAB_H, G.TAB_GAP = 48, 5
 G.SUB_Y = 58
 
 -- ABA PERSONALIZADA: edite aqui o nome da aba, os textos e o link do script
 G.Custom = {
-	tabName = "EXPLOITS", -- nome da aba na lateral
+	tabName = "Scripts", -- nome da aba na lateral
 	title = "Algumas Vantagens :3", -- título grande da página
 	sub = "Nada demais OwO", -- linha pequena abaixo do título
 	section = "SCRIPTS", -- título da seção dentro da página
@@ -5764,7 +5786,7 @@ local Window = make("CanvasGroup", {
 	BorderSizePixel = 0,
 	GroupTransparency = 1,
 	Parent = G.Holder,
-}, { corner(22), stroke(C.Stroke, 1, 0) })
+}, { corner(24), stroke(C.Stroke, 1, 0.08) })
 
 -- menu lateral
 G.Sidebar = make("Frame", {
@@ -5790,21 +5812,38 @@ make("Frame", {
 	Parent = G.Sidebar,
 })
 G.Brand = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 64),
+	Size = UDim2.new(1, 0, 0, 72),
 	BackgroundTransparency = 1,
 	Active = true,
 	Parent = G.Sidebar,
 })
 Ext.run(function()
-	local tile = brandTile(G.Brand, 36, 11, 20)
-	tile.Position = UDim2.fromOffset(18, 16)
-	text({ Text = "Silly", Font = F.Heavy, TextSize = 17, Position = UDim2.fromOffset(64, 15), Size = UDim2.fromOffset(100, 18), Parent = G.Brand })
-	text({ Text = "Optimizer", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(64, 34), Size = UDim2.fromOffset(100, 16), Parent = G.Brand })
+	local tile, mark = brandTile(G.Brand, 40, 13, 22)
+	tile.Position = UDim2.fromOffset(17, 15)
+	make("UIStroke", { Color = C.White, Transparency = 0.72, Thickness = 1, Parent = tile })
+	text({ Text = "Silly Optimizer", Font = F.Heavy, TextSize = 17, Position = UDim2.fromOffset(68, 15), Size = UDim2.fromOffset(132, 20), Parent = G.Brand })
+	text({ Text = "PERFORMANCE TOOLKIT", Font = F.Semi, TextSize = 9, TextColor3 = C.Sub, Position = UDim2.fromOffset(69, 37), Size = UDim2.fromOffset(132, 14), Parent = G.Brand })
+	local version = make("Frame", {
+		Position = UDim2.fromOffset(69, 53),
+		Size = UDim2.fromOffset(38, 16),
+		BackgroundColor3 = C.Surface2,
+		BorderSizePixel = 0,
+		Parent = G.Brand,
+	}, { corner("full"), stroke(C.Stroke, 1, 0.2) })
+	text({ Text = "v" .. VERSION, Font = F.Bold, TextSize = 9, TextColor3 = C.Salmon, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = version })
+	make("Frame", {
+		Position = UDim2.new(0, 16, 1, -1),
+		Size = UDim2.new(1, -32, 0, 1),
+		BackgroundColor3 = C.Stroke,
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Parent = G.Brand,
+	})
 end)
 
 G.TabHolder = make("ScrollingFrame", {
-	Position = UDim2.fromOffset(12, 66),
-	Size = UDim2.new(1, -24, 1, -112),
+	Position = UDim2.fromOffset(12, 78),
+	Size = UDim2.new(1, -24, 1, -128),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 0,
@@ -5818,11 +5857,17 @@ G.Indicator = make("Frame", {
 	BackgroundTransparency = 0.88,
 	BorderSizePixel = 0,
 	Parent = G.TabHolder,
-}, { corner(12) })
+}, { corner(13), stroke(C.Stroke, 1, 0.3) })
+G.IndicatorGradient = make("UIGradient", {
+	Rotation = 0,
+	Color = ColorSequence.new(TABS[1].accent:Lerp(C.White, 0.05), TABS[1].accent:Lerp(C.Bg, 0.18)),
+	Transparency = NumberSequence.new(0.25, 0.7),
+	Parent = G.Indicator,
+})
 G.IndicatorBar = make("Frame", {
 	AnchorPoint = Vector2.new(0, 0.5),
 	Position = UDim2.new(0, 0, 0.5, 0),
-	Size = UDim2.fromOffset(3, 18),
+	Size = UDim2.fromOffset(3, 20),
 	BackgroundColor3 = TABS[1].accent,
 	BorderSizePixel = 0,
 	Parent = G.Indicator,
@@ -5943,6 +5988,23 @@ function Ext.buildMotif(page, tab)
 			box(48 + k * 13, 56 - k * 5, 8, k * 10, k <= 3 and tab.accent or soft, 3)
 		end
 		box(104, 50, 8, 8, col)
+	elseif id == "network" then
+		for k, h in ipairs({ 12, 22, 34, 46 }) do
+			box(42 + k * 14, 54 - h / 2, 7, h, k == 4 and tab.accent or col, 3)
+		end
+		ring(100, 16, 16, soft, 2)
+	elseif id == "friends" then
+		ring(57, 22, 22, col, 3)
+		ring(91, 22, 22, tab.accent, 3)
+		box(57, 48, 36, 12, col, 6)
+		box(91, 48, 36, 12, tab.accent, 6)
+	elseif id == "universal" then
+		for k = 0, 3 do
+			box(52 + k * 18, 32, 9, 34, k == 2 and tab.accent or col, 4, k * 45)
+		end
+	elseif id == "murder" then
+		box(82, 28, 12, 48, tab.accent, 4, 35)
+		box(68, 48, 34, 7, col, 3, 35)
 	elseif id == "visual" then
 		local cs = { C.Gold, C.Peach, C.Salmon, C.Pink }
 		for k, c2 in ipairs(cs) do
@@ -5975,14 +6037,13 @@ end
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
 local GROUPS = {
 	{ id = "home", name = "Home", icon = "home", accent = C.Coral, subs = { "home" } },
-	{ id = "optimize", name = "Otimização", icon = "gauge", accent = C.Salmon, subs = { "presets", "tweaks", "farm" } },
-	{ id = "network", name = "Rede", icon = "server", accent = rgb(150, 205, 230), subs = { "network" } },
+	{ id = "optimize", name = "Desempenho", icon = "gauge", accent = C.Salmon, subs = { "presets", "tweaks", "network", "farm" } },
 	{ id = "visual", name = "Visual", icon = "eye", accent = C.Pink, subs = { "visual", "hud" } },
 	{ id = "audio", name = "Áudio", icon = "wave", accent = C.Rose, subs = { "audio" } },
 	{ id = "server", name = "Servidor", icon = "server", accent = C.Butter, subs = { "server", "friends" } },
 	{ id = "protect", name = "Proteção", icon = "lock", accent = C.Terra, subs = { "protect" } },
-	{ id = "settings", name = "Configurações", icon = "sliders", accent = C.Apricot, subs = { "config", "profiles", "fab" } },
 	{ id = "custom", name = G.Custom.tabName, icon = "spark", accent = C.Peach, subs = { "universal", "murder" } },
+	{ id = "settings", name = "Configurações", icon = "gear", accent = C.Apricot, subs = { "config", "profiles", "fab" } },
 }
 G.groupOf, G.subPos, G.groupSub, G.pageY, G.SubBars, G.MainUI = {}, {}, {}, {}, {}, {}
 for gi, grp in ipairs(GROUPS) do
@@ -5998,16 +6059,16 @@ G.TabHolder.CanvasSize = UDim2.fromOffset(0, #GROUPS * (G.TAB_H + G.TAB_GAP))
 -- traço consistente, cantos redondos e o mínimo de diagonal
 -- ícones desenhados (PNG) de cada grupo e sub-aba; GLYPH fica como reserva feita de formas
 local PIC = {
-	home = "home", optimize = "zap", network = "wifi", visual = "palette", audio = "speaker", server = "server",
+	home = "home", optimize = "activity", network = "wifi", visual = "eye", audio = "speaker", server = "server",
 	protect = "shield", settings = "gear", presets = "layers", tweaks = "sliders", farm = "moon", hud = "layout",
-	friends = "users", config = "toggle", profiles = "bookmark", fab = "pointer", custom = "globe", universal = "globe", murder = "knife",
+	friends = "users", config = "toggle", profiles = "bookmark", fab = "pointer", custom = "sparkle", universal = "globe", murder = "knife",
 }
 Ext.PIC = PIC
 local GLYPH = {
-	home = "home", presets = "spark", tweaks = "sliders", farm = "battery",
+	home = "home", optimize = "gauge", presets = "spark", tweaks = "sliders", farm = "battery", network = "server",
 	visual = "eye", hud = "panel", audio = "wave", server = "server",
 	friends = "people", protect = "lock", config = "gear", profiles = "card", fab = "target",
-	universal = "spark", murder = "knife", camera = "camera",
+	custom = "spark", universal = "spark", murder = "knife", camera = "camera",
 }
 function Ext.drawIcon(parent, kind, size)
 	size = size or 22
@@ -6150,17 +6211,19 @@ for gi, grp in ipairs(GROUPS) do
 	local tile = make("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
-		Size = UDim2.fromOffset(40, 40),
+		Size = UDim2.fromOffset(36, 36),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Parent = b,
-	}, { corner(13) })
+	}, { corner(12) })
+	local tileEdge = stroke(C.Stroke, 1, 0.2)
+	tileEdge.Parent = tile
 	local tileScale = make("UIScale", { Parent = tile })
-	local img = Ext.icon(tile, PIC[grp.id], 22, grp.accent)
+	local img = Ext.icon(tile, PIC[grp.id], 20, grp.accent)
 	local fg, holes = {}, {}
 	if not img then
 		local _
-		_, fg, holes = Ext.drawIcon(tile, grp.icon, 24)
+		_, fg, holes = Ext.drawIcon(tile, grp.icon, 21)
 		for _, f in ipairs(fg) do
 			f.BackgroundColor3 = grp.accent
 		end
@@ -6170,11 +6233,11 @@ for gi, grp in ipairs(GROUPS) do
 	end
 	local label = text({
 		Text = grp.name,
-		Font = F.Bold,
-		TextSize = 15,
+		Font = F.Semi,
+		TextSize = 14,
 		TextColor3 = C.Sub,
-		Position = UDim2.fromOffset(62, 0),
-		Size = UDim2.new(1, -62, 1, 0),
+		Position = UDim2.fromOffset(58, 0),
+		Size = UDim2.new(1, -58, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = b,
 	})
@@ -6206,7 +6269,7 @@ for gi, grp in ipairs(GROUPS) do
 	b.Activated:Connect(function()
 		selectTab(G.groupSub[gi], false)
 	end)
-	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
+	G.MainUI[gi] = { btn = b, tile = tile, tileEdge = tileEdge, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
 end
 
 -- páginas (uma por sub-aba)
@@ -6226,18 +6289,18 @@ for i, tab in ipairs(TABS) do
 		Parent = Window,
 	})
 	make("Frame", {
-		Size = UDim2.new(1, 0, 0, 170),
+		Size = UDim2.new(1, 0, 0, 176),
 		BackgroundColor3 = tab.accent,
 		BorderSizePixel = 0,
 		Parent = page,
-	}, { make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(grouped and 0.9 or 0.86, 1) }) })
+	}, { make("UIGradient", { Rotation = 90, Color = ColorSequence.new(tab.accent:Lerp(C.White, 0.08), tab.accent), Transparency = NumberSequence.new(grouped and 0.82 or 0.78, 1) }) })
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab)
 	local headY = grouped and -18 or 0
 	motif.Position = UDim2.new(1, -24, 0, 18 + headY)
 	if not grouped then
 		text({ Text = tab.kicker, Font = F.Bold, TextSize = 11, TextColor3 = tab.accent, Position = UDim2.fromOffset(24, 22), Size = UDim2.new(1, -180, 0, 14), Parent = page })
 	end
-	local titleLabel = text({ Text = tab.title, Font = F.Heavy, TextSize = 26, Position = UDim2.fromOffset(24, 38 + headY), Size = UDim2.new(1, -170, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+	local titleLabel = text({ Text = tab.title, Font = F.Heavy, TextSize = 25, Position = UDim2.fromOffset(24, 38 + headY), Size = UDim2.new(1, -170, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
 	text({ Text = tab.sub, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(24, 68 + headY), Size = UDim2.new(1, -60, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
 	G.TabUI[i].motif, G.TabUI[i].motifScale, G.TabUI[i].motifParts, G.TabUI[i].title = motif, motifScale, motifParts, titleLabel
 
@@ -6247,14 +6310,14 @@ for i, tab in ipairs(TABS) do
 		Size = UDim2.new(1, 0, 1, -bodyY),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		ScrollBarThickness = 3,
+		ScrollBarThickness = 4,
 		ScrollBarImageColor3 = tab.accent,
-		ScrollBarImageTransparency = 0.3,
+		ScrollBarImageTransparency = 0.48,
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		Parent = page,
-	}, { pad(20, 4, 20, 24), list(Enum.FillDirection.Vertical, 8) })
+	}, { pad(24, 6, 24, 26), list(Enum.FillDirection.Vertical, 10) })
 	G.Pages[i], G.Bodies[i] = page, body
 end
 
@@ -6262,22 +6325,22 @@ end
 function Ext.subBar(cfg)
 	local accent = cfg.accent
 	local n = #cfg.items
-	local itemW = cfg.itemW or 132
+	local itemW = cfg.itemW or 130
 	local f = make("Frame", {
 		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, 14),
-		Size = UDim2.fromOffset(n * itemW, 40),
-		BackgroundColor3 = C.Surface,
+		Size = UDim2.fromOffset(n * itemW, 42),
+		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Visible = cfg.visible == true,
 		Parent = cfg.parent or Window,
-	}, { corner(12), stroke(C.Stroke, 1, 0) })
+	}, { corner(14), stroke(C.Stroke, 1, 0.16) })
 	local pill = make("Frame", {
 		Size = UDim2.new(1 / n, -6, 1, -6),
 		Position = UDim2.new(0, 3, 0, 3),
-		BackgroundColor3 = C.Surface2:Lerp(accent, 0.14),
+		BackgroundColor3 = C.Surface:Lerp(accent, 0.22),
 		BorderSizePixel = 0,
 		Parent = f,
-	}, { corner(9) })
+	}, { corner(11) })
 	local items = {}
 	local api = { frame = f, index = 1 }
 	for i, it in ipairs(cfg.items) do
@@ -6291,13 +6354,13 @@ function Ext.subBar(cfg)
 		})
 		local iconHolder = make("Frame", {
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 16, 0.5, 0),
+			Position = UDim2.new(0, 14, 0.5, 0),
 			Size = UDim2.fromOffset(18, 18),
 			BackgroundTransparency = 1,
 			Parent = b,
 		})
 		local ifg, iholes = {}, {}
-		local iimg = Ext.icon(iconHolder, it.pic, 18, C.Dim)
+		local iimg = Ext.icon(iconHolder, it.pic, 18, C.Sub)
 		if not iimg then
 			local _
 			_, ifg, iholes = Ext.drawIcon(iconHolder, it.glyph, 18)
@@ -6305,10 +6368,10 @@ function Ext.subBar(cfg)
 		local label = text({
 			Text = it.name,
 			Font = F.Bold,
-			TextSize = 13,
+			TextSize = 12,
 			TextColor3 = C.Dim,
-			Position = UDim2.fromOffset(40, 0),
-			Size = UDim2.new(1, -46, 1, 0),
+			Position = UDim2.fromOffset(36, 0),
+			Size = UDim2.new(1, -42, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Parent = b,
 		})
@@ -6445,13 +6508,20 @@ selectTab = function(i, instant)
 		G.SubBars[g].Set(G.subPos[i], true)
 	end
 	local d = instant and 0 or 0.4
-	tween(G.Indicator, d, { Position = UDim2.fromOffset(0, (g - 1) * (G.TAB_H + G.TAB_GAP)), BackgroundColor3 = GROUPS[g].accent })
-	tween(G.IndicatorBar, d, { BackgroundColor3 = GROUPS[g].accent })
+	local selectedAccent = GROUPS[g].accent
+	tween(G.Indicator, d, { Position = UDim2.fromOffset(0, (g - 1) * (G.TAB_H + G.TAB_GAP)), BackgroundColor3 = selectedAccent:Lerp(C.Surface, 0.45) })
+	tween(G.IndicatorBar, d, { BackgroundColor3 = selectedAccent })
+	G.IndicatorGradient.Color = ColorSequence.new(selectedAccent:Lerp(C.White, 0.05), selectedAccent:Lerp(C.Bg, 0.18))
+	G.IndicatorGradient.Rotation = 0
+	if not instant and not Prefs.reduceMotion then
+		tween(G.IndicatorGradient, 0.55, { Rotation = 45 }, EASE.Quint)
+	end
 	for gi, ui in ipairs(G.MainUI) do
 		local sel = gi == g
 		local acc = GROUPS[gi].accent
 		tween(ui.label, d * 0.6, { TextColor3 = sel and C.Text or C.Sub })
-		tween(ui.tile, d, { BackgroundColor3 = sel and acc or C.Surface2 })
+		tween(ui.tile, d, { BackgroundColor3 = sel and acc:Lerp(C.Surface, 0.16) or C.Surface2 })
+		tween(ui.tileEdge, d, { Color = sel and acc or C.Stroke, Transparency = sel and 0.42 or 0.2 })
 		if ui.img then
 			tween(ui.img, d, { ImageColor3 = sel and C.Ink or acc })
 		end
@@ -6461,7 +6531,7 @@ selectTab = function(i, instant)
 		for _, f in ipairs(ui.holes) do
 			tween(f, d, { BackgroundColor3 = sel and acc or C.Surface2 })
 		end
-		if sel and not sameGroup and not instant and not Prefs.reduceMotion then
+		if sel and not instant and not Prefs.reduceMotion then
 			ui.tileScale.Scale = 0.8
 			tween(ui.tileScale, 0.5, { Scale = 1 }, EASE.Back)
 		end
@@ -8095,9 +8165,10 @@ function Ext.card(parent, order, h, auto)
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = parent,
-	}, { corner(16) })
-	local st = stroke(C.Stroke, 1, 0)
+	}, { corner(18) })
+	local st = stroke(C.Stroke, 1, 0.14)
 	st.Parent = f
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.Surface:Lerp(C.White, 0.025), C.Surface), Parent = f })
 	make("UIScale", { Parent = f })
 	return f, st
 end
@@ -8121,7 +8192,7 @@ function Ext.slider(parent, cfg, accent)
 	local min, max, step = cfg.min, cfg.max, cfg.step or 1
 	local decimals = cfg.decimals or (step < 1 and 1 or 0)
 	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
-	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Parent = parent })
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, 64), BackgroundTransparency = 1, Parent = parent })
 	text({ Text = cfg.label, Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, -84, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	local box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
@@ -8135,7 +8206,7 @@ function Ext.slider(parent, cfg, accent)
 		TextColor3 = accent,
 		Text = "",
 		Parent = holder,
-	}, { corner(8) })
+	}, { corner(9), stroke(C.Stroke, 1, 0.18) })
 	local function stepButton(glyph, anchorX)
 		return make("TextButton", {
 			Text = glyph,
@@ -8149,11 +8220,11 @@ function Ext.slider(parent, cfg, accent)
 			Position = UDim2.new(anchorX, 0, 0, 30),
 			Size = UDim2.fromOffset(30, 30),
 			Parent = holder,
-		}, { corner(10) })
+		}, { corner(10), stroke(C.Stroke, 1, 0.18) })
 	end
 	local minus, plus = stepButton("-", 0), stepButton("+", 1)
 	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(38, 30), Size = UDim2.new(1, -76, 0, 30), Parent = holder })
-	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, 8), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
+	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, 7), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
 	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = rail }, { corner("full") })
 	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
 	make("UIStroke", { Color = C.Black, Transparency = 0.8, Thickness = 1, Parent = knob })
@@ -8300,7 +8371,7 @@ function Ext.toggleCard(parent, order, cfg)
 	local on = false
 	local lastColor = C.Dim
 	local function base()
-		return on and C.Surface:Lerp(accent, 0.07) or C.Surface
+		return on and C.Surface:Lerp(accent, 0.10) or C.Surface
 	end
 	function api.SetOn(v)
 		on = v
@@ -10512,7 +10583,7 @@ G.openSerial = 0
 local function fitWindow()
 	local vp = viewportSize()
 	local s = math.min(1, (vp.X - 24) / G.WIN_W, (vp.Y - 24) / G.WIN_H)
-	G.FitScale.Scale = math.max(0.45, s)
+	G.FitScale.Scale = math.max(0.32, s)
 end
 
 local Fab = make("Frame", {
@@ -10529,7 +10600,7 @@ FabUI.ring = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = C.Salmon,
+	BackgroundColor3 = C.Coral,
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	Parent = Fab,
@@ -10538,15 +10609,15 @@ G.FabBtn = make("TextButton", {
 	Text = "",
 	AutoButtonColor = false,
 	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = C.Bg,
-	BackgroundTransparency = 0.05,
+	BackgroundColor3 = C.Side,
+	BackgroundTransparency = 0.02,
 	BorderSizePixel = 0,
 	Parent = Fab,
 }, { corner("full") })
 FabUI.stroke = stroke(C.White, 2, 0.1)
 FabUI.stroke.Parent = G.FabBtn
 FabUI.grad = make("UIGradient", { Rotation = 45, Color = G.BRAND, Parent = FabUI.stroke })
-FabUI.mark = sparkleShape(G.FabBtn, 26, C.Salmon:Lerp(C.White, 0.3))
+FabUI.mark = sparkleShape(G.FabBtn, 26, C.Coral:Lerp(C.White, 0.24))
 FabUI.mark.Position = UDim2.fromScale(0.5, 0.5)
 FabUI.mini = sparkleShape(G.FabBtn, 10, C.Gold)
 FabUI.mini.Position = UDim2.new(0.5, 11, 0.5, -11)
@@ -11239,6 +11310,9 @@ local function refreshBadges()
 	if G.FarmSince then
 		optimize = optimize ~= "" and (optimize .. " · Farm") or "Farm"
 	end
+	if nNet > 0 then
+		optimize = optimize ~= "" and (optimize .. " · R" .. nNet) or ("R" .. nNet)
+	end
 	local values = {
 		optimize = optimize,
 		visual = nVis > 0 and tostring(nVis) or "",
@@ -11347,7 +11421,7 @@ function Ext.modal(w, h, accent)
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Parent = overlay,
-	}, { corner(22), stroke(C.Stroke, 1, 0) })
+	}, { corner(24), stroke(C.Stroke, 1, 0.08) })
 	-- bloqueia o clique de "fechar" dentro do cartão
 	make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = card })
 	local fit = make("UIScale", { Parent = card })
@@ -12113,3 +12187,4 @@ if not okMain then
 		end
 	end)
 end
+
