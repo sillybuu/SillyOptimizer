@@ -3623,7 +3623,7 @@ Ext.run(function()
 		rec = { headless = {}, korblox = {} },
 		conns = { headless = {}, korblox = {} },
 		hooked = setmetatable({}, { __mode = "k" }),
-		charConn = nil, desc = nil, kmesh = nil, measuring = false,
+		charConn = nil, desc = nil, kmesh = nil, measuring = false, clones = {},
 	}
 
 	local function skTail(v)
@@ -3669,6 +3669,12 @@ Ext.run(function()
 			end
 		end
 		table.clear(SK.rec[feature])
+		if feature == "korblox" then
+			for _, c in pairs(SK.clones) do
+				c:Destroy()
+			end
+			table.clear(SK.clones)
+		end
 	end
 	local function skFail(id, why)
 		local st = G.Stat[id]
@@ -3727,7 +3733,9 @@ Ext.run(function()
 		return rig
 	end
 
-	-- lê mesh, textura, tamanho, attachments e juntas da perna Korblox num rig de proporções padrão
+	-- monta um rig só com a perna Korblox e guarda uma cópia de cada peça (RightUpperLeg, RightLowerLeg, RightFoot),
+	-- já com mesh e textura carregados pelo próprio Roblox. Trocar o MeshId de uma peça viva não é suportado: o mesh
+	-- novo é desenhado com a escala interna do antigo e a perna some. Por isso a Korblox entra como peças novas
 	local function korbloxMeasure()
 		if SK.kmesh then
 			return SK.kmesh
@@ -3750,23 +3758,42 @@ Ext.run(function()
 			data = {}
 			for _, name in ipairs(KORBLOX_PARTS) do
 				local part = rig:FindFirstChild(name)
-				if not (part and part:IsA("MeshPart") and part.MeshId ~= "") then
+				local tpl = part and part:IsA("MeshPart") and part.MeshId ~= "" and part:Clone() or nil
+				if not tpl then
+					for _, t in pairs(data) do
+						t:Destroy()
+					end
 					data = nil
 					break
 				end
-				local e = { MeshId = part.MeshId, TextureID = part.TextureID, Size = part.Size, atts = {}, motors = {} }
-				for _, c in ipairs(part:GetChildren()) do
-					if c:IsA("Attachment") then
-						e.atts[c.Name] = c.CFrame
-					elseif c:IsA("Motor6D") then
-						e.motors[c.Name] = { C0 = c.C0, C1 = c.C1 }
+				-- a junta do rig não serve: a peça vai ser colada ao esqueleto do seu personagem
+				for _, c in ipairs(tpl:GetChildren()) do
+					if c:IsA("Motor6D") then
+						c:Destroy()
 					end
 				end
-				data[name] = e
+				data[name] = tpl
 			end
 			rig:Destroy()
 		end
 		d:Destroy()
+		if data then
+			local list = {}
+			for _, tpl in pairs(data) do
+				table.insert(list, tpl)
+			end
+			local done = false
+			task.spawn(function()
+				pcall(function()
+					game:GetService("ContentProvider"):PreloadAsync(list)
+				end)
+				done = true
+			end)
+			local t0 = os.clock()
+			while not done and os.clock() - t0 < 8 do
+				task.wait(0.1)
+			end
+		end
 		SK.kmesh = data
 		SK.measuring = false
 		return data
@@ -3798,7 +3825,7 @@ Ext.run(function()
 		return true
 	end
 
-	-- usa só os dados já medidos (SK.kmesh); não yielda
+	-- usa só as peças já montadas (SK.kmesh); não yielda
 	local function korbloxApply(char)
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not (hum and hum.RigType == Enum.HumanoidRigType.R15) then
@@ -3816,30 +3843,41 @@ Ext.run(function()
 			end
 			parts[name] = part
 		end
-		local function set(inst, prop, val, loose)
-			skRemember("korblox", inst, prop)
-			return skWrite(inst, prop, val, loose)
-		end
 		for _, name in ipairs(KORBLOX_PARTS) do
-			local part, e = parts[name], data[name]
-			if not set(part, "MeshId", e.MeshId, true) then
-				skRestore("korblox")
-				return false, "o executor não deixa trocar o mesh"
-			end
-			set(part, "TextureID", e.TextureID, true)
-			set(part, "Size", e.Size, false)
-			for an, cf in pairs(e.atts) do
-				local a = part:FindFirstChild(an)
-				if a and a:IsA("Attachment") then
-					set(a, "CFrame", cf, false)
+			local part = parts[name]
+			local old = SK.clones[name]
+			if not (old and old.Parent == char) then
+				if old then
+					old:Destroy()
 				end
-			end
-			for mn, m in pairs(e.motors) do
-				local j = part:FindFirstChild(mn)
-				if j and j:IsA("Motor6D") then
-					set(j, "C0", m.C0, false)
-					set(j, "C1", m.C1, false)
+				local clone = data[name]:Clone()
+				if not clone then
+					skRestore("korblox")
+					return false, "não foi possível montar o Korblox (API de avatar indisponível)"
 				end
+				-- nome próprio: o personagem continua com uma única peça chamada RightUpperLeg etc.
+				clone.Name = "Korblox_" .. name
+				clone.Anchored = false
+				clone.CanCollide = false
+				clone.CanTouch = false
+				clone.CanQuery = false
+				clone.Massless = true
+				clone.Color = part.Color
+				clone.CFrame = part.CFrame
+				local weld = Instance.new("Weld")
+				weld.Part0 = part
+				weld.Part1 = clone
+				weld.Parent = clone
+				clone.Parent = char
+				SK.clones[name] = clone
+				-- esconde a perna original (só no seu cliente) e impede o jogo de mostrá-la de volta
+				skRemember("korblox", part, "Transparency")
+				skWrite(part, "Transparency", 1, false)
+				table.insert(SK.conns.korblox, part:GetPropertyChangedSignal("Transparency"):Connect(function()
+					if Active.sk_korblox and part.Transparency ~= 1 then
+						skWrite(part, "Transparency", 1, false)
+					end
+				end))
 			end
 		end
 		return true
