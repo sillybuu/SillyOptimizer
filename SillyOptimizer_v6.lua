@@ -833,6 +833,16 @@ local EN = { -- EN_DICT
 	["Toque em Menor ping ou Mais vazio para buscar"] = "Tap Lowest ping or Emptiest to search",
 	["A lista de servidores vem do próprio Roblox e precisa de executor (HttpGet). O ping de cada servidor é uma estimativa."] = "The server list comes from Roblox itself and needs an executor (HttpGet). Each server's ping is an estimate.",
 	["servidor de teste"] = "test server",
+	["Escolha um servidor na lista abaixo"] = "Pick a server from the list below",
+	["Já está entrando num servidor, aguarde"] = "Already joining a server, hold on",
+	["Servidor indisponível"] = "Server unavailable",
+	["Indisponível"] = "Unavailable",
+	["servidor cheio"] = "server is full",
+	["servidor encerrado"] = "server has shut down",
+	["servidor não encontrado"] = "server not found",
+	["sem permissão para entrar"] = "not allowed to join",
+	["muitas tentativas, espere alguns segundos"] = "too many attempts, wait a few seconds",
+	["já há uma entrada em andamento"] = "a join is already in progress",
 	["Horário do jogo"] = "Game time",
 	["Cor do destaque"] = "Highlight color",
 	["Cor do contorno ou do preenchimento"] = "Outline or fill color",
@@ -9036,7 +9046,9 @@ Ext.run(function()
 
 	-- teleporte com motivo visível e plano B
 	local pendingFallback
-	local function teleport(placeId, jobId)
+	local pendingJoin -- linha da lista que o usuário escolheu (para marcar indisponível se falhar)
+	local joinBusyUntil = 0
+	local function teleport(placeId, jobId, noFallback)
 		pcall(function()
 			local q = asFn(queue_on_teleport, "queue_on_teleport") or (type(syn) == "table" and asFn(syn.queue_on_teleport))
 			if q then
@@ -9045,12 +9057,12 @@ Ext.run(function()
 		end)
 		local ok, err
 		if jobId then
-			pendingFallback = placeId == game.PlaceId and placeId or nil
+			pendingFallback = (not noFallback and placeId == game.PlaceId) and placeId or nil
 			ok, err = pcall(function()
 				TeleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
 			end)
 		end
-		if not jobId or not ok then
+		if not jobId or (not ok and not noFallback) then
 			ok, err = pcall(function()
 				TeleportService:Teleport(placeId, LocalPlayer)
 			end)
@@ -9062,11 +9074,27 @@ Ext.run(function()
 	end
 	Ext.teleport = teleport
 
+	local TELEPORT_WHY = {
+		GameFull = "servidor cheio",
+		GameEnded = "servidor encerrado",
+		GameNotFound = "servidor não encontrado",
+		Unauthorized = "sem permissão para entrar",
+		Flooded = "muitas tentativas, espere alguns segundos",
+		IsTeleporting = "já há uma entrada em andamento",
+	}
 	track(TeleportService.TeleportInitFailed:Connect(function(plr, result, msg)
 		if plr ~= LocalPlayer then
 			return
 		end
-		toast(T("Não deu para entrar") .. ": " .. tostring(msg ~= "" and msg or result), C.Warn)
+		local why = TELEPORT_WHY[result and result.Name or ""]
+		toast(T("Não deu para entrar") .. ": " .. (why and T(why) or tostring(msg ~= "" and msg or result)), C.Warn)
+		-- entrada escolhida na lista: marca esse servidor e libera os outros
+		local pj = pendingJoin
+		if pj and result ~= Enum.TeleportResult.IsTeleporting then
+			pendingJoin = nil
+			joinBusyUntil = 0
+			pcall(pj.markUnavailable)
+		end
 		-- servidor cheio/fechado: tenta um servidor qualquer do mesmo jogo
 		if pendingFallback then
 			local pid = pendingFallback
@@ -9100,15 +9128,26 @@ Ext.run(function()
 	regionPill.Position = UDim2.new(1, -18, 0, 34)
 
 	-- servidores públicos (precisa de HttpGet do executor)
-	local function fetchServers()
-		local all = {}
+	-- o campo ping da lista é um valor em cache do Roblox (não é a sua latência); 0 ou ausente = sem dado
+	local function validPing(sv)
+		return type(sv.ping) == "number" and sv.ping > 0 and sv.ping or nil
+	end
+	local function fetchServers(maxPages)
+		local all, seen = {}, {}
 		local cursor = nil
-		for _ = 1, 3 do
+		for page = 1, maxPages or 3 do
 			local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
 			if cursor then
-				url ..= "&cursor=" .. cursor
+				url ..= "&cursor=" .. HttpService:UrlEncode(cursor)
+			end
+			if page > 1 then
+				task.wait(0.35) -- evita o limite de requisições (429) do Roblox
 			end
 			local bodyText, herr = httpGet(url)
+			if not bodyText then
+				task.wait(2)
+				bodyText, herr = httpGet(url)
+			end
 			if not bodyText then
 				if #all > 0 then
 					break
@@ -9125,7 +9164,8 @@ Ext.run(function()
 				break
 			end
 			for _, sv in ipairs(data.data) do
-				if type(sv) == "table" and sv.id ~= game.JobId and type(sv.playing) == "number" and type(sv.maxPlayers) == "number" and sv.playing < sv.maxPlayers then
+				if type(sv) == "table" and type(sv.id) == "string" and sv.id ~= game.JobId and not seen[sv.id] and type(sv.playing) == "number" and type(sv.maxPlayers) == "number" and sv.playing < sv.maxPlayers then
+					seen[sv.id] = true
 					all[#all + 1] = sv
 				end
 			end
@@ -9138,11 +9178,30 @@ Ext.run(function()
 	end
 
 	local resultsCard, resultsList, resultsEmpty
-	local function join(sv)
+	local function join(sv, rowState)
+		if os.clock() < joinBusyUntil then
+			toast(T("Já está entrando num servidor, aguarde"), C.Warn)
+			return
+		end
+		joinBusyUntil = os.clock() + 12
+		pendingJoin = rowState
 		toast(T("Entrando no servidor…"), A)
-		teleport(game.PlaceId, sv.id)
+		-- entrada escolhida na lista não cai em servidor aleatório se falhar (noFallback)
+		if not teleport(game.PlaceId, sv.id, rowState ~= nil) then
+			joinBusyUntil = 0
+			pendingJoin = nil
+			return
+		end
+		if rowState then
+			task.delay(12, function()
+				if pendingJoin == rowState then
+					pendingJoin = nil
+				end
+			end)
+		end
 	end
-	local function showResults(title, servers)
+	local MAX_SHOWN = 10
+	local function showResults(title, servers, autoJoin)
 		for _, c in ipairs(resultsList:GetChildren()) do
 			if c:IsA("Frame") then
 				c:Destroy()
@@ -9152,7 +9211,7 @@ Ext.run(function()
 		resultsEmpty.Visible = #servers == 0
 		resultsEmpty.Text = T("Nenhum servidor livre encontrado")
 		for k, sv in ipairs(servers) do
-			if k > 5 then
+			if k > MAX_SHOWN then
 				break
 			end
 			local row = make("Frame", { LayoutOrder = k, Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = resultsList }, { corner(12) })
@@ -9161,50 +9220,91 @@ Ext.run(function()
 				tween(sc, 0.4, { Scale = 1 }, EASE.Back)
 			end)
 			text({ Text = "#" .. k, Font = F.Heavy, TextSize = 14, TextColor3 = A, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(0, 34, 1, 0), Parent = row })
-			local pingTxt = type(sv.ping) == "number" and (math.floor(sv.ping) .. " ms") or "— ms"
+			local pv = validPing(sv)
+			local pingTxt = pv and (math.floor(pv + 0.5) .. " ms") or "— ms"
 			text({ Text = pingTxt .. "  ·  " .. sv.playing .. "/" .. sv.maxPlayers .. " " .. T("jogadores"), Font = F.Bold, TextSize = 13, Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -170, 1, 0), Parent = row })
-			Button(row, { text = "Entrar", style = "filled", accent = A, size = UDim2.fromOffset(92, 30), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -8, 0.5, 0), textSize = 12 }).Activated:Connect(function()
-				join(sv)
+			local btn = Button(row, { text = "Entrar", style = "filled", accent = A, size = UDim2.fromOffset(92, 30), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -8, 0.5, 0), textSize = 12 })
+			local dead = false
+			local rowState = {}
+			function rowState.markUnavailable()
+				dead = true
+				btn.SetStyle("danger", "Indisponível")
+				row.BackgroundTransparency = 0.45
+			end
+			btn.Activated:Connect(function()
+				if dead then
+					toast(T("Servidor indisponível"), C.Warn)
+					return
+				end
+				join(sv, rowState)
+			end)
+		end
+		-- leva a tela até a lista (só na busca feita pelo botão da aba)
+		if not autoJoin and #servers > 0 then
+			task.delay(0.15, function()
+				if resultsCard.frame and resultsCard.frame.Parent and body.Parent then
+					local y = body.CanvasPosition.Y + (resultsCard.frame.AbsolutePosition.Y - body.AbsolutePosition.Y) - 8
+					tween(body, 0.4, { CanvasPosition = Vector2.new(0, math.max(0, y)) }, EASE.Quad)
+				end
 			end)
 		end
 	end
 
 	local searching = false
-	local function search(kind)
+	local function search(kind, autoJoin)
 		if searching then
 			return
 		end
 		searching = true
 		toast(T("Procurando servidores…"), A)
 		task.spawn(function()
-			local servers, err = fetchServers()
+			local okF, servers, err = pcall(fetchServers, kind == "ping" and 6 or 2)
 			searching = false
+			if not okF then
+				toast(T("Não foi possível listar os servidores"), C.Warn)
+				return
+			end
 			if not servers then
 				toast(err or T("Não foi possível listar os servidores"), C.Warn)
 				return
 			end
+			local title = kind == "ping" and "SERVIDORES COM MENOR PING" or "SERVIDORES MAIS VAZIOS"
 			if #servers == 0 then
-				showResults(kind == "ping" and "SERVIDORES COM MENOR PING" or "SERVIDORES MAIS VAZIOS", servers)
+				showResults(title, servers, autoJoin)
 				toast(T("Nenhum outro servidor com vaga agora"), C.Sub)
 				return
 			end
 			if kind == "ping" then
 				table.sort(servers, function(a, b)
-					return (a.ping or 9999) < (b.ping or 9999)
+					local pa, pb = validPing(a) or 9999, validPing(b) or 9999
+					if pa ~= pb then
+						return pa < pb
+					end
+					if a.playing ~= b.playing then
+						return a.playing < b.playing
+					end
+					return a.id < b.id
 				end)
-				showResults("SERVIDORES COM MENOR PING", servers)
 			else
 				table.sort(servers, function(a, b)
-					return a.playing < b.playing
+					if a.playing ~= b.playing then
+						return a.playing < b.playing
+					end
+					return a.id < b.id
 				end)
-				showResults("SERVIDORES MAIS VAZIOS", servers)
 			end
-			if servers[1] then
+			showResults(title, servers, autoJoin)
+			if autoJoin then
 				join(servers[1])
+			else
+				toast(T("Escolha um servidor na lista abaixo"), A)
 			end
 		end)
 	end
-	Ext.searchServers = search
+	-- botões da aba só listam; quem chama de fora (aba Rede, troca automática) continua entrando sozinho
+	Ext.searchServers = function(kind)
+		return search(kind, true)
+	end
 
 	-- quatro ações em blocos
 	local grid = make("Frame", {
@@ -9224,10 +9324,10 @@ Ext.run(function()
 			end
 		end },
 		{ "Menor ping", "Procura o servidor mais rápido para você", function()
-			search("ping")
+			search("ping", false)
 		end },
 		{ "Mais vazio", "Entra no servidor com menos gente", function()
-			search("empty")
+			search("empty", false)
 		end },
 		{ "Copiar link", "Para um amigo entrar no mesmo servidor", function()
 			if not Env.setclipboard then
@@ -9272,7 +9372,7 @@ Ext.run(function()
 	local rc = Ext.card(body, 3, 0, true)
 	pad(18, 16, 18, 16).Parent = rc
 	list(Enum.FillDirection.Vertical, 8).Parent = rc
-	resultsCard = { kicker = Ext.kicker(rc, "MELHORES SERVIDORES", A, 1) }
+	resultsCard = { kicker = Ext.kicker(rc, "MELHORES SERVIDORES", A, 1), frame = rc }
 	resultsList = make("Frame", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = rc }, { list(Enum.FillDirection.Vertical, 6) })
 	resultsEmpty = text({ LayoutOrder = 3, Text = "Toque em Menor ping ou Mais vazio para buscar", TextSize = 12, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 20), Parent = rc })
 
