@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v8.7
+	Silly Optimizer  ·  v8.9
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -21,8 +21,19 @@ local function SillyMain()
 
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
+-- A troca de tema pode reiniciar a interface sem consultar URL externa. O snapshot
+-- temporário preserva configurações e efeitos ativos durante a reconstrução.
+local restartEnvelope = rawget(_G, "__SillyOptimizerRestartEnvelope")
+if type(restartEnvelope) == "table" then
+	G.RestartEnvelope = restartEnvelope
+	G.RestartHydrate = true
+	G.RestartUiState = type(restartEnvelope.ui) == "table" and restartEnvelope.ui or nil
+	G.IsThemeRestart = true
+	rawset(_G, "__SillyOptimizerRestartEnvelope", nil)
+end
+local requestThemeReload
 
-local VERSION = "8.7"
+local VERSION = "8.9"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -215,6 +226,10 @@ if Env.canSave then
 		end
 	end
 end
+if G.RestartEnvelope and type(G.RestartEnvelope.data) == "table" then
+	-- O snapshot da sessão tem prioridade sobre o arquivo, mesmo sem writefile.
+	G.SaveData = G.RestartEnvelope.data
+end
 if G.SaveData and type(G.SaveData.prefs) == "table" then
 	for k, v in pairs(G.SaveData.prefs) do
 		if Prefs[k] ~= nil and type(v) == type(Prefs[k]) then
@@ -226,7 +241,7 @@ if G.SaveData and G.SaveData.remember == true then
 	Prefs.remember = true -- compatível com o arquivo da v4
 end
 
--- Duas paletas completas. A identidade escolhida também pode ser aplicada em tempo real.
+-- Paletas completas: a identidade selecionada é definida antes da construção da interface.
 local CHARCOAL_PALETTE = {
 	Bg = rgb(12, 13, 14), Side = rgb(16, 17, 19), Surface = rgb(23, 24, 26),
 	Surface2 = rgb(31, 33, 36), Stroke = rgb(47, 49, 53), Text = rgb(240, 241, 243),
@@ -251,80 +266,9 @@ local LIQUID_PALETTE = {
 }
 local THEME_PALETTES = { classic = CLASSIC_PALETTE, charcoal = CHARCOAL_PALETTE, glass = LIQUID_PALETTE }
 if not THEME_PALETTES[Prefs.theme] then Prefs.theme = "classic" end
-local INITIAL_THEME = Prefs.theme
-local CURRENT_THEME = INITIAL_THEME
-for key, value in pairs(THEME_PALETTES[INITIAL_THEME]) do C[key] = value end
+for key, value in pairs(THEME_PALETTES[Prefs.theme]) do C[key] = value end
 G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
 G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
-
-local function paletteColor(color, fromPalette, toPalette)
-	if typeof(color) ~= "Color3" or not fromPalette or not toPalette then return color end
-	local keys = {}
-	for key, value in pairs(fromPalette) do
-		if typeof(value) == "Color3" and typeof(toPalette[key]) == "Color3" then
-			if Vector3.new(color.R - value.R, color.G - value.G, color.B - value.B).Magnitude <= 0.00001 then return toPalette[key] end
-			keys[#keys + 1] = key
-		end
-	end
-	local point = Vector3.new(color.R, color.G, color.B)
-	local bestError, bestA, bestB, bestT = math.huge, nil, nil, 0
-	for i = 1, #keys - 1 do
-		local keyA = keys[i]
-		local aColor = fromPalette[keyA]
-		local a = Vector3.new(aColor.R, aColor.G, aColor.B)
-		for j = i + 1, #keys do
-			local keyB = keys[j]
-			local bColor = fromPalette[keyB]
-			local b = Vector3.new(bColor.R, bColor.G, bColor.B)
-			local delta = b - a
-			local length = delta:Dot(delta)
-			if length > 0.000001 then
-				local t = math.clamp((point - a):Dot(delta) / length, 0, 1)
-				local residual = (point - (a + delta * t)).Magnitude
-				if residual < bestError then
-					bestError, bestA, bestB, bestT = residual, keyA, keyB, t
-				end
-			end
-		end
-	end
-	if bestA and bestError <= 0.055 then
-		return toPalette[bestA]:Lerp(toPalette[bestB], bestT)
-	end
-	return color
-end
-
-local function remapInitialColor(color)
-	if INITIAL_THEME == CURRENT_THEME or typeof(color) ~= "Color3" then return color end
-	local target = THEME_PALETTES[CURRENT_THEME]
-	-- Valores já gerados com a paleta atual não devem ser remapeados novamente.
-	for _, targetColor in pairs(target) do
-		if typeof(targetColor) == "Color3" and Vector3.new(color.R - targetColor.R, color.G - targetColor.G, color.B - targetColor.B).Magnitude <= 0.00001 then return color end
-	end
-	return paletteColor(color, THEME_PALETTES[INITIAL_THEME], target)
-end
-
-local function remapThemeProps(props)
-	if type(props) ~= "table" or INITIAL_THEME == CURRENT_THEME then return props end
-	local out, changed = nil, false
-	for key, value in pairs(props) do
-		local mapped = value
-		if typeof(value) == "Color3" then
-			mapped = remapInitialColor(value)
-		elseif typeof(value) == "ColorSequence" then
-			local points = {}
-			for _, point in ipairs(value.Keypoints) do
-				points[#points + 1] = ColorSequenceKeypoint.new(point.Time, remapInitialColor(point.Value))
-			end
-			mapped = ColorSequence.new(points)
-		end
-		if mapped ~= value then
-			if not out then out = table.clone(props) end
-			out[key] = mapped
-			changed = true
-		end
-	end
-	return changed and out or props
-end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
@@ -1294,7 +1238,6 @@ local function make(class, props, children)
 		end
 	end
 	props = applyResponsiveTextMetrics(class, props)
-	props = remapThemeProps(props)
 	local inst = Instance.new(class)
 	local parent
 	if props then
@@ -1379,7 +1322,6 @@ function Ext.icon(parent, name, size, color)
 end
 
 local function tween(inst, t, props, style, dir)
-	props = remapThemeProps(props)
 	if props.GroupTransparency ~= nil and not inst:IsA("CanvasGroup") then
 		props = table.clone(props)
 		props.GroupTransparency = nil
@@ -1563,13 +1505,6 @@ G.GlassDimmer = make("Frame", {
 }, { corner(22) })
 G.GlassDimmer:SetAttribute("SillyGlassLayer", true)
 G.GlassDimmer:SetAttribute("SillyFx", true)
--- Registro leve dos elementos que realmente participam da troca de tema.
--- A tabela usa chaves fracas para não reter objetos de UI já destruídos.
-G.ThemeRegistry = setmetatable({}, { __mode = "k" })
-G.GlassOriginalTransparency = setmetatable({}, { __mode = "k" })
-G.GlassOriginalStrokeTransparency = setmetatable({}, { __mode = "k" })
-G.GlassOriginalStrokeColor = setmetatable({}, { __mode = "k" })
-
 local function colorDistance(a, b)
 	if typeof(a) ~= "Color3" or typeof(b) ~= "Color3" then return math.huge end
 	local r, g, bl = a.R - b.R, a.G - b.G, a.B - b.B
@@ -1600,16 +1535,9 @@ local function applyGlassAppearance(instance)
 	if instance:IsA("GuiObject") and instance.BackgroundTransparency < 0.99 then
 		local alpha = glassRoleTransparency(instance.BackgroundColor3)
 		if alpha then
-			if G.GlassOriginalTransparency[instance] == nil then
-				G.GlassOriginalTransparency[instance] = instance.BackgroundTransparency
-			end
 			instance.BackgroundTransparency = alpha
 		end
 	elseif instance:IsA("UIStroke") then
-		if G.GlassOriginalStrokeTransparency[instance] == nil then
-			G.GlassOriginalStrokeTransparency[instance] = instance.Transparency
-			G.GlassOriginalStrokeColor[instance] = instance.Color
-		end
 		-- Filetes estruturais em cinza quente; bordas de seleção/acento continuam coloridas.
 		local structural = colorDistance(instance.Color, C.Stroke) <= 0.14
 			or colorDistance(instance.Color, C.Off) <= 0.10
@@ -1622,25 +1550,8 @@ local function applyGlassAppearance(instance)
 	end
 end
 
-local function restoreGlassAppearance()
-	for instance, transparency in pairs(G.GlassOriginalTransparency) do
-		if instance.Parent then pcall(function() instance.BackgroundTransparency = transparency end) end
-	end
-	for instance, transparency in pairs(G.GlassOriginalStrokeTransparency) do
-		if instance.Parent then pcall(function()
-			instance.Transparency = transparency
-			local originalColor = G.GlassOriginalStrokeColor[instance]
-			if originalColor then instance.Color = originalColor end
-		end) end
-	end
-	table.clear(G.GlassOriginalTransparency)
-	table.clear(G.GlassOriginalStrokeTransparency)
-	table.clear(G.GlassOriginalStrokeColor)
-end
-
 local function registerThemeObject(instance)
-	if instance:IsA("GuiObject") or instance:IsA("UIStroke") or instance:IsA("UIGradient") then
-		G.ThemeRegistry[instance] = true
+	if instance:IsA("GuiObject") or instance:IsA("UIStroke") then
 		applyGlassAppearance(instance)
 	end
 end
@@ -5991,7 +5902,7 @@ local TABS = {
 	{ id = "players", name = "Players", kicker = "PLAYERS", accent = C.Salmon,
 	  title = "Jogadores no servidor", sub = "Veja quem está nesta sessão e acesse ações rápidas" },
 	{ id = "themes", name = "Temas", kicker = "APARÊNCIA", accent = C.Pink,
-	  title = "Escolha seu tema", sub = "Duas identidades visuais para o Silly Optimizer" },
+	  title = "Escolha seu tema", sub = "Três identidades visuais para o Silly Optimizer" },
 	{ id = "presets", name = "Presets", kicker = "PRESETS", accent = C.Salmon,
 	  title = "Desempenho em um toque", sub = "Escolha um nível ou deixe o benchmark decidir" },
 	{ id = "tweaks", name = "Ajustes", kicker = "AJUSTES", accent = C.Gold,
@@ -9178,130 +9089,7 @@ Ext.run(function()
 	text({ LayoutOrder = 2, Text = "Escolha uma identidade visual. A mudança é aplicada imediatamente em todas as abas e ícones.", TextSize = 12, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 34), Parent = wrap })
 	local cards = {}
 	local themeSwitching = false
-	local function applyThemeRuntime(id)
-		if not THEME_PALETTES[id] then return false end
-		if CURRENT_THEME == id then syncLiquidGlass(G.isOpen) return true end
-		if CURRENT_THEME == "glass" and id ~= "glass" then restoreGlassAppearance() end
-		local fromPalette, toPalette = THEME_PALETTES[CURRENT_THEME], THEME_PALETTES[id]
-		-- Pré-calcula as relações entre cores uma única vez por troca. O código antigo
-		-- reconstruía vetores e pares para cada cor e varria Gui:GetDescendants() inteiro.
-		local function colorKey(color)
-			return string.format("%03d:%03d:%03d", math.floor(color.R * 255 + 0.5), math.floor(color.G * 255 + 0.5), math.floor(color.B * 255 + 0.5))
-		end
-		local sourceColors, exactMap, mappedCache, segments = {}, {}, {}, {}
-		for key, oldColor in pairs(fromPalette) do
-			local newColor = toPalette[key]
-			if typeof(oldColor) == "Color3" and typeof(newColor) == "Color3" then
-				local point = Vector3.new(oldColor.R, oldColor.G, oldColor.B)
-				exactMap[colorKey(oldColor)] = newColor
-				sourceColors[#sourceColors + 1] = { key = key, point = point }
-			end
-		end
-		for i = 1, #sourceColors - 1 do
-			for j = i + 1, #sourceColors do
-				local a, b = sourceColors[i], sourceColors[j]
-				local delta = b.point - a.point
-				local length = delta:Dot(delta)
-				if length > 0.000001 then
-					segments[#segments + 1] = { keyA = a.key, keyB = b.key, a = a.point, delta = delta, length = length }
-				end
-			end
-		end
-		local function mapColor(color)
-			if typeof(color) ~= "Color3" then return color end
-			local key = colorKey(color)
-			local exact = exactMap[key]
-			if exact then return exact end
-			local cached = mappedCache[key]
-			if cached then return cached end
-			local point = Vector3.new(color.R, color.G, color.B)
-			local bestError, bestA, bestB, bestT = math.huge, nil, nil, 0
-			for _, segment in ipairs(segments) do
-				local t = math.clamp((point - segment.a):Dot(segment.delta) / segment.length, 0, 1)
-				local residual = (point - (segment.a + segment.delta * t)).Magnitude
-				if residual < bestError then
-					bestError, bestA, bestB, bestT = residual, segment.keyA, segment.keyB, t
-				end
-			end
-			local mapped = bestA and bestError <= 0.055 and toPalette[bestA]:Lerp(toPalette[bestB], bestT) or color
-			mappedCache[key] = mapped
-			return mapped
-		end
-		local function mapProperty(object, property)
-			local value = object[property]
-			if typeof(value) == "Color3" then
-				local mapped = mapColor(value)
-				if mapped ~= value then object[property] = mapped end
-			end
-		end
-		local function mapSequence(sequence)
-			local points = table.create(#sequence.Keypoints)
-			for index, point in ipairs(sequence.Keypoints) do
-				points[index] = ColorSequenceKeypoint.new(point.Time, mapColor(point.Value))
-			end
-			return ColorSequence.new(points)
-		end
 
-		-- Atualização incremental: a janela continua responsiva e o Roblox não recebe
-		-- uma varredura síncrona nem uma enumeração nova de todos os descendentes.
-		local processed, batchSize = 0, 48
-		for object in pairs(G.ThemeRegistry) do
-			if Destroyed then return false end
-			if object.Parent then
-				if object:IsA("GuiObject") then
-					mapProperty(object, "BackgroundColor3")
-					mapProperty(object, "BorderColor3")
-					if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-						mapProperty(object, "TextColor3")
-						mapProperty(object, "TextStrokeColor3")
-					end
-					if object:IsA("TextBox") then mapProperty(object, "PlaceholderColor3") end
-					if object:IsA("ImageLabel") or object:IsA("ImageButton") then mapProperty(object, "ImageColor3") end
-					if object:IsA("ScrollingFrame") then mapProperty(object, "ScrollBarImageColor3") end
-				elseif object:IsA("UIStroke") then
-					mapProperty(object, "Color")
-				elseif object:IsA("UIGradient") then
-					object.Color = mapSequence(object.Color)
-				end
-				processed += 1
-				if processed % batchSize == 0 then RunService.Heartbeat:Wait() end
-			end
-		end
-		for key, value in pairs(toPalette) do C[key] = value end
-		for _, group in ipairs(GROUPS) do group.accent = paletteColor(group.accent, fromPalette, toPalette) end
-		for _, tabInfo in ipairs(TABS) do tabInfo.accent = paletteColor(tabInfo.accent, fromPalette, toPalette) end
-		CURRENT_THEME, Prefs.theme = id, id
-		if id == "glass" then
-			local glassProcessed = 0
-			for object in pairs(G.ThemeRegistry) do
-				if object.Parent then applyGlassAppearance(object) end
-				glassProcessed += 1
-				if glassProcessed % 64 == 0 then RunService.Heartbeat:Wait() end
-			end
-		end
-		syncLiquidGlass(G.isOpen)
-		G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
-		G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
-		for gi, ui in ipairs(G.MainUI) do
-			local selected = G.groupOf[G.CurrentTab] == gi
-			local accent = GROUPS[gi].accent
-			local iconColor = navIconColor(accent, selected)
-			ui.label.TextColor3 = selected and C.Text or C.Sub
-			ui.tile.BackgroundColor3 = C.Surface2
-			if ui.img then ui.img.ImageColor3 = iconColor end
-			for _, part in ipairs(ui.fg) do part.BackgroundColor3 = iconColor end
-			for _, part in ipairs(ui.holes) do part.BackgroundColor3 = C.Surface2 end
-			ui.badge.BackgroundColor3 = C.Surface:Lerp(accent, 0.16)
-		end
-		for _, subbar in pairs(G.SubBars) do if subbar.RefreshTheme then subbar.RefreshTheme() end end
-		if G.HomeNav and G.HomeNav.RefreshTheme then G.HomeNav.RefreshTheme() end
-		if G.SettingsNav and G.SettingsNav.RefreshTheme then G.SettingsNav.RefreshTheme() end
-		if G.Indicator then
-			G.Indicator.BackgroundColor3 = GROUPS[G.groupOf[G.CurrentTab]].accent
-			G.IndicatorBar.BackgroundColor3 = GROUPS[G.groupOf[G.CurrentTab]].accent
-		end
-		return true
-	end
 	local function option(id, title, desc, colors)
 		local f = make("Frame", { LayoutOrder = #cards + 3, Size = UDim2.new(1, 0, 0, Env.touch and 124 or 116), BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = wrap }, { corner(16), stroke(C.Stroke, 1, 0.08) })
 		local edge = f:FindFirstChildOfClass("UIStroke")
@@ -9314,25 +9102,10 @@ Ext.run(function()
 		local choose = Button(f, { text = "Selecionar", style = "ghost", accent = C.Coral, size = UDim2.fromOffset(128, 36), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -14, 0.5, 0), textSize = 12 })
 		cards[id] = { frame = f, edge = edge, choose = choose }
 		choose.Activated:Connect(function()
-			if themeSwitching then return end
+			if themeSwitching or id == Prefs.theme then return end
+			if type(requestThemeReload) ~= "function" then return end
 			themeSwitching = true
-			task.spawn(function()
-				local callOk, applied = pcall(applyThemeRuntime, id)
-				themeSwitching = false
-				if not callOk or not applied then
-					toast("Não foi possível aplicar este tema", C.Warn)
-					return
-				end
-				scheduleSave()
-				for key, item in pairs(cards) do
-					local active = key == id
-					item.edge.Color = active and C.Coral or C.Stroke
-					item.edge.Thickness = active and 2 or 1
-					item.edge.Transparency = active and 0.05 or 0.08
-					item.choose.SetStyle(active and "filled" or "ghost", active and "Tema selecionado" or "Selecionar", C.Coral)
-				end
-				toast(Env.canSave and "Tema aplicado e salvo" or "Tema aplicado nesta sessão", Env.canSave and C.Good or C.Warn)
-			end)
+			requestThemeReload(id)
 		end)
 	end
 	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo carvão arroxeado e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
@@ -9369,12 +9142,14 @@ Ext.run(function()
 		oldBody:Destroy()
 		G.Bodies[G.TI.players] = body
 	end
-	local selectedPlayer = nil
 	local avatarCache, avatarPending, avatarTargets = {}, {}, {}
 	local rowByUserId, friendStatus, friendChecking, friendQueue = {}, {}, {}, {}
 	local friendWorkerRunning = false
 	local leavingUsers = {}
 	local hasRendered = false
+	local canvasSyncPending = false
+	local canvasSyncRevision = 0
+	local pendingCanvasHeight, pendingCanvasScale = 64, 1
 	local refreshRows
 	local spectateTarget, savedCameraSubject, savedCameraType = nil, nil, nil
 	local spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
@@ -9432,13 +9207,40 @@ Ext.run(function()
 	local detailScroll = make("ScrollingFrame", {
 		Name = "PlayerDetailScroll", Position = UDim2.fromOffset(0, 0), Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1, BorderSizePixel = 0,
-		ScrollBarThickness = Env.touch and 6 or 4, ScrollBarImageColor3 = C.Dim,
-		ScrollBarImageTransparency = 0.48, VerticalScrollBarInset = Enum.ScrollBarInset.Always,
-		CanvasSize = UDim2.fromOffset(0, 456), AutomaticCanvasSize = Enum.AutomaticSize.None,
-		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollingEnabled = true, Active = true,
+		ScrollBarThickness = Env.touch and 5 or 4, ScrollBarImageColor3 = C.Dim,
+		ScrollBarImageTransparency = 1, VerticalScrollBarInset = Enum.ScrollBarInset.None,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollingEnabled = false, Active = true,
 		Selectable = false, ElasticBehavior = Enum.ElasticBehavior.Never,
 		ClipsDescendants = true, Parent = detailPanel,
 	})
+	-- Conteúdo em fluxo vertical: cada seção ocupa sua própria linha e a altura do
+	-- Canvas acompanha o conteúdo real, em vez de depender de offsets fixos.
+	local detailContent = make("Frame", {
+		Name = "PlayerDetailContent", Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, -12, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailScroll,
+	}, { pad(14, 12, 14, 16), list(Enum.FillDirection.Vertical, 11) })
+	local detailSyncPending = false
+	local function syncDetailScroll()
+		if detailSyncPending then return end
+		detailSyncPending = true
+		task.defer(function()
+			detailSyncPending = false
+			if not detailScroll.Parent then return end
+			local overflow = detailScroll.AbsoluteCanvasSize.Y > detailScroll.AbsoluteSize.Y + 2
+			detailScroll.ScrollingEnabled = overflow
+			detailScroll.ScrollBarImageTransparency = overflow and 0.58 or 1
+			if overflow then
+				local maxY = math.max(0, detailScroll.AbsoluteCanvasSize.Y - detailScroll.AbsoluteSize.Y)
+				detailScroll.CanvasPosition = Vector2.new(0, math.clamp(detailScroll.CanvasPosition.Y, 0, maxY))
+			else
+				detailScroll.CanvasPosition = Vector2.zero
+			end
+		end)
+	end
+	track(detailScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(syncDetailScroll))
+	track(detailScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDetailScroll))
 
 	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(13, 12), Size = UDim2.new(1, -26, 0, 16), Parent = listPanel })
 	local listScroll = make("ScrollingFrame", {
@@ -9466,44 +9268,65 @@ Ext.run(function()
 		Visible = false, Parent = listScroll,
 	})
 
+	local detailHeader = make("Frame", {
+		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 72),
+		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
+	})
 	local selectedAvatar = make("ImageLabel", {
-		Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(Env.touch and 72 or 64, Env.touch and 72 or 64),
-		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = detailScroll,
+		Position = UDim2.fromOffset(0, 4), Size = UDim2.fromOffset(64, 64),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "",
+		ScaleType = Enum.ScaleType.Crop, Parent = detailHeader,
 	}, { corner(14), stroke(C.Stroke, 1, 0.12) })
-	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(98, 20), Size = UDim2.new(1, -112, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailScroll })
-	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(98, 48), Size = UDim2.new(1, -112, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailScroll })
+	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(80, 10), Size = UDim2.new(1, -88, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
+	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(80, 39), Size = UDim2.new(1, -88, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
 	local infoCard = make("Frame", {
-		Position = UDim2.fromOffset(12, 92), Size = UDim2.new(1, -24, 0, 54),
-		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = detailScroll,
+		LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 54),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = detailContent,
 	}, { corner(11) })
 	local idLabel = text({ Text = "USER ID  —", Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Parent = infoCard })
-	text({ Text = "AÇÕES", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 156), Size = UDim2.new(1, -28, 0, 16), Parent = detailScroll })
+	local actionsLabel = text({
+		LayoutOrder = 3, Text = "AÇÕES", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim,
+		Size = UDim2.new(1, 0, 0, 16), Parent = detailContent,
+	})
 
-	local function actionButton(y, label, style, callback, side)
-		local height = Env.touch and 42 or 38
-		local pos, size
+	local selectedPlayer = nil
+	local function makeActionRow(layoutOrder)
+		return make("Frame", {
+			LayoutOrder = layoutOrder, Size = UDim2.new(1, 0, 0, Env.touch and 46 or 42),
+			BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
+		})
+	end
+	local function actionButton(parent, label, style, callback, side)
+		local position, size
 		if side == "left" then
-			pos, size = UDim2.new(0, 12, 0, y), UDim2.new(0.5, -18, 0, height)
+			position, size = UDim2.fromOffset(0, 0), UDim2.new(0.5, -5, 1, 0)
 		elseif side == "right" then
-			pos, size = UDim2.new(0.5, 6, 0, y), UDim2.new(0.5, -18, 0, height)
+			position, size = UDim2.new(0.5, 5, 0, 0), UDim2.new(0.5, -5, 1, 0)
 		else
-			pos, size = UDim2.fromOffset(12, y), UDim2.new(1, -24, 0, height)
+			position, size = UDim2.fromOffset(0, 0), UDim2.new(1, 0, 1, 0)
 		end
-		local button = Button(detailScroll, { text = label, style = style or "ghost", accent = C.Coral, size = size, position = pos, textSize = Env.touch and 12 or 11, radius = 10 })
+		local button = Button(parent, {
+			text = label, style = style or "ghost", accent = C.Coral,
+			size = size, position = position, textSize = Env.touch and 12 or 11, radius = 10,
+		})
 		button.Activated:Connect(callback)
 		return button
 	end
-	local copyNameButton = actionButton(180, "Copiar usuário", "ghost", function() end, "left")
-	local copyIdButton = actionButton(180, "Copiar UserId", "ghost", function() end, "right")
-	local inspectButton = actionButton(226, "Inspecionar avatar", "ghost", function() end)
-	local friendButton = actionButton(272, "Adicionar amizade", "tinted", function() end, "left")
-	local blockButton = actionButton(272, "Bloquear", "danger", function() end, "right")
+	local copyRow = makeActionRow(4)
+	local copyNameButton = actionButton(copyRow, "Copiar usuário", "ghost", function() end, "left")
+	local copyIdButton = actionButton(copyRow, "Copiar UserId", "ghost", function() end, "right")
+	local inspectRow = makeActionRow(5)
+	local inspectButton = actionButton(inspectRow, "Inspecionar avatar", "ghost", function() end)
+	local socialRow = makeActionRow(6)
+	local friendButton = actionButton(socialRow, "Adicionar amizade", "tinted", function() end, "left")
+	local blockButton = actionButton(socialRow, "Bloquear", "danger", function() end, "right")
+	local movementRow = makeActionRow(7)
 	local doTeleportToPlayer
-	local teleportButton = actionButton(318, "Ir até jogador", "tinted", function()
+	local teleportButton = actionButton(movementRow, "Ir até jogador", "tinted", function()
 		if doTeleportToPlayer then doTeleportToPlayer(selectedPlayer) end
 	end, "left")
-	local spectateButton = actionButton(318, "Espectar", "ghost", function() end, "right")
-	text({ Text = "O teleporte é local e pode ser corrigido ou bloqueado pelo servidor do jogo. As ações sociais continuam usando a confirmação oficial do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 360), Size = UDim2.new(1, -28, 0, 64), TextYAlignment = Enum.TextYAlignment.Top, Parent = detailScroll })
+	local spectateButton = actionButton(movementRow, "Espectar", "ghost", function() end, "right")
+	task.defer(syncDetailScroll)
 
 	local spectateOverlay = make("Frame", {
 		Name = "PlayerSpectateControl", AnchorPoint = Vector2.new(0.5, 1),
@@ -9550,7 +9373,7 @@ Ext.run(function()
 		toast(ok and "Copiado para a área de transferência" or "Não foi possível copiar", ok and C.Good or C.Warn)
 	end
 
-	local function stopSpectate(notify)
+	local function stopSpectate()
 		spectateGeneration += 1
 		if spectateConn then pcall(function() spectateConn:Disconnect() end) end
 		if spectateTargetConn then pcall(function() spectateTargetConn:Disconnect() end) end
@@ -9572,7 +9395,6 @@ Ext.run(function()
 		G.SpectateTargetName = nil
 		spectateOverlay.Visible = false
 		spectateButton.inst.Text = "Espectar"
-		if notify then toast("Espectador encerrado", C.Sub) end
 	end
 
 	local function applySpectateCamera(player)
@@ -9590,11 +9412,10 @@ Ext.run(function()
 
 	local function startSpectate(player)
 		if not player or player == LocalPlayer or player.Parent ~= Players then
-			toast("Jogador indisponível", C.Warn)
 			return
 		end
 		local cam = Workspace.CurrentCamera
-		if not cam then toast("Câmera indisponível", C.Warn); return end
+		if not cam then return end
 
 		-- Mantém a câmera original ao trocar diretamente de alvo.
 		if not spectateTarget then
@@ -9633,7 +9454,7 @@ Ext.run(function()
 			end)
 		end)
 		spectateTargetConn = player.AncestryChanged:Connect(function(_, parent)
-			if spectateTarget == player and parent ~= Players then stopSpectate(true) end
+			if spectateTarget == player and parent ~= Players then stopSpectate() end
 		end)
 		spectateMaintainConn = RunService.RenderStepped:Connect(function()
 			if spectateTarget == player and spectateGeneration == generation then
@@ -9677,11 +9498,6 @@ Ext.run(function()
 		end)
 
 		if setOpen then setOpen(false) end
-		if currentCharacter then
-			toast("Acompanhando " .. player.DisplayName .. " · carregamento de região solicitado", C.Good)
-		else
-			toast("Aguardando o personagem de " .. player.DisplayName, C.Sub)
-		end
 	end
 	G.StopPlayerSpectate = stopSpectate
 
@@ -9716,8 +9532,8 @@ Ext.run(function()
 		spectateButton.inst.Text = spectateTarget == player and "Parar" or "Espectar"
 	end
 
-	local rowHeight = Env.touch and 94 or 80
-	local rowGap = 7
+	local rowHeight = Env.touch and 76 or 72
+	local rowGap = 8
 	local function createRow(player)
 		local animated = hasRendered
 		local edge = stroke(C.Stroke, 1, 0.55)
@@ -9728,7 +9544,7 @@ Ext.run(function()
 			BorderSizePixel = 0, Active = true, Selectable = false, ClipsDescendants = true, Parent = listScroll,
 		}, { corner(12), edge })
 		row:SetAttribute("PlayerRow", true)
-		local avSize = Env.touch and 72 or 60
+		local avSize = Env.touch and 56 or 52
 		local av = make("ImageLabel", {
 			Position = UDim2.fromOffset(9, math.floor((rowHeight - avSize) / 2)),
 			Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
@@ -9736,15 +9552,15 @@ Ext.run(function()
 			ScaleType = Enum.ScaleType.Crop, Parent = row,
 		}, { corner("full"), stroke(C.Stroke, 1, 0.18) })
 		local nameLabel = text({
-			Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 18 or 16,
-			Position = UDim2.fromOffset(avSize + 20, 18),
-			Size = UDim2.new(1, -(avSize + 105), 0, 25),
+			Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 16 or 14,
+			Position = UDim2.fromOffset(avSize + 20, 14),
+			Size = UDim2.new(1, -(avSize + 105), 0, 24),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
 		local userLabel = text({
-			Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 15 or 13, TextColor3 = C.Dim,
-			Position = UDim2.fromOffset(avSize + 20, 47),
-			Size = UDim2.new(1, -(avSize + 32), 0, 21),
+			Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 13 or 12, TextColor3 = C.Dim,
+			Position = UDim2.fromOffset(avSize + 20, 41),
+			Size = UDim2.new(1, -(avSize + 32), 0, 20),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
 		local badge = make("Frame", {
@@ -9865,27 +9681,23 @@ Ext.run(function()
 
 	doTeleportToPlayer = function(player)
 		if not player or player == LocalPlayer or player.Parent ~= Players then
-			toast("Selecione um jogador disponível", C.Warn)
 			return
 		end
 		local targetCharacter = player.Character
 		local targetRoot = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
-		if not targetRoot then toast("O personagem desse jogador não está carregado", C.Warn); return end
+		if not targetRoot then return end
 		local destination = targetRoot.CFrame * CFrame.new(3.5, 0, 0)
 		task.spawn(function()
 			if Workspace.StreamingEnabled then
 				pcall(function() LocalPlayer:RequestStreamAroundAsync(destination.Position, 5) end)
 			end
-			if player.Parent ~= Players then toast("O jogador saiu do servidor", C.Warn); return end
+			if player.Parent ~= Players then return end
 			local character = LocalPlayer.Character
-			if not character or not character.Parent then toast("Seu personagem não está disponível", C.Warn); return end
+			if not character or not character.Parent then return end
 			local ok, err = pcall(function() character:PivotTo(destination) end)
 			if ok then
 				local rootPart = character:FindFirstChild("HumanoidRootPart")
 				if rootPart then rootPart.AssemblyLinearVelocity = Vector3.zero end
-				toast("Você foi movido para perto de " .. player.DisplayName .. ". O servidor pode corrigir a posição.", C.Warn)
-			else
-				toast("Não foi possível teleportar: " .. tostring(err), C.Warn)
 			end
 		end)
 	end
@@ -9899,12 +9711,12 @@ Ext.run(function()
 		local ok, err = pcall(function() GuiService:InspectPlayerFromUserId(target.UserId) end)
 		if not ok then toast("Não foi possível abrir o avatar: " .. tostring(err), C.Warn) end
 	end)
-	stopSpectateButton.Activated:Connect(function() stopSpectate(true) end)
+	stopSpectateButton.Activated:Connect(function() stopSpectate() end)
 	friendButton.Activated:Connect(function() corePrompt("PromptSendFriendRequest", selectedPlayer, "Confirmação de amizade aberta pelo Roblox") end)
 	blockButton.Activated:Connect(function() corePrompt("PromptBlockPlayer", selectedPlayer, "Confirmação de bloqueio aberta pelo Roblox") end)
 	spectateButton.Activated:Connect(function()
-		if not selectedPlayer then toast("Selecione um jogador primeiro", C.Warn)
-		elseif spectateTarget == selectedPlayer then stopSpectate(true)
+		if not selectedPlayer then return end
+		if spectateTarget == selectedPlayer then stopSpectate()
 		else startSpectate(selectedPlayer) end
 	end)
 
@@ -9990,28 +9802,65 @@ Ext.run(function()
 		if visibleCount == 0 then
 			emptyLabel.Text = #roster == 0 and "Nenhum outro jogador neste servidor" or "Nenhum resultado encontrado"
 		end
-		-- Calcula o fim real do último cartão + uma margem inferior ampla. Isso
-		-- evita que o último item fique parcialmente escondido após entradas,
-		-- saídas ou reordenações rápidas do servidor.
-		local bottomPadding = 40
-		local contentHeight = 72
+		-- Calcula o fim real do último cartão + uma folga inferior curta. Isso
+		-- evita cortar a borda inferior sem criar um espaço vazio exagerado.
+		local bottomPadding = 20
+		local contentHeight = 64
 		if visibleCount > 0 then
 			local lastRowBottom = 8 + (visibleCount - 1) * (rowHeight + rowGap) + rowHeight
 			contentHeight = lastRowBottom + bottomPadding
 		end
 		listScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(contentHeight))
-		-- Não usar o AbsoluteCanvasSize no mesmo frame da mudança de CanvasSize:
-		-- o Roblox atualiza a geometria após o ciclo de layout. Revalidamos depois
-		-- de dois Heartbeats e preservamos o scroll mais recente do usuário.
-		task.spawn(function()
-			RunService.Heartbeat:Wait()
-			RunService.Heartbeat:Wait()
-			if listScroll.Parent then
-				local currentY = listScroll.CanvasPosition.Y
-				local actualMaxY = math.max(0, listScroll.AbsoluteCanvasSize.Y - listScroll.AbsoluteSize.Y)
-				listScroll.CanvasPosition = Vector2.new(0, math.clamp(currentY, 0, actualMaxY))
+		-- A dimensão de CanvasSize em offsets pode divergir da escala visual da UI
+		-- em algumas hierarquias com UIScale. Medimos um cartão renderizado e
+		-- corrigimos o Canvas apenas quando ele fica menor que o conteúdo real.
+		local renderedScale = 1
+		for _, player in ipairs(roster) do
+			local info = rowByUserId[player.UserId]
+			if info and info.row and info.row.Visible then
+				renderedScale = math.max(0.01, info.row.AbsoluteSize.Y / rowHeight)
+				break
 			end
-		end)
+		end
+		pendingCanvasHeight, pendingCanvasScale = contentHeight, renderedScale
+		canvasSyncRevision += 1
+		-- Um único sincronizador absorve rajadas de eventos e repete a medição
+		-- apenas se o Canvas precisou ser corrigido ou outra atualização chegou.
+		if not canvasSyncPending then
+			canvasSyncPending = true
+			task.spawn(function()
+				local needsAnotherPass = true
+				local passes = 0
+				while needsAnotherPass and passes < 4 and listScroll.Parent do
+					passes += 1
+					local revisionAtStart = canvasSyncRevision
+					RunService.Heartbeat:Wait()
+					RunService.Heartbeat:Wait()
+					needsAnotherPass = false
+					if listScroll.Parent then
+						local requiredCanvasPixels = pendingCanvasHeight * pendingCanvasScale
+						local actualCanvas = listScroll.AbsoluteCanvasSize.Y
+						if actualCanvas + 2 < requiredCanvasPixels then
+							local currentOffset = listScroll.CanvasSize.Y.Offset
+							local measuredScale = (actualCanvas > 2 and currentOffset > 2)
+								and (actualCanvas / currentOffset) or pendingCanvasScale
+							local targetOffset = math.ceil(requiredCanvasPixels / math.max(measuredScale, 0.01))
+							if targetOffset > currentOffset + 2 then
+								listScroll.CanvasSize = UDim2.fromOffset(0, targetOffset)
+								needsAnotherPass = true
+							end
+						end
+						if revisionAtStart ~= canvasSyncRevision then needsAnotherPass = true end
+					end
+				end
+				if listScroll.Parent then
+					local currentY = listScroll.CanvasPosition.Y
+					local actualMaxY = math.max(0, listScroll.AbsoluteCanvasSize.Y - listScroll.AbsoluteSize.Y)
+					listScroll.CanvasPosition = Vector2.new(0, math.clamp(currentY, 0, actualMaxY))
+				end
+				canvasSyncPending = false
+			end)
+		end
 		countLabel.Text = tostring(visibleCount) .. " de " .. tostring(#roster) .. " jogadores"
 		if selectedPlayer and selectedPlayer.Parent ~= Players then showPlayer(nil) end
 		hasRendered = true
@@ -10034,7 +9883,7 @@ Ext.run(function()
 		if info then fadeAndDestroyRow(info) end
 		friendStatus[userId], friendChecking[userId] = nil, nil
 		if selectedPlayer == player then selectedPlayer = nil; showPlayer(nil) end
-		if spectateTarget == player then stopSpectate(true) end
+		if spectateTarget == player then stopSpectate() end
 		task.delay(0.15, function()
 			leavingUsers[userId] = nil
 			refreshRows()
@@ -11707,13 +11556,10 @@ end)
 G.Loading = false
 G.savePending = false
 
-local function writeSave()
-	if not Env.canSave then
-		return
-	end
+local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 	local data = {
 		version = 4,
-		prefs = Prefs,
+		prefs = table.clone(Prefs),
 		remember = Prefs.remember,
 		games = (function()
 			local n = Ext.sessionPingN or 0
@@ -11733,7 +11579,7 @@ local function writeSave()
 		profiles = Ext.Profiles,
 		gallery = Ext.Gallery,
 	}
-	if Prefs.remember then
+	if Prefs.remember or forceRuntimeSnapshot == true then
 		data.preset = State.preset and State.preset.id or nil
 		data.options = {}
 		for _, opt in ipairs(OPTIONS) do
@@ -11745,8 +11591,12 @@ local function writeSave()
 		for id in pairs(G.FarmIds) do
 			data.farm[id] = Active[id] == true
 		end
+		data.movement = {}
+		for _, opt in ipairs(G.MOVEMENT_OPTIONS or {}) do
+			data.movement[opt.id] = Active[opt.id] == true
+		end
 		data.choices = {}
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.NETWORK_OPTIONS }) do
+		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS }) do
 			for _, opt in ipairs(l) do
 				if opt.choices then
 					data.choices[opt.id] = opt.choices[opt.choiceIndex]
@@ -11761,12 +11611,13 @@ local function writeSave()
 		data.protect = Ext.captureList(G.PROTECT_LIST)
 		data.network = Ext.captureList(G.NETWORK_OPTIONS)
 	end
-	local ok, json = pcall(function()
-		return HttpService:JSONEncode(data)
-	end)
-	if ok then
-		pcall(Env.writefile, G.SAVE_FILE, json)
+	if Env.canSave and not (runtimeOnly == true and not Prefs.remember) then
+		local ok, json = pcall(function()
+			return HttpService:JSONEncode(data)
+		end)
+		if ok then pcall(Env.writefile, G.SAVE_FILE, json) end
 	end
+	return data
 end
 
 scheduleSave = function()
@@ -11784,7 +11635,7 @@ end
 
 local function loadSave()
 	local data = G.SaveData
-	if type(data) ~= "table" or not Prefs.remember then
+	if type(data) ~= "table" or (not Prefs.remember and not G.RestartHydrate) then
 		return
 	end
 	G.Loading = true
@@ -11792,16 +11643,6 @@ local function loadSave()
 		for k, v in pairs(data.hl) do
 			if Ext.hl[k] ~= nil and type(v) == "number" then
 				Ext.hl[k] = v
-			end
-		end
-	end
-	if type(data.choices) == "table" then
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.NETWORK_OPTIONS }) do
-			for _, opt in ipairs(l) do
-				local v = opt.choices and data.choices[opt.id]
-				if v ~= nil then
-					setChoice(opt, v)
-				end
 			end
 		end
 	end
@@ -11832,13 +11673,13 @@ local function loadSave()
 		end
 	end
 	if preset then
-		local keepQuality = type(data.choices) == "table" and data.choices.quality
 		applyPreset(preset)
-		if keepQuality then
-			setChoice(G.ById.quality, keepQuality)
-		end
-	elseif type(data.options) == "table" then
+	end
+	-- O preset é restaurado para manter sua identificação, mas o mapa de opções
+	-- salvo depois dele prevalece para preservar exatamente o estado ativo anterior.
+	if type(data.options) == "table" then
 		local map = {}
+		for _, opt in ipairs(OPTIONS) do map[opt.id] = false end
 		for _, id in ipairs(data.options) do
 			if G.ById[id] and not G.FarmIds[id] and not G.ById[id].locked then
 				map[id] = true
@@ -11846,14 +11687,23 @@ local function loadSave()
 		end
 		setOptions(map)
 	end
-	if type(data.farm) == "table" then
-		local map = {}
-		for id, v in pairs(data.farm) do
-			-- antiafk e reconnect vieram do Farm antigo: continuam valendo
-			if G.ById[id] and v == true and not G.ById[id].locked then
-				map[id] = true
+	-- Restaurar escolhas depois do preset impede que ele sobrescreva ajustes finos.
+	if type(data.choices) == "table" then
+		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS }) do
+			for _, opt in ipairs(l) do
+				local v = opt.choices and data.choices[opt.id]
+				if v ~= nil then setChoice(opt, v) end
 			end
 		end
+	end
+	if type(data.farm) == "table" then
+		local map = {}
+		for id in pairs(G.FarmIds) do map[id] = data.farm[id] == true end
+		setOptions(map)
+	end
+	if type(data.movement) == "table" then
+		local map = {}
+		for _, opt in ipairs(G.MOVEMENT_OPTIONS or {}) do map[opt.id] = data.movement[opt.id] == true end
 		setOptions(map)
 	end
 	if type(data.visual) == "table" then
@@ -11869,6 +11719,7 @@ local function loadSave()
 		Audio.load(data.audio)
 	end
 	G.Loading = false
+	G.RestartHydrate = false
 end
 
 --------------------------------------------------------------------------
@@ -12791,6 +12642,19 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "8.9", items = {
+			"Players agora organiza os detalhes em fluxo vertical com altura automática; as ações não se sobrepõem nem ultrapassam o painel",
+			"Lista de jogadores compactada e canvas recalculado com base na escala real dos cartões, garantindo acesso ao último jogador",
+			"Rolagem do painel de detalhes só é habilitada quando o conteúdo realmente excede a área disponível",
+			"Texto explicativo de teleporte removido; ações locais de teleporte e espectador permanecem silenciosas",
+			"Troca de tema reconstrói a interface e restaura opções, Movimento, escolhas e preset sem reaplicar o automático por cima da sessão",
+		} },
+		{ v = "8.8", items = {
+			"A troca de tema agora reinicia a interface de forma controlada, aplicando a paleta desde a criação dos componentes e evitando sobras de cores/recortes",
+			"Snapshot temporário preserva opções ativas, escolhas, HUD, preferências, aba atual e estado da janela durante a reinicialização, inclusive sem salvamento persistente",
+			"A aba Players removeu o texto de aviso de teleporte, ampliou o espaçamento dos botões e usa margem rolável inferior maior na lista",
+			"Notificações de início/fim de espectador e de teleporte local foram removidas",
+		} },
 		{ v = "8.7", items = {
 			"Liquid Glass refinado como vidro fumê quase preto, com camadas mais escuras, reflexo quente mais visível e bordas neutras; sem dominante azul",
 			"Acentos decorativos concentrados em coral queimado e dourado fosco; cores semânticas de estado permanecem preservadas",
@@ -13379,6 +13243,32 @@ if Destroyed then
 end
 _G.__SillyOptimizer = { Destroy = destroyAll, owner = Gui }
 
+-- Reinicialização local e determinística: preserva efeitos/opções ativos,
+-- preferências, aba atual e estado aberto/fechado. Não baixa outra versão.
+requestThemeReload = function(themeId)
+	if not THEME_PALETTES[themeId] or Destroyed then return end
+	Prefs.theme = themeId
+	Prefs.lastVersion = VERSION -- a reinicialização de tema não reabre o changelog
+	local snapshot = writeSave(true, true)
+	_G.__SillyOptimizerRestartEnvelope = {
+		data = snapshot,
+		ui = {
+			currentTab = TABS[G.CurrentTab] and TABS[G.CurrentTab].id or "themes",
+			wasOpen = G.isOpen == true,
+		},
+	}
+	destroyAll()
+	task.defer(function()
+		local ok, err = xpcall(SillyMain, function(e)
+			return debug.traceback(tostring(e), 2)
+		end)
+		if not ok then
+			warn("[Silly Optimizer] Falha ao reiniciar após trocar o tema: " .. tostring(err))
+			if SillyAbort then pcall(SillyAbort) end
+		end
+	end)
+end
+
 --------------------------------------------------------------------------
 -- INÍCIO
 --------------------------------------------------------------------------
@@ -13392,14 +13282,21 @@ Ext.run(function()
 	Ext.pingBase = (type(pg) == "table" and type(pg.sum) == "number" and type(pg.n) == "number") and { sum = pg.sum, n = pg.n } or { sum = 0, n = 0 }
 end)
 applyPrefsToUI()
--- preset salvo para este jogo (benchmark ou "Meu preset")
-Ext.run(function()
-	local e = Ext.Games[Ext.GKEY]
-	if type(e) == "table" and e.auto and type(e[e.auto]) == "table" then
-		Ext.applyTweaks(e[e.auto])
-		Ext.autoApplied = e.auto
-	end
-end)
+if G.RestartUiState and type(G.RestartUiState.currentTab) == "string" then
+	local restoreIndex = G.TI[G.RestartUiState.currentTab]
+	if restoreIndex then selectTab(restoreIndex, true) end
+end
+-- preset automático só é aplicado em uma inicialização normal. Na troca de
+-- tema, o snapshot da sessão já contém os ajustes atuais e deve prevalecer.
+if not G.IsThemeRestart then
+	Ext.run(function()
+		local e = Ext.Games[Ext.GKEY]
+		if type(e) == "table" and e.auto and type(e[e.auto]) == "table" then
+			Ext.applyTweaks(e[e.auto])
+			Ext.autoApplied = e.auto
+		end
+	end)
+end
 Hooks.changed()
 updateHud()
 if Ext.refreshGameCard then
@@ -13491,14 +13388,21 @@ if not Destroyed then
 	fitWindow()
 	TweenService:Create(G.FabPop, TweenInfo.new(0.55, EASE.Back), { Scale = 1 }):Play()
 	task.delay(0.3, fabRipple)
-	if Prefs.openOnStart then
+	if G.RestartUiState then
+		local reopen = G.RestartUiState.wasOpen ~= false
+		task.delay(0.15, function()
+			if not Destroyed then setOpen(reopen) end
+		end)
+	elseif Prefs.openOnStart then
 		task.delay(0.1, function()
 			setOpen(true)
 		end)
 	end
-	local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
-	toast(T("Silly Optimizer pronto") .. " · " .. hint, C.Salmon)
-	if Ext.autoApplied then
+	if not G.IsThemeRestart then
+		local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
+		toast(T("Silly Optimizer pronto") .. " · " .. hint, C.Salmon)
+	end
+	if Ext.autoApplied and not G.IsThemeRestart then
 		local names = { competitive = "Competitivo", performance = "Desempenho", custom = "Meu preset" }
 		task.delay(0.8, function()
 			toast(T("Preset deste jogo aplicado") .. ": " .. T(names[Ext.autoApplied] or ""), C.Salmon)
