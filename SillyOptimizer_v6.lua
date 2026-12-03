@@ -6449,12 +6449,14 @@ function Ext.buildMotif(page, tab)
 end
 
 -- Cabeçalho original das páginas: faixa colorida integral, sem cartão ou ícone encaixotado.
-local function buildPageHeader(page, tab, topOffset)
-	-- Todas as páginas usam a mesma hierarquia do cabeçalho da aba Áudio.
-	-- A barra de subabas já ocupa o espaço acima da página; o cabeçalho não precisa ser comprimido.
+local function buildPageHeader(page, tab, topOffset, hasFooterSubbar)
+	-- A faixa de destaque acompanha a hierarquia da aba Áudio.
+	-- A navegação principal fica sobre a faixa; a navegação secundária de Configurações vem após o título.
 	make("Frame", {
-		Position = UDim2.fromOffset(0, topOffset),
-		Size = UDim2.new(1, 0, 0, 176),
+		-- A faixa começa no topo da janela e passa por trás da navegação,
+		-- sem deixar uma área preta separando as abas do cabeçalho.
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, topOffset + 176),
 		BackgroundColor3 = tab.accent,
 		BorderSizePixel = 0,
 		Parent = page,
@@ -6495,7 +6497,8 @@ local function buildPageHeader(page, tab, topOffset)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
-	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H
+	local footerNavSpace = hasFooterSubbar and (G.SUBBAR_H + G.SUBBAR_GAP) or 0
+	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H + footerNavSpace
 end
 
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
@@ -6796,13 +6799,13 @@ for gi, grp in ipairs(GROUPS) do
 	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
 end
 
--- Páginas: Home mantém o layout novo; as demais recuperam o cabeçalho original.
+-- Páginas: cabeçalho colorido contínuo; as barras ficam integradas à faixa superior.
 for i, tab in ipairs(TABS) do
 	local grp = GROUPS[G.groupOf[i]]
 	local grouped = #grp.subs > 1
 	local isHomeGroup = grp.id == "home"
 	local isSettingsPage = tab.id == "config" or tab.id == "profiles" or tab.id == "fab"
-	G.pageY[i] = isHomeGroup and 0 or (grouped and G.SUB_Y or 0)
+	G.pageY[i] = 0
 	G.TabUI[i] = {}
 
 	local page = make("CanvasGroup", {
@@ -6833,10 +6836,9 @@ for i, tab in ipairs(TABS) do
 		}, { pad(18, 6, 18, 20), list(Enum.FillDirection.Vertical, 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 	else
-		-- Players/Temas ficam abaixo da barra Home; Configurações fica abaixo das duas barras.
-		local headerTop = isSettingsPage and (G.SUB_Y + G.SUBBAR_H + G.SUBBAR_GAP)
-			or (isHomeGroup and G.SUB_Y) or 0
-		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop)
+		-- O cabeçalho vem depois da primeira navegação; as subabas de Configurações ficam abaixo do título.
+		local headerTop = grouped and G.SUB_Y or 0
+		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop, isSettingsPage)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
 
@@ -7060,7 +7062,7 @@ G.SettingsNav = Ext.subBar({
 	},
 	activeWidth = Env.touch and 176 or 164,
 	compactWidth = Env.touch and 76 or 68,
-	position = UDim2.fromOffset(G.SIDE_W + 20, G.SUB_Y),
+	position = UDim2.fromOffset(G.SIDE_W + 20, G.SUB_Y + G.HEAD_H),
 	parent = Window,
 	visible = false,
 	onChange = function(k)
