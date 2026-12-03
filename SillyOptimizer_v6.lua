@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v8.6
+	Silly Optimizer  ·  v8.7
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "8.6"
+local VERSION = "8.7"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -238,16 +238,16 @@ local CHARCOAL_PALETTE = {
 	Coral = rgb(211, 190, 185), Good = rgb(127, 207, 160), Warn = rgb(224, 132, 121),
 }
 local LIQUID_PALETTE = {
-	-- Base escura fria: o vidro precisa deixar o cenário aparecer sem perder legibilidade.
-	Bg = rgb(9, 12, 21), Side = rgb(15, 20, 33), Surface = rgb(28, 36, 54),
-	Surface2 = rgb(43, 54, 77), Stroke = rgb(132, 151, 190), Text = rgb(248, 250, 255),
-	Sub = rgb(198, 208, 230), Dim = rgb(151, 166, 198), Off = rgb(88, 105, 140), Ink = rgb(12, 17, 29),
+	-- Vidro fumê preto: neutros quentes quase pretos, sem dominante azul ou roxa.
+	Bg = rgb(5, 5, 6), Side = rgb(9, 9, 10), Surface = rgb(15, 15, 16),
+	Surface2 = rgb(23, 23, 24), Stroke = rgb(72, 68, 62), Text = rgb(248, 246, 241),
+	Sub = rgb(190, 185, 176), Dim = rgb(145, 139, 129), Off = rgb(67, 64, 59), Ink = rgb(16, 14, 12),
 	White = CLASSIC_PALETTE.White, Black = CLASSIC_PALETTE.Black,
-	-- Acentos frios, discretos e luminosos, sem azul saturado em excesso.
-	Salmon = rgb(177, 199, 245), Peach = rgb(172, 211, 239), Gold = rgb(232, 218, 184),
-	Pink = rgb(207, 195, 248), Apricot = rgb(185, 207, 239), Butter = rgb(235, 226, 202),
-	Rose = rgb(197, 194, 241), Blush = rgb(216, 207, 249), Terra = rgb(184, 197, 222),
-	Coral = rgb(181, 207, 250), Good = CLASSIC_PALETTE.Good, Warn = CLASSIC_PALETTE.Warn,
+	-- Acentos concentrados em coral queimado e dourado fosco; estados semânticos preservados.
+	Salmon = rgb(232, 139, 121), Peach = rgb(218, 163, 127), Gold = rgb(205, 164, 96),
+	Pink = rgb(232, 139, 121), Apricot = rgb(218, 163, 127), Butter = rgb(205, 164, 96),
+	Rose = rgb(224, 143, 143), Blush = rgb(222, 204, 190), Terra = rgb(184, 123, 98),
+	Coral = rgb(239, 145, 126), Good = CLASSIC_PALETTE.Good, Warn = CLASSIC_PALETTE.Warn,
 }
 local THEME_PALETTES = { classic = CLASSIC_PALETTE, charcoal = CHARCOAL_PALETTE, glass = LIQUID_PALETTE }
 if not THEME_PALETTES[Prefs.theme] then Prefs.theme = "classic" end
@@ -1558,9 +1558,11 @@ G.InputShield = make("TextButton", {
 })
 G.GlassDimmer = make("Frame", {
 	Name = "LiquidGlassBackdropTint", Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0, 0),
-	BackgroundColor3 = rgb(5, 8, 15), BackgroundTransparency = 1, BorderSizePixel = 0,
-	Active = false, Selectable = false, Visible = false, ZIndex = 2, Parent = Gui,
-})
+	BackgroundColor3 = rgb(3, 3, 4), BackgroundTransparency = 1, BorderSizePixel = 0,
+	Active = false, Selectable = false, Visible = false, ZIndex = 1, Parent = Gui,
+}, { corner(22) })
+G.GlassDimmer:SetAttribute("SillyGlassLayer", true)
+G.GlassDimmer:SetAttribute("SillyFx", true)
 -- Registro leve dos elementos que realmente participam da troca de tema.
 -- A tabela usa chaves fracas para não reter objetos de UI já destruídos.
 G.ThemeRegistry = setmetatable({}, { __mode = "k" })
@@ -1568,26 +1570,33 @@ G.GlassOriginalTransparency = setmetatable({}, { __mode = "k" })
 G.GlassOriginalStrokeTransparency = setmetatable({}, { __mode = "k" })
 G.GlassOriginalStrokeColor = setmetatable({}, { __mode = "k" })
 
+local function colorDistance(a, b)
+	if typeof(a) ~= "Color3" or typeof(b) ~= "Color3" then return math.huge end
+	local r, g, bl = a.R - b.R, a.G - b.G, a.B - b.B
+	return math.sqrt(r * r + g * g + bl * bl)
+end
+
 local function glassRoleTransparency(color)
 	if typeof(color) ~= "Color3" then return nil end
 	local roles = {
-		-- BackgroundTransparency maior = mais transparência real (não apenas uma cor escura).
-		{ color = C.Bg, alpha = 0.34 },
-		{ color = C.Side, alpha = 0.43 },
-		{ color = C.Surface, alpha = 0.55 },
-		{ color = C.Surface2, alpha = 0.64 },
+		-- Transparência maior deixa aparecer mais do cenário através do vidro escurecido.
+		{ color = C.Bg, alpha = 0.38 },
+		{ color = C.Side, alpha = 0.44 },
+		{ color = C.Surface, alpha = 0.51 },
+		{ color = C.Surface2, alpha = 0.59 },
 	}
 	local best, alpha = math.huge, nil
 	for _, role in ipairs(roles) do
-		local r, g, b = color.R - role.color.R, color.G - role.color.G, color.B - role.color.B
-		local distance = math.sqrt(r * r + g * g + b * b)
+		local distance = colorDistance(color, role.color)
 		if distance < best then best, alpha = distance, role.alpha end
 	end
-	return best <= 0.13 and alpha or nil
+	-- Inclui painéis escuros interpolados (ex.: botões levemente coloridos),
+	-- mas deixa fundos de acento, avisos e badges intactos.
+	return best <= 0.19 and alpha or nil
 end
 
 local function applyGlassAppearance(instance)
-	if Prefs.theme ~= "glass" then return end
+	if Prefs.theme ~= "glass" or instance:GetAttribute("SillyGlassLayer") then return end
 	if instance:IsA("GuiObject") and instance.BackgroundTransparency < 0.99 then
 		local alpha = glassRoleTransparency(instance.BackgroundColor3)
 		if alpha then
@@ -1601,9 +1610,15 @@ local function applyGlassAppearance(instance)
 			G.GlassOriginalStrokeTransparency[instance] = instance.Transparency
 			G.GlassOriginalStrokeColor[instance] = instance.Color
 		end
-		-- Filete frio e translúcido semelhante ao reflexo de uma superfície de vidro.
-		instance.Color = rgb(166, 184, 222)
-		instance.Transparency = math.max(instance.Transparency, 0.48)
+		-- Filetes estruturais em cinza quente; bordas de seleção/acento continuam coloridas.
+		local structural = colorDistance(instance.Color, C.Stroke) <= 0.14
+			or colorDistance(instance.Color, C.Off) <= 0.10
+		if structural then
+			instance.Color = rgb(132, 123, 110)
+			instance.Transparency = math.max(instance.Transparency, 0.34)
+		else
+			instance.Transparency = math.max(instance.Transparency, 0.18)
+		end
 	end
 end
 
@@ -1634,75 +1649,40 @@ for _, descendant in ipairs(Gui:GetDescendants()) do
 end
 track(Gui.DescendantAdded:Connect(registerThemeObject))
 
--- BlurEffect nativo do Roblox combinado com uma película escura atrás da janela.
--- O atributo SillyFx é essencial: a opção "Desligar pós-processamento" ignora efeitos próprios.
-local function syncLiquidBlur(shouldBeActive)
+-- Vidro fumê localizado na janela. Não ativa BlurEffect global porque o Roblox não oferece
+-- blur seletivo para o fundo de ScreenGui; o efeito global desfocaria também o restante da tela.
+local function syncLiquidGlass(shouldBeActive)
 	local active = Prefs.theme == "glass" and shouldBeActive == true and not Destroyed
-	G.LiquidBlurSerial = (G.LiquidBlurSerial or 0) + 1
-	local serial = G.LiquidBlurSerial
-	if G.LiquidBlurTween then
-		pcall(function() G.LiquidBlurTween:Cancel() end)
-		G.LiquidBlurTween = nil
+	G.LiquidGlassSerial = (G.LiquidGlassSerial or 0) + 1
+	local serial = G.LiquidGlassSerial
+	if G.LiquidGlassDimmerTween then
+		pcall(function() G.LiquidGlassDimmerTween:Cancel() end)
+		G.LiquidGlassDimmerTween = nil
 	end
-	if G.LiquidDimmerTween then
-		pcall(function() G.LiquidDimmerTween:Cancel() end)
-		G.LiquidDimmerTween = nil
-	end
+	-- Remove uma instância de blur global deixada por versões 8.5/8.6.
+	local oldBlur = Lighting:FindFirstChild("SillyOptimizerLiquidGlassBlur")
+	if oldBlur then pcall(function() oldBlur:Destroy() end) end
 	if active then
 		if G.GlassDimmer then
 			G.GlassDimmer.Visible = true
 			G.GlassDimmer.BackgroundTransparency = 1
 			pcall(function()
-				G.LiquidDimmerTween = TweenService:Create(G.GlassDimmer, TweenInfo.new(0.24, EASE.Quad, DIR.Out), { BackgroundTransparency = 0.56 })
-				G.LiquidDimmerTween:Play()
+				G.LiquidGlassDimmerTween = TweenService:Create(G.GlassDimmer, TweenInfo.new(0.30, EASE.Quad, DIR.Out), { BackgroundTransparency = 0.56 })
+				G.LiquidGlassDimmerTween:Play()
 			end)
 		end
 		if G.GlassSheen then G.GlassSheen.Visible = true end
-		if not G.LiquidBlur or not G.LiquidBlur.Parent then
-			local ok, effect = pcall(function()
-				local blur = Instance.new("BlurEffect")
-				blur.Name = "SillyOptimizerLiquidGlassBlur"
-				blur:SetAttribute("SillyFx", true)
-				blur.Size = 0
-				blur.Enabled = true
-				blur.Parent = Lighting
-				return blur
-			end)
-			if ok then G.LiquidBlur = effect end
-		end
-		if G.LiquidBlur and G.LiquidBlur.Parent then
-			-- A faixa de 12–15 é perceptível sem manter blur pesado permanentemente.
-			G.LiquidBlur:SetAttribute("SillyFx", true)
-			G.LiquidBlur.Enabled = true
-			local target = Env.lite and 10 or 15
-			pcall(function()
-				G.LiquidBlurTween = TweenService:Create(G.LiquidBlur, TweenInfo.new(0.28, EASE.Quad, DIR.Out), { Size = target })
-				G.LiquidBlurTween:Play()
-			end)
-		end
 	else
 		if G.GlassDimmer then
 			pcall(function()
-				G.LiquidDimmerTween = TweenService:Create(G.GlassDimmer, TweenInfo.new(0.22, EASE.Quad, DIR.Out), { BackgroundTransparency = 1 })
-				G.LiquidDimmerTween:Play()
+				G.LiquidGlassDimmerTween = TweenService:Create(G.GlassDimmer, TweenInfo.new(0.24, EASE.Quad, DIR.Out), { BackgroundTransparency = 1 })
+				G.LiquidGlassDimmerTween:Play()
 			end)
 		end
 		if G.GlassSheen then G.GlassSheen.Visible = false end
-		if G.LiquidBlur and G.LiquidBlur.Parent then
-			local effect = G.LiquidBlur
-			pcall(function()
-				G.LiquidBlurTween = TweenService:Create(effect, TweenInfo.new(0.24, EASE.Quad, DIR.Out), { Size = 0 })
-				G.LiquidBlurTween:Play()
-			end)
-		end
-		task.delay(0.27, function()
-			if G.LiquidBlurSerial == serial then
-				if G.LiquidBlur and G.LiquidBlur.Parent and (Prefs.theme ~= "glass" or not G.isOpen or Destroyed) then
-					G.LiquidBlur.Enabled = false
-				end
-				if G.GlassDimmer and (Prefs.theme ~= "glass" or not G.isOpen or Destroyed) then
-					G.GlassDimmer.Visible = false
-				end
+		task.delay(0.28, function()
+			if G.LiquidGlassSerial == serial and G.GlassDimmer and (Prefs.theme ~= "glass" or not G.isOpen or Destroyed) then
+				G.GlassDimmer.Visible = false
 			end
 		end)
 	end
@@ -6083,18 +6063,24 @@ local Window = make("CanvasGroup", {
 	GroupTransparency = 1,
 	Parent = G.Holder,
 }, { corner(22), stroke(C.Stroke, 1, 0) })
--- Reflexo superior suave: camada fixa, sem animação por frame e sem interceptar cliques.
+-- Película de vidro localizada dentro da janela: não escurece a tela inteira.
+G.GlassDimmer.Parent = Window
+G.GlassDimmer.Position = UDim2.fromScale(0, 0)
+G.GlassDimmer.Size = UDim2.fromScale(1, 1)
+G.GlassDimmer.ZIndex = 1
+-- Reflexo neutro, quase branco quente, sem tonalidade azul.
 G.GlassSheen = make("Frame", {
-	Name = "LiquidGlassTopSheen", Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 0, 118),
-	BackgroundColor3 = rgb(225, 235, 255), BackgroundTransparency = 0.84,
+	Name = "LiquidGlassTopSheen", Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 0, 132),
+	BackgroundColor3 = rgb(250, 246, 238), BackgroundTransparency = 0.88,
 	BorderSizePixel = 0, Active = false, Selectable = false, Visible = false, ZIndex = 1, Parent = Window,
 }, { corner(21) })
+G.GlassSheen:SetAttribute("SillyGlassLayer", true)
 make("UIGradient", {
 	Rotation = 90,
-	Color = ColorSequence.new(rgb(246, 249, 255), rgb(172, 195, 235)),
+	Color = ColorSequence.new(rgb(255, 251, 244), rgb(132, 126, 116)),
 	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.36),
-		NumberSequenceKeypoint.new(0.55, 0.78),
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.48, 0.86),
 		NumberSequenceKeypoint.new(1, 1),
 	}),
 	Parent = G.GlassSheen,
@@ -6389,6 +6375,9 @@ local GLYPH = {
 local function navIconColor(accent, selected)
 	if Prefs.theme == "charcoal" then
 		return selected and C.Text or C.Dim
+	elseif Prefs.theme == "glass" then
+		-- No vidro fumê, a navegação fica neutra; coral aparece só na seleção.
+		return selected and C.Coral or C.Dim
 	end
 	return selected and accent or accent:Lerp(C.Dim, 0.34)
 end
@@ -9191,7 +9180,7 @@ Ext.run(function()
 	local themeSwitching = false
 	local function applyThemeRuntime(id)
 		if not THEME_PALETTES[id] then return false end
-		if CURRENT_THEME == id then syncLiquidBlur(G.isOpen) return true end
+		if CURRENT_THEME == id then syncLiquidGlass(G.isOpen) return true end
 		if CURRENT_THEME == "glass" and id ~= "glass" then restoreGlassAppearance() end
 		local fromPalette, toPalette = THEME_PALETTES[CURRENT_THEME], THEME_PALETTES[id]
 		-- Pré-calcula as relações entre cores uma única vez por troca. O código antigo
@@ -9290,7 +9279,7 @@ Ext.run(function()
 				if glassProcessed % 64 == 0 then RunService.Heartbeat:Wait() end
 			end
 		end
-		syncLiquidBlur(G.isOpen)
+		syncLiquidGlass(G.isOpen)
 		G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
 		G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
 		for gi, ui in ipairs(G.MainUI) do
@@ -9348,7 +9337,7 @@ Ext.run(function()
 	end
 	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo carvão arroxeado e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
 	option("charcoal", "Carvão · monocromático", "Cinza neutro inspirado no painel de referência, com acentos discretos e sem azul dominante.", { rgb(12,13,14), rgb(23,24,26), rgb(47,49,53), rgb(190,194,199), rgb(240,241,243) })
-	option("glass", "Liquid Glass · escuro", "Vidro escuro translúcido, reflexos suaves e desfoque real do cenário enquanto o painel estiver aberto.", { rgb(9,12,21), rgb(28,36,54), rgb(43,54,77), rgb(132,151,190), rgb(207,195,248) })
+	option("glass", "Liquid Glass · vidro fumê", "Preto translúcido em camadas, reflexo quente suave e acentos coral/dourado. Sem desfoque global fora da janela.", { rgb(5,5,6), rgb(15,15,16), rgb(23,23,24), rgb(205,164,96), rgb(239,145,126) })
 	for key, item in pairs(cards) do
 		local active = key == Prefs.theme
 		item.edge.Color = active and C.Coral or C.Stroke
@@ -9426,6 +9415,7 @@ Ext.run(function()
 		LayoutOrder = 2,
 		Size = UDim2.new(1, 0, 1, -60),
 		BackgroundTransparency = 1,
+		ClipsDescendants = true,
 		Parent = root,
 	})
 	local listPanel = make("Frame", {
@@ -9436,8 +9426,19 @@ Ext.run(function()
 	local detailPanel = make("Frame", {
 		Position = UDim2.new(0.51, 5, 0, 0),
 		Size = UDim2.new(0.49, -5, 1, 0),
-		BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = main,
+		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
+		ClipsDescendants = true, Parent = main,
 	}, { corner(15), stroke(C.Stroke, 1, 0.1) })
+	local detailScroll = make("ScrollingFrame", {
+		Name = "PlayerDetailScroll", Position = UDim2.fromOffset(0, 0), Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = Env.touch and 6 or 4, ScrollBarImageColor3 = C.Dim,
+		ScrollBarImageTransparency = 0.48, VerticalScrollBarInset = Enum.ScrollBarInset.Always,
+		CanvasSize = UDim2.fromOffset(0, 456), AutomaticCanvasSize = Enum.AutomaticSize.None,
+		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollingEnabled = true, Active = true,
+		Selectable = false, ElasticBehavior = Enum.ElasticBehavior.Never,
+		ClipsDescendants = true, Parent = detailPanel,
+	})
 
 	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(13, 12), Size = UDim2.new(1, -26, 0, 16), Parent = listPanel })
 	local listScroll = make("ScrollingFrame", {
@@ -9467,16 +9468,16 @@ Ext.run(function()
 
 	local selectedAvatar = make("ImageLabel", {
 		Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(Env.touch and 72 or 64, Env.touch and 72 or 64),
-		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = detailPanel,
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = detailScroll,
 	}, { corner(14), stroke(C.Stroke, 1, 0.12) })
-	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(98, 20), Size = UDim2.new(1, -112, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
-	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(98, 48), Size = UDim2.new(1, -112, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
+	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(98, 20), Size = UDim2.new(1, -112, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailScroll })
+	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(98, 48), Size = UDim2.new(1, -112, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailScroll })
 	local infoCard = make("Frame", {
 		Position = UDim2.fromOffset(12, 92), Size = UDim2.new(1, -24, 0, 54),
-		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = detailPanel,
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = detailScroll,
 	}, { corner(11) })
 	local idLabel = text({ Text = "USER ID  —", Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Parent = infoCard })
-	text({ Text = "AÇÕES", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 156), Size = UDim2.new(1, -28, 0, 16), Parent = detailPanel })
+	text({ Text = "AÇÕES", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 156), Size = UDim2.new(1, -28, 0, 16), Parent = detailScroll })
 
 	local function actionButton(y, label, style, callback, side)
 		local height = Env.touch and 42 or 38
@@ -9488,7 +9489,7 @@ Ext.run(function()
 		else
 			pos, size = UDim2.fromOffset(12, y), UDim2.new(1, -24, 0, height)
 		end
-		local button = Button(detailPanel, { text = label, style = style or "ghost", accent = C.Coral, size = size, position = pos, textSize = Env.touch and 12 or 11, radius = 10 })
+		local button = Button(detailScroll, { text = label, style = style or "ghost", accent = C.Coral, size = size, position = pos, textSize = Env.touch and 12 or 11, radius = 10 })
 		button.Activated:Connect(callback)
 		return button
 	end
@@ -9502,7 +9503,7 @@ Ext.run(function()
 		if doTeleportToPlayer then doTeleportToPlayer(selectedPlayer) end
 	end, "left")
 	local spectateButton = actionButton(318, "Espectar", "ghost", function() end, "right")
-	text({ Text = "O teleporte é local e pode ser corrigido ou bloqueado pelo servidor do jogo. As ações sociais continuam usando a confirmação oficial do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 365), Size = UDim2.new(1, -28, 0, 48), Parent = detailPanel })
+	text({ Text = "O teleporte é local e pode ser corrigido ou bloqueado pelo servidor do jogo. As ações sociais continuam usando a confirmação oficial do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 360), Size = UDim2.new(1, -28, 0, 64), TextYAlignment = Enum.TextYAlignment.Top, Parent = detailScroll })
 
 	local spectateOverlay = make("Frame", {
 		Name = "PlayerSpectateControl", AnchorPoint = Vector2.new(0.5, 1),
@@ -9722,9 +9723,9 @@ Ext.run(function()
 		local edge = stroke(C.Stroke, 1, 0.55)
 		local row = make("TextButton", {
 			Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
-			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -22, 0, rowHeight),
+			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -28, 0, rowHeight),
 			BackgroundColor3 = C.Surface, BackgroundTransparency = animated and 1 or 0,
-			BorderSizePixel = 0, Active = true, Selectable = false, Parent = listScroll,
+			BorderSizePixel = 0, Active = true, Selectable = false, ClipsDescendants = true, Parent = listScroll,
 		}, { corner(12), edge })
 		row:SetAttribute("PlayerRow", true)
 		local avSize = Env.touch and 72 or 60
@@ -9992,7 +9993,7 @@ Ext.run(function()
 		-- Calcula o fim real do último cartão + uma margem inferior ampla. Isso
 		-- evita que o último item fique parcialmente escondido após entradas,
 		-- saídas ou reordenações rápidas do servidor.
-		local bottomPadding = 28
+		local bottomPadding = 40
 		local contentHeight = 72
 		if visibleCount > 0 then
 			local lastRowBottom = 8 + (visibleCount - 1) * (rowHeight + rowGap) + rowHeight
@@ -11950,7 +11951,7 @@ setOpen = function(v)
 		return
 	end
 	G.isOpen = v
-	syncLiquidBlur(v)
+	syncLiquidGlass(v)
 	if G.InputShield then G.InputShield.Visible = v end
 	if G.SpectateOverlay then G.SpectateOverlay.Visible = G.SpectateActive == true and not v end
 	G.openSerial += 1
@@ -12790,6 +12791,13 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "8.7", items = {
+			"Liquid Glass refinado como vidro fumê quase preto, com camadas mais escuras, reflexo quente mais visível e bordas neutras; sem dominante azul",
+			"Acentos decorativos concentrados em coral queimado e dourado fosco; cores semânticas de estado permanecem preservadas",
+			"Removido o BlurEffect global que desfocava também o cenário fora da janela; transparência e película escura agora ficam restritas ao painel",
+			"Painel de detalhes de Players usa rolagem interna com margem adicional para textos longos; cartões e painéis permanecem recortados dentro dos limites",
+			"Canvas da lista mantém margem inferior extra e sincroniza o limite de rolagem após mudanças de jogadores",
+		} },
 		{ v = "8.6", items = {
 			"Configurações voltou à quarta posição da navegação horizontal original da Home; o botão separado no canto superior direito foi removido",
 			"Liquid Glass redesenhado com painéis realmente translúcidos, contornos frios, reflexo superior e escurecimento suave do cenário",
