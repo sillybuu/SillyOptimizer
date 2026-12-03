@@ -133,11 +133,11 @@ local function rgb(r, g, b)
 end
 
 local C = {
-	Bg = rgb(35, 36, 40),       -- Discord dark neutral (#232428)
-	Side = rgb(43, 45, 49),     -- Discord secondary (#2B2D31)
-	Surface = rgb(49, 51, 56),  -- Discord main surface (#313338)
-	Surface2 = rgb(57, 60, 66), -- raised surface, neutral graphite
-	Stroke = rgb(72, 75, 82),   -- neutral outline for clearer separation
+	Bg = rgb(32, 33, 36),       -- Discord neutral charcoal, slightly deeper
+	Side = rgb(40, 41, 45),     -- neutral sidebar
+	Surface = rgb(47, 49, 54),  -- neutral main surface
+	Surface2 = rgb(63, 66, 72), -- brighter raised surface for stronger contrast
+	Stroke = rgb(86, 89, 97),   -- visible neutral outline
 	Text = rgb(246, 244, 249),
 	Sub = rgb(197, 199, 206),
 	Dim = rgb(151, 154, 163),
@@ -146,7 +146,7 @@ local C = {
 	White = rgb(255, 255, 255),
 	Black = rgb(0, 0, 0),
 
-	Salmon = rgb(255, 166, 154),
+	Salmon = rgb(255, 157, 143),
 	Peach = rgb(255, 190, 148),
 	Gold = rgb(240, 198, 116),
 	Pink = rgb(255, 178, 210),
@@ -155,7 +155,7 @@ local C = {
 	Rose = rgb(246, 164, 192),
 	Blush = rgb(255, 200, 214),
 	Terra = rgb(236, 166, 136),
-	Coral = rgb(255, 178, 168),
+	Coral = rgb(255, 169, 153),
 
 	Good = rgb(156, 226, 180),
 	Warn = rgb(255, 150, 128),
@@ -5973,7 +5973,7 @@ local TABS = {
 	  title = "Jogadores no servidor", sub = "Veja quem está nesta sessão e acesse ações rápidas" },
 	{ id = "themes", name = "Temas", kicker = "APARÊNCIA", accent = C.Pink,
 	  title = "Escolha seu tema", sub = "Três identidades visuais para o Silly Optimizer" },
-	{ id = "presets", name = "Presets", kicker = "PRESETS", accent = C.Salmon,
+	{ id = "presets", name = "Presets", kicker = "PRESETS", accent = C.Coral,
 	  title = "Desempenho em um toque", sub = "Escolha um nível ou deixe o benchmark decidir" },
 	{ id = "tweaks", name = "Ajustes", kicker = "AJUSTES", accent = C.Gold,
 	  title = "Ajustes individuais", sub = "Ligado = otimização aplicada · Desligado = visual original" },
@@ -7460,7 +7460,7 @@ Ext.run(function()
 		-- O traçado usa amostras reais de G.fpsValue, capturadas enquanto esta aba está ativa.
 		local compare = make("Frame", {
 			LayoutOrder = 1,
-			Size = UDim2.new(1, 0, 0, 144),
+			Size = UDim2.new(1, 0, 0, 178),
 			BackgroundColor3 = C.Surface,
 			BorderSizePixel = 0,
 			Parent = body,
@@ -7497,12 +7497,12 @@ Ext.run(function()
 			Position = UDim2.fromOffset(9, 46), Size = UDim2.new(1, -16, 0, 10), TextTruncate = Enum.TextTruncate.AtEnd, Parent = currentBox })
 
 		local plot = make("Frame", {
-			Position = UDim2.new(0.47, 0, 0, 40), Size = UDim2.new(0.53, -16, 0, 94),
+			Position = UDim2.new(0.47, 0, 0, 30), Size = UDim2.new(0.53, -16, 0, 140),
 			BackgroundTransparency = 1, ClipsDescendants = true, Parent = compare,
 		})
 		-- Histórico compacto em barras verticais, no mesmo estilo visual do gráfico da aba Rede.
 		-- As leituras continuam vindo do frame-time real, sem fabricar valores.
-		local GRAPH_SAMPLE_INTERVAL = 0.24
+		local GRAPH_SAMPLE_INTERVAL = 0.38
 		local BAR_COUNT = 18
 		local liveSamples = {}
 		local sampleAccumulator = 0
@@ -7531,18 +7531,18 @@ Ext.run(function()
 		end
 		local function updateFpsBars()
 			local count = #liveSamples
-			local maxFps = 120
+			local maxFps = 75
 			local offset = BAR_COUNT - count
 			for i = 1, BAR_COUNT do
 				local value = liveSamples[i - offset]
 				local bar = fpsBars[i]
-				local height = value and math.clamp(value / maxFps, 0.14, 1) or 0.08
+				local height = value and math.clamp(value / maxFps, 0.12, 1) or 0.07
 				local color = value and graphFpsColor(value) or C.Surface2
 				bar.BackgroundColor3 = color
 				bar.BackgroundTransparency = value and (i == BAR_COUNT and 0 or 0.28) or 0.55
 				local targetSize = UDim2.new(1 / BAR_COUNT, -2, height, 0)
 				if value then
-					tween(bar, 0.34, { Size = targetSize, BackgroundColor3 = color })
+					tween(bar, 0.58, { Size = targetSize, BackgroundColor3 = color })
 				else
 					bar.Size = targetSize
 				end
@@ -9395,7 +9395,7 @@ Ext.run(function()
 			requestThemeReload(id)
 		end)
 	end
-	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo carvão arroxeado e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
+	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo grafite neutro e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
 	option("charcoal", "Carvão · monocromático", "Cinza neutro inspirado no painel de referência, com acentos discretos e sem azul dominante.", { rgb(12,13,14), rgb(23,24,26), rgb(47,49,53), rgb(190,194,199), rgb(240,241,243) })
 	option("glass", "Liquid Glass · vidro fumê", "Preto translúcido em camadas, reflexo quente suave e acentos coral/dourado. Sem desfoque global fora da janela.", { rgb(5,5,6), rgb(15,15,16), rgb(23,23,24), rgb(205,164,96), rgb(239,145,126) })
 	for key, item in pairs(cards) do
@@ -13638,3 +13638,4 @@ if not okMain then
 		end
 	end)
 end
+
