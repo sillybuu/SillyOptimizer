@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v9.4
+	Silly Optimizer  ·  v9.5
 	Resumo de otimizações/rede abaixo dos presets; gráfico FPS com escala semântica vermelho-âmbar-verde.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
@@ -34,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "9.4"
+local VERSION = "9.5"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -336,6 +336,11 @@ local EN = { -- EN_DICT
 	["Quando algo falha, mostra o motivo real e gera um relatório em Configurações"] = "When something fails it shows the real reason and builds a report in Settings",
 	["Procura as funções do executor também no getgenv"] = "Also looks for executor functions in getgenv",
 	["opções escondidas: não funcionam no seu executor ou nesta versão do Roblox"] = "options hidden: they don't work on your executor or this Roblox version",
+	["Indisponível neste executor/versão do Roblox"] = "Unavailable in this executor/Roblox version",
+	["Esse ajuste não é compatível com esta versão e ficou desabilitado"] = "This setting is not compatible with this version and was disabled",
+	["Ligar disponíveis"] = "Enable available",
+	["Todas as opções disponíveis foram ligadas"] = "All available options were enabled",
+	["Todas as opções disponíveis foram desligadas"] = "All available options were disabled",
 	["Libera mais de 60 FPS"] = "Unlocks more than 60 FPS",
 	["Não funcionou aqui"] = "Didn't work here",
 	["Ajustes por FFlag"] = "FFlag tweaks",
@@ -2221,7 +2226,7 @@ OPTIONS = {
 		  return { QualityLevel = Enum.QualityLevel["Level" .. string.format("%02d", G.QualityChoice)] }
 	  end } } },
 	{ id = "anim_others", cat = "SISTEMA", title = "Pausar animações dos outros",
-	  desc = "Personagens alheios ficam parados (volta ao se mexerem)",
+	  desc = "Personagens alheios ficam parados (volta ao se mexerem)", noPreset = true, manualOnly = true,
 	  statusText = function()
 		  return T("Ativo") .. " · " .. animChars .. " " .. T(animChars == 1 and "personagem" or "personagens")
 	  end,
@@ -2358,7 +2363,7 @@ Ext.run(function()
 		  end,
 		  custom = { on = rdOn, off = rdOff } },
 		{ id = "accessories", cat = "DESEMPENHO", title = "Esconder acessórios dos outros",
-		  desc = "Chapéus, cabelos e asas pesados somem (só para você)",
+		  desc = "Chapéus, cabelos e asas pesados somem (só para você)", noPreset = true, manualOnly = true,
 		  statusText = function()
 			  return T("Ativo") .. " · " .. fmtNum(ACC.n) .. " " .. T("peças escondidas")
 		  end,
@@ -5101,17 +5106,17 @@ local function setOptions(map)
 						warn("[Silly Optimizer] " .. tostring(opt.id) .. ": " .. s.err)
 						Ext.errLog = Ext.errLog or {}
 						Ext.errLog[opt.id] = s.err
-						-- FFlag que não existe nesta versão: some da lista em vez de ficar dando erro
+						-- FFlag incompatível: a opção permanece visível, mas fica bloqueada
 						if opt.ffFlags and Ext.FF.count(opt.ffFlags) == 0 then
 							opt.locked = true
 							Active[id] = false
-							local row = G.OptionRows[id]
 							task.defer(function()
-								if row and row.frame then
-									row.frame.Visible = false
-								end
+								-- Mantém a opção visível, mas desabilitada e identificada como incompatível.
+								local row = G.OptionRows[id]
+								if row and row.SetLocked then row.SetLocked(true) end
+								if Hooks.changed then Hooks.changed() end
 								if Hooks.toast then
-									Hooks.toast(T("Esse ajuste não existe na sua versão do Roblox · removido da lista"), C.Warn)
+									Hooks.toast(T("Esse ajuste não é compatível com esta versão e ficou desabilitado"), C.Warn)
 								end
 							end)
 						end
@@ -5145,6 +5150,9 @@ end
 -- texto e tipo do estado de cada opção (o que aparece embaixo do título)
 local function statusOf(id)
 	local opt, s = G.ById[id], G.Stat[id]
+	if opt and opt.locked then
+		return T("Indisponível neste executor/versão do Roblox"), "warn"
+	end
 	if not Active[id] then
 		return T("Desligado"), "off"
 	end
@@ -5185,6 +5193,27 @@ local function countActive(idList)
 	local n = 0
 	for _, opt in ipairs(idList) do
 		if Active[opt.id] then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Opções bloqueadas continuam visíveis na lista, mas não entram no total que pode ser ativado.
+local function countAvailable(idList)
+	local n = 0
+	for _, opt in ipairs(idList) do
+		if not opt.locked then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function countAvailableActive(idList)
+	local n = 0
+	for _, opt in ipairs(idList) do
+		if not opt.locked and Active[opt.id] then
 			n += 1
 		end
 	end
@@ -5265,7 +5294,12 @@ applyPreset = function(p)
 	end
 	local map = {}
 	for _, opt in ipairs(OPTIONS) do
-		map[opt.id] = inList[opt.id] == true and not opt.locked
+		if opt.manualOnly then
+			-- Acessórios e animações são decisões manuais do jogador; presets gráficos não os alteram.
+			map[opt.id] = Active[opt.id] == true
+		else
+			map[opt.id] = inList[opt.id] == true and not opt.locked
+		end
 	end
 	State.preset = p
 	setOptions(map)
@@ -5279,20 +5313,22 @@ for _, opt in ipairs(G.FARM_OPTIONS) do
 	end
 end
 
-function Ext.captureList(lst)
+function Ext.captureList(lst, includeManualOnly)
 	local cap = { on = {}, choices = {} }
 	for _, opt in ipairs(lst) do
-		if Active[opt.id] then
-			table.insert(cap.on, opt.id)
-		end
-		if opt.choices then
-			cap.choices[opt.id] = opt.choices[opt.choiceIndex]
+		if includeManualOnly or not opt.manualOnly then
+			if Active[opt.id] then
+				table.insert(cap.on, opt.id)
+			end
+			if opt.choices then
+				cap.choices[opt.id] = opt.choices[opt.choiceIndex]
+			end
 		end
 	end
 	return cap
 end
 
-function Ext.applyList(lst, cap)
+function Ext.applyList(lst, cap, applyManualOnly)
 	if type(cap) ~= "table" then
 		return
 	end
@@ -5302,30 +5338,36 @@ function Ext.applyList(lst, cap)
 	end
 	if type(cap.choices) == "table" then
 		for _, opt in ipairs(lst) do
-			local v = opt.choices and cap.choices[opt.id]
-			if v ~= nil then
-				setChoice(opt, v)
+			if applyManualOnly or not opt.manualOnly then
+				local v = opt.choices and cap.choices[opt.id]
+				if v ~= nil then
+					setChoice(opt, v)
+				end
 			end
 		end
 	end
 	local map = {}
 	for _, opt in ipairs(lst) do
-		map[opt.id] = on[opt.id] == true and not opt.locked
+		if opt.manualOnly and not applyManualOnly then
+			map[opt.id] = Active[opt.id] == true
+		else
+			map[opt.id] = on[opt.id] == true and not opt.locked
+		end
 	end
 	setOptions(map)
 end
 
-function Ext.captureTweaks()
-	local cap = Ext.captureList(OPTIONS)
+function Ext.captureTweaks(includeManualOnly)
+	local cap = Ext.captureList(OPTIONS, includeManualOnly == true)
 	cap.preset = State.preset and State.preset.id or nil
 	return cap
 end
 
-function Ext.applyTweaks(cap)
+function Ext.applyTweaks(cap, applyManualOnly)
 	if type(cap) ~= "table" then
 		return
 	end
-	Ext.applyList(OPTIONS, cap)
+	Ext.applyList(OPTIONS, cap, applyManualOnly == true)
 	local found
 	for _, p in ipairs(G.PRESETS) do
 		if p.id == cap.preset then
@@ -5433,11 +5475,11 @@ local function Stepper(parent, cfg, accent, rightOffset)
 	end
 	local minus = arrow("‹", 0, 0)
 	local plus = arrow("›", 1, 1)
-	local api = { index = cfg.index or 1, frame = f }
+	local api = { index = cfg.index or 1, frame = f, locked = false }
 	local function paint(dir)
 		value.Text = cfg.fmt(cfg.choices[api.index])
-		minus.TextColor3 = api.index > 1 and accent or C.Off
-		plus.TextColor3 = api.index < #cfg.choices and accent or C.Off
+		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Off)
+		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Off)
 		if dir then
 			value.Position = UDim2.fromOffset(36 + dir * 10, 0)
 			value.TextTransparency = 1
@@ -5457,11 +5499,20 @@ local function Stepper(parent, cfg, accent, rightOffset)
 			cfg.onChange(cfg.choices[i], i)
 		end
 	end
+	function api.SetLocked(locked)
+		api.locked = locked == true
+		minus.Active = not api.locked
+		plus.Active = not api.locked
+		minus.TextTransparency = api.locked and 0.55 or 0
+		plus.TextTransparency = api.locked and 0.55 or 0
+		f.BackgroundTransparency = api.locked and 0.4 or 0
+		paint()
+	end
 	minus.Activated:Connect(function()
-		api.Set(api.index - 1)
+		if not api.locked then api.Set(api.index - 1) end
 	end)
 	plus.Activated:Connect(function()
-		api.Set(api.index + 1)
+		if not api.locked then api.Set(api.index + 1) end
 	end)
 	paint()
 	return api
@@ -5780,12 +5831,19 @@ local function SwitchRow(parent, order, cfg)
 		r.stepper = Stepper(r.frame, cfg.stepper, cfg.accent, 16)
 		r.stepper.frame.AnchorPoint = Vector2.new(1, 1)
 		r.stepper.frame.Position = UDim2.new(1, -16, 1, -14)
+		if cfg.locked and r.stepper.SetLocked then r.stepper.SetLocked(true) end
 	end
 	function r.Set(v)
 		if sw.value ~= v then
 			sw.Set(v, true)
 			r.SetOn(v)
 		end
+	end
+	function r.SetLocked(locked)
+		cfg.locked = locked == true
+		sw.SetLocked(cfg.locked)
+		if r.stepper and r.stepper.SetLocked then r.stepper.SetLocked(cfg.locked) end
+		r.title.TextColor3 = cfg.locked and C.Sub or C.Text
 	end
 	return r
 end
@@ -6993,7 +7051,12 @@ local function kindColor(kind, accent)
 end
 local function syncRows()
 	for id, r in pairs(G.OptionRows) do
-		r.Set(Active[id])
+		local opt = G.ById[id]
+		local locked = opt and opt.locked == true
+		if r.SetLocked then
+			r.SetLocked(locked)
+		end
+		r.Set(Active[id] == true and not locked)
 		local t, kind = statusOf(id)
 		r.SetStatus(t, kindColor(kind, r.accent))
 	end
@@ -7011,7 +7074,7 @@ local function optionRow(parent, order, opt, accent, onToggle)
 		initial = Active[opt.id],
 		locked = opt.locked,
 		onLocked = function()
-			toast(T(opt.desc or "Indisponível"), C.Warn)
+			toast(T("Indisponível neste executor/versão do Roblox"), C.Warn)
 		end,
 		onToggle = onToggle,
 	}
@@ -7777,7 +7840,7 @@ Ext.run(function()
 		-- o que atrapalha a visão em jogo competitivo (sempre sai do Competitivo)
 		local CLARITY = { "fog", "post_fx", "particles", "fire_smoke", "atmosphere", "reflections", "water_waves", "reverb", "sky" }
 		-- nunca entram nos presets gerados (o jogador decide em Ajustes)
-		local NEVER = { materials = true, textures = true, render_dist = true, fps_unlock = true }
+		local NEVER = { materials = true, textures = true, render_dist = true, fps_unlock = true, accessories = true, anim_others = true }
 
 		local bench = { running = false, token = 0 }
 		local function setRunning(v)
@@ -7820,10 +7883,11 @@ Ext.run(function()
 				return bench.token == my and not Destroyed
 			end
 			setRunning(true)
-			local snapshot = Ext.captureTweaks()
+			local snapshot = Ext.captureTweaks(true)
 			local all = {}
 			for _, opt in ipairs(OPTIONS) do
-				all[opt.id] = false
+				-- Benchmark mede gráficos sem alterar preferências manuais de acessórios/animações.
+				all[opt.id] = opt.manualOnly and Active[opt.id] == true or false
 			end
 			if Env.setfpscap then
 				pcall(Env.setfpscap, 999) -- sem limite para medir de verdade
@@ -7862,7 +7926,7 @@ Ext.run(function()
 				task.wait(0.3)
 			end
 			if not alive() then
-				Ext.applyTweaks(snapshot)
+				Ext.applyTweaks(snapshot, true)
 				Fps.apply(Active)
 				setRunning(false)
 				return
@@ -7891,9 +7955,7 @@ Ext.run(function()
 					end
 				end
 			end
-			for _, id in ipairs({ "anim_others", "accessories", "quality" }) do
-				table.insert(perf, id)
-			end
+			table.insert(perf, "quality")
 			if qualityHeavy then
 				table.insert(comp, "quality")
 			end
@@ -7909,7 +7971,7 @@ Ext.run(function()
 			task.wait(1)
 			local perfFps = alive() and measure(2) or nil
 
-			Ext.applyTweaks(snapshot)
+			Ext.applyTweaks(snapshot, true)
 			Fps.apply(Active)
 			setRunning(false)
 			if not alive() or not compFps or not perfFps then
@@ -8062,8 +8124,10 @@ Ext.run(function()
 	end
 	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9.5, TextColor3 = C.Dim,
 		Position = UDim2.fromOffset(62, 13), Size = UDim2.new(1, -184, 0, 13), Parent = activeSummary })
-	local activeSummaryValue = text({ Text = "0 de " .. #OPTIONS, Font = F.Heavy, TextSize = 18, TextColor3 = C.Text,
-		Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -184, 0, 24), Parent = activeSummary })
+	local activeSummaryValue = text({ Text = "0 de " .. countAvailable(OPTIONS), Font = F.Heavy, TextSize = 18, TextColor3 = C.Text,
+		Position = UDim2.fromOffset(62, 29), Size = UDim2.new(1, -184, 0, 23), Parent = activeSummary })
+	local activeSummaryMeta = text({ Text = "", Font = F.Reg, TextSize = 8.5, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(62, 52), Size = UDim2.new(1, -184, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = activeSummary })
 	local viewTweaks = Button(activeSummary, {
 		text = "Ver ajustes", style = "ghost", accent = A,
 		size = UDim2.fromOffset(Env.touch and 84 or 100, 30),
@@ -8102,8 +8166,11 @@ Ext.run(function()
 	viewNetwork.Activated:Connect(function() selectTab(G.TI.network, false) end)
 
 	local function refreshQuickSummary()
-		local activeCount = countActive(OPTIONS)
-		activeSummaryValue.Text = tostring(activeCount) .. " de " .. tostring(#OPTIONS)
+		local activeCount = countAvailableActive(OPTIONS)
+		local availableCount = countAvailable(OPTIONS)
+		local unavailableCount = #OPTIONS - availableCount
+		activeSummaryValue.Text = tostring(activeCount) .. " de " .. tostring(availableCount)
+		activeSummaryMeta.Text = unavailableCount > 0 and (tostring(unavailableCount) .. " sem suporte") or (tostring(#OPTIONS) .. " ajustes compatíveis")
 		local ping = getPing()
 		if ping then
 			networkSummaryValue.Text = tostring(math.floor(ping + 0.5)) .. " ms"
@@ -8150,23 +8217,25 @@ Ext.run(function()
 	-- resumo
 	local summary = make("Frame", {
 		LayoutOrder = nextOrder(),
-		Size = UDim2.new(1, 0, 0, 96),
+		Size = UDim2.new(1, 0, 0, 108),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = body,
 	}, { corner(16), stroke(C.Stroke, 1, 0) })
-	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(200, 14), Parent = summary })
-	local count = text({ Text = "0 " .. T("de") .. " " .. #OPTIONS, Font = F.Heavy, TextSize = 26, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -180, 0, 30), Parent = summary })
+	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 12), Size = UDim2.fromOffset(200, 14), Parent = summary })
+	local count = text({ Text = "0 " .. T("de") .. " " .. countAvailable(OPTIONS), Font = F.Heavy, TextSize = 25, Position = UDim2.fromOffset(18, 28), Size = UDim2.new(1, -180, 0, 30), Parent = summary })
+	local availabilityNote = text({ Text = "", Font = F.Reg, TextSize = 9.5, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(18, 64), Size = UDim2.new(1, -184, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = summary })
 	local pbar = make("Frame", {
-		Position = UDim2.fromOffset(18, 72),
-		Size = UDim2.new(1, -184, 0, 6),
+		Position = UDim2.fromOffset(18, 88),
+		Size = UDim2.new(1, -184, 0, 5),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Parent = summary,
 	}, { corner("full") })
 	local pfill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = A, BorderSizePixel = 0, Parent = pbar }, { corner("full") })
 	local allOn = Button(summary, {
-		text = "Ligar todas",
+		text = "Ligar disponíveis",
 		style = "filled",
 		accent = A,
 		size = UDim2.fromOffset(130, 30),
@@ -8236,10 +8305,12 @@ Ext.run(function()
 		local anyShown = false
 		for _, r in ipairs(rows) do
 			local show = (q == "" or string.find(r.search, q, 1, true) ~= nil)
+			local opt = G.ById[r.id]
+			local unavailable = opt and opt.locked == true
 			if filterMode == 2 then
-				show = show and Active[r.id]
+				show = show and Active[r.id] == true and not unavailable
 			elseif filterMode == 3 then
-				show = show and not Active[r.id]
+				show = show and not Active[r.id] and not unavailable
 			end
 			r.frame.Visible = show
 			if show then
@@ -8268,35 +8339,29 @@ Ext.run(function()
 
 	local lastCat
 	for _, opt in ipairs(OPTIONS) do
-		if opt.locked then
-			Ext.hidden["OPTIONS"] = (Ext.hidden["OPTIONS"] or 0) + 1
-		else
-			if opt.cat ~= lastCat then
-				lastCat = opt.cat
-				headers[opt.cat] = Section(body, nextOrder(), opt.cat, A)
-			end
-			local r = optionRow(body, nextOrder(), opt, A, function(v)
-				State.preset = nil
-				setOptions({ [opt.id] = v })
-				if filterMode ~= 1 then
-					task.delay(0.4, filter)
-				end
-			end)
-			table.insert(rows, {
-				frame = r.frame,
-				id = opt.id,
-				cat = opt.cat,
-				search = string.lower(T(opt.title) .. " " .. T(opt.desc) .. " " .. opt.title),
-			})
+		if opt.cat ~= lastCat then
+			lastCat = opt.cat
+			headers[opt.cat] = Section(body, nextOrder(), opt.cat, A)
 		end
-	end
-	if (Ext.hidden["OPTIONS"] or 0) > 0 then
-		text({
-			LayoutOrder = nextOrder(),
-			Text = Ext.hidden["OPTIONS"] .. " " .. T("opções escondidas: não funcionam no seu executor ou nesta versão do Roblox"),
-			TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
+		local r = optionRow(body, nextOrder(), opt, A, function(v)
+			State.preset = nil
+			setOptions({ [opt.id] = v })
+			if filterMode ~= 1 then
+				task.delay(0.4, filter)
+			end
+		end)
+		table.insert(rows, {
+			frame = r.frame,
+			id = opt.id,
+			cat = opt.cat,
+			search = string.lower(T(opt.title) .. " " .. T(opt.desc) .. " " .. opt.title),
 		})
 	end
+	local unavailableNote = text({
+		LayoutOrder = nextOrder(),
+		Text = "", TextSize = 10.5, TextColor3 = C.Dim, TextWrapped = true,
+		Size = UDim2.new(1, 0, 0, 28), Parent = body,
+	})
 
 	-- limpar memória (fica fora do filtro de busca)
 	do
@@ -8382,20 +8447,24 @@ Ext.run(function()
 	end
 	allOn.Activated:Connect(function()
 		setAll(true)
-		toast("Todas as otimizações ligadas", A)
+		toast(T("Todas as opções disponíveis foram ligadas"), A)
 	end)
 	allOff.Activated:Connect(function()
 		setAll(false)
-		toast("Visual original restaurado", C.Sub)
+		toast(T("Todas as opções disponíveis foram desligadas"), C.Sub)
 	end)
 
-	local lastN = -1
+	local lastN, lastAvailable = -1, -1
 	table.insert(G.Refreshers, function()
-		local n = countActive(OPTIONS)
-		if n ~= lastN then
-			lastN = n
-			count.Text = n .. " " .. T("de") .. " " .. #OPTIONS
-			tween(pfill, 0.45, { Size = UDim2.fromScale(n / #OPTIONS, 1) })
+		local n = countAvailableActive(OPTIONS)
+		local available = countAvailable(OPTIONS)
+		local unavailable = #OPTIONS - available
+		if n ~= lastN or available ~= lastAvailable then
+			lastN, lastAvailable = n, available
+			count.Text = n .. " " .. T("de") .. " " .. available
+			availabilityNote.Text = tostring(#OPTIONS) .. " cadastrados · " .. tostring(available) .. " disponíveis · " .. tostring(unavailable) .. " sem suporte"
+			unavailableNote.Text = unavailable > 0 and (tostring(unavailable) .. " ajustes sem suporte neste executor/versão do Roblox; aparecem desabilitados para consulta.") or "Todos os ajustes são compatíveis neste ambiente."
+			tween(pfill, 0.45, { Size = UDim2.fromScale(available > 0 and n / available or 0, 1) })
 		end
 	end)
 end)
@@ -12310,10 +12379,10 @@ function Ext.takeShot()
 		end
 		local cin, snapshot, prevQ = {}, nil, nil
 		if cinema then
-			snapshot = Ext.captureTweaks()
+			snapshot = Ext.captureTweaks(true)
 			local all = {}
 			for _, o in ipairs(OPTIONS) do
-				all[o.id] = false
+				all[o.id] = o.manualOnly and Active[o.id] == true or false
 			end
 			setOptions(all)
 			pcall(function()
@@ -12336,7 +12405,7 @@ function Ext.takeShot()
 					settings().Rendering.QualityLevel = prevQ
 				end)
 			end
-			Ext.applyTweaks(snapshot)
+			Ext.applyTweaks(snapshot, true)
 		end
 		for _, g in ipairs(hidden) do
 			pcall(function()
@@ -12931,6 +13000,12 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "9.5", items = {
+			"Presets gráficos, presets salvos por jogo e perfis gerados não alteram Esconder acessórios dos outros nem Pausar animações dos outros; os dois controles ficam sob decisão manual em Ajustes",
+			"Ajustes agora mostra todas as 32 opções cadastradas; recursos sem suporte aparecem desabilitados e identificados, em vez de desaparecerem",
+			"Contadores e barra de progresso usam apenas o total disponível neste executor e informam separadamente quantas opções estão sem suporte",
+			"Seletores de valor de opções incompatíveis também ficam bloqueados, evitando alterações em controles que não podem ser aplicados",
+		} },
 		{ v = "9.4", items = {
 			"Ícones dos cartões de Otimizações ativas e Rede agora ficam centralizados dentro das caixas e maiores",
 			"Selo ATIVO dos presets movido para o canto superior direito, sem cobrir a descrição; indicador redundante removido",
