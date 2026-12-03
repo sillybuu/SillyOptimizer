@@ -1,6 +1,6 @@
 --[[
-	Silly Optimizer  ·  v1.0
-	Edição 1.0: métricas em barras, tipografia Builder Sans e interface consolidada.
+	Silly Optimizer  ·  v1.1
+	Edição 1.1: cabeçalhos e motivos originais restaurados; Home nova preservada.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -34,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "1.0"
+local VERSION = "1.1"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -6230,6 +6230,15 @@ function Ext.buildMotif(page, tab)
 		ring(80, 32, 40, col, 2)
 		box(80, 32, 12, 12, tab.accent)
 		box(108, 10, 8, 8, col)
+	elseif id == "players" then
+		ring(55, 22, 20, col, 3)
+		ring(91, 22, 20, tab.accent, 3)
+		box(55, 49, 34, 13, col, 7)
+		box(91, 49, 34, 13, tab.accent, 7)
+	elseif id == "themes" then
+		for k, color in ipairs({ C.Gold, C.Peach, C.Salmon, C.Pink }) do
+			box(38 + k * 17, 32, 25, 25, color:Lerp(C.Bg, 0.28), 6, (k - 2) * 5)
+		end
 	elseif id == "presets" then
 		for k = 1, 4 do
 			box(40 + k * 14, 58 - k * 6, 9, k * 12, k == 4 and tab.accent or col, 3)
@@ -6249,24 +6258,22 @@ function Ext.buildMotif(page, tab)
 		end
 		box(104, 50, 8, 8, col)
 	elseif id == "network" then
-		ring(78, 44, 48, soft, 2)
-		ring(78, 44, 30, col, 2)
-		box(78, 62, 9, 9, tab.accent)
-		box(104, 14, 7, 7, tab.accent)
-	elseif id == "friends" then
-		for k, x in ipairs({ 54, 78, 102 }) do
-			box(x, 23, 15, 15, k == 2 and tab.accent or col)
-			box(x, 48, 22, 18, k == 2 and soft or col, 7)
+		for k, h in ipairs({ 12, 22, 34, 46 }) do
+			box(42 + k * 14, 54 - h / 2, 7, h, k == 4 and tab.accent or col, 3)
 		end
+		ring(100, 16, 16, soft, 2)
+	elseif id == "friends" then
+		ring(57, 22, 22, col, 3)
+		ring(91, 22, 22, tab.accent, 3)
+		box(57, 48, 36, 12, col, 6)
+		box(91, 48, 36, 12, tab.accent, 6)
 	elseif id == "universal" then
-		box(78, 32, 5, 54, tab.accent, 2)
-		box(78, 32, 54, 5, col, 2)
-		box(78, 32, 16, 16, soft, 5, 45)
-		box(108, 12, 7, 7, tab.accent)
+		for k = 0, 3 do
+			box(52 + k * 18, 32, 9, 34, k == 2 and tab.accent or col, 4, k * 45)
+		end
 	elseif id == "murder" then
-		box(82, 27, 10, 36, tab.accent, 4, 35)
-		box(66, 45, 22, 6, col, 3, 35)
-		box(53, 57, 9, 18, soft, 3, 35)
+		box(82, 28, 12, 48, tab.accent, 4, 35)
+		box(68, 48, 34, 7, col, 3, 35)
 	elseif id == "visual" then
 		local cs = { C.Gold, C.Peach, C.Salmon, C.Pink }
 		for k, c2 in ipairs(cs) do
@@ -6313,6 +6320,57 @@ function Ext.buildMotif(page, tab)
 		box(78, 32, 12, 12, C.Bg)
 	end
 	return m, sc, parts
+end
+
+-- Cabeçalho original das páginas: faixa colorida integral, sem cartão ou ícone encaixotado.
+local function buildPageHeader(page, tab, grouped, topOffset)
+	local headY = grouped and -18 or 0
+	make("Frame", {
+		Position = UDim2.fromOffset(0, topOffset),
+		Size = UDim2.new(1, 0, 0, 176),
+		BackgroundColor3 = tab.accent,
+		BorderSizePixel = 0,
+		Parent = page,
+	}, {
+		make("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(tab.accent:Lerp(C.White, 0.08), tab.accent),
+			Transparency = NumberSequence.new(grouped and 0.82 or 0.78, 1),
+		}),
+	})
+
+	local motif, motifScale, motifParts = Ext.buildMotif(page, tab)
+	motif.Position = UDim2.new(1, -24, 0, topOffset + 18 + headY)
+	if not grouped then
+		text({
+			Text = tab.kicker,
+			Font = F.Bold,
+			TextSize = 11,
+			TextColor3 = tab.accent,
+			Position = UDim2.fromOffset(24, topOffset + 22),
+			Size = UDim2.new(1, -180, 0, 14),
+			Parent = page,
+		})
+	end
+	local titleLabel = text({
+		Text = tab.title,
+		Font = F.Heavy,
+		TextSize = 25,
+		Position = UDim2.fromOffset(24, topOffset + 38 + headY),
+		Size = UDim2.new(1, -170, 0, 30),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = page,
+	})
+	text({
+		Text = tab.sub,
+		TextSize = 13,
+		TextColor3 = C.Sub,
+		Position = UDim2.fromOffset(24, topOffset + 68 + headY),
+		Size = UDim2.new(1, -60, 0, 16),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = page,
+	})
+	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H + headY
 end
 
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
@@ -6613,7 +6671,7 @@ for gi, grp in ipairs(GROUPS) do
 	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
 end
 
--- páginas (uma por sub-aba): estrutura visual comum, acento e ícone próprios para cada página
+-- Páginas: Home mantém o layout novo; as demais recuperam o cabeçalho original.
 for i, tab in ipairs(TABS) do
 	local grp = GROUPS[G.groupOf[i]]
 	local grouped = #grp.subs > 1
@@ -6621,6 +6679,7 @@ for i, tab in ipairs(TABS) do
 	local isSettingsPage = tab.id == "config" or tab.id == "profiles" or tab.id == "fab"
 	G.pageY[i] = isHomeGroup and 0 or (grouped and G.SUB_Y or 0)
 	G.TabUI[i] = {}
+
 	local page = make("CanvasGroup", {
 		Name = tab.id,
 		Position = UDim2.fromOffset(G.SIDE_W, G.pageY[i]),
@@ -6631,9 +6690,10 @@ for i, tab in ipairs(TABS) do
 		Visible = false,
 		Parent = Window,
 	})
-	if isHomeGroup then
-		-- Home, Players, Temas e as páginas de Configurações compartilham as barras superiores.
-		local bodyY = isSettingsPage and (Env.touch and 152 or 140) or (Env.touch and 78 or 72)
+
+	if tab.id == "home" then
+		-- A Home permanece com o redesign atual e não recebe o cabeçalho legado.
+		local bodyY = Env.touch and 78 or 72
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
 			Size = UDim2.new(1, 0, 1, -bodyY),
@@ -6648,54 +6708,46 @@ for i, tab in ipairs(TABS) do
 		}, { pad(18, 6, 18, 20), list(Enum.FillDirection.Vertical, 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 	else
-		local banner = make("Frame", {
-			Position = UDim2.fromOffset(18, 8),
-			Size = UDim2.new(1, -36, 0, 76),
-			BackgroundColor3 = C.Surface,
+		-- Players/Temas ficam abaixo da barra Home; Configurações fica abaixo das duas barras.
+		local headerTop = isSettingsPage and (Env.touch and 152 or 140)
+			or (isHomeGroup and (Env.touch and 82 or 76)) or 0
+		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, grouped, headerTop)
+		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
+		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
+
+		local bodyPadding = isHomeGroup and pad(18, 6, 18, 20) or pad(20, 5, 20, 22)
+		local body = make("ScrollingFrame", {
+			Position = UDim2.fromOffset(0, bodyY),
+			Size = UDim2.new(1, 0, 1, -bodyY),
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
+			ScrollBarThickness = isHomeGroup and 0 or 4,
+			ScrollBarImageColor3 = tab.accent,
+			ScrollBarImageTransparency = 0.48,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			Active = isHomeGroup,
 			Parent = page,
-		}, { corner(17), stroke(C.Stroke, 1, 0.08) })
-		make("UIGradient", {
-			Rotation = 0,
-			Color = ColorSequence.new(C.Surface:Lerp(tab.accent, 0.16), C.Surface:Lerp(C.Bg, 0.14)),
-			Transparency = NumberSequence.new(0.08, 0.16),
-			Parent = banner,
-		})
-		make("Frame", {
-			Position = UDim2.fromOffset(0, 18),
-			Size = UDim2.fromOffset(3, 40),
-			BackgroundColor3 = tab.accent,
-			BorderSizePixel = 0,
-			Parent = banner,
-		}, { corner("full") })
-		local tile = make("Frame", {
-			Position = UDim2.fromOffset(15, 17),
-			Size = UDim2.fromOffset(42, 42),
-			BackgroundColor3 = C.Surface2:Lerp(tab.accent, 0.13),
-			BorderSizePixel = 0,
-			Parent = banner,
-		}, { corner(13), stroke(tab.accent, 1, 0.42) })
-		local iconId = PIC[tab.id] or PIC[grp.id]
-		local iconImg = Ext.icon(tile, iconId, 23, tab.accent)
-		if not iconImg then
-			local _, fg, holes = Ext.drawIcon(tile, GLYPH[tab.id] or grp.icon, 23)
-			for _, p in ipairs(fg) do p.BackgroundColor3 = tab.accent end
-			for _, p in ipairs(holes) do p.BackgroundColor3 = C.Surface2 end
-		end
-		text({ Text = tab.kicker, Font = F.Bold, TextSize = 9, TextColor3 = tab.accent, Position = UDim2.fromOffset(70, 12), Size = UDim2.new(1, -210, 0, 12), Parent = banner })
-		local titleLabel = text({ Text = tab.title, Font = F.Heavy, TextSize = 21, Position = UDim2.fromOffset(70, 25), Size = UDim2.new(1, -205, 0, 25), TextTruncate = Enum.TextTruncate.AtEnd, Parent = banner })
-		text({ Text = tab.sub, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(70, 51), Size = UDim2.new(1, -205, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = banner })
-		local motif, motifScale, motifParts = Ext.buildMotif(banner, tab)
-		motif.Position = UDim2.new(1, -12, 0, 6)
-		motif.Size = UDim2.fromOffset(118, 64)
-		G.TabUI[i].motif, G.TabUI[i].motifScale, G.TabUI[i].motifParts, G.TabUI[i].title = motif, motifScale, motifParts, titleLabel
+		}, { bodyPadding, list(Enum.FillDirection.Vertical, 10) })
+		G.Pages[i], G.Bodies[i] = page, body
+
 		if tab.id == "presets" then
-			-- Ação rápida no cabeçalho: restaura o visual padrão sem ocupar o fim da página.
-			motif.Visible = false
-			local restoreDefault = Button(banner, {
-				text = "Restaurar padrão", style = "ghost", accent = tab.accent,
+			-- Ação preservada no início da página, sem esconder o motivo original dos Presets.
+			local actions = make("Frame", {
+				Name = "PresetPageActions",
+				LayoutOrder = -1,
+				Size = UDim2.new(1, 0, 0, Env.touch and 27 or 30),
+				BackgroundTransparency = 1,
+				Parent = body,
+			})
+			local restoreDefault = Button(actions, {
+				text = "Restaurar padrão",
+				style = "ghost",
+				accent = tab.accent,
 				size = UDim2.fromOffset(Env.touch and 108 or 122, Env.touch and 27 or 30),
-				anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -13, 0.5, 0),
+				anchor = Vector2.new(1, 0),
+				position = UDim2.new(1, 0, 0, 0),
 				textSize = Env.touch and 8.5 or 9.5,
 				radius = 9,
 			})
@@ -6705,21 +6757,6 @@ for i, tab in ipairs(TABS) do
 			end)
 			G.TabUI[i].restoreDefault = restoreDefault
 		end
-		local bodyY = grouped and 96 or 100
-		local body = make("ScrollingFrame", {
-			Position = UDim2.fromOffset(0, bodyY),
-			Size = UDim2.new(1, 0, 1, -bodyY),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			ScrollBarThickness = 4,
-			ScrollBarImageColor3 = tab.accent,
-			ScrollBarImageTransparency = 0.48,
-			CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollingDirection = Enum.ScrollingDirection.Y,
-			Parent = page,
-		}, { pad(20, 5, 20, 22), list(Enum.FillDirection.Vertical, 10) })
-		G.Pages[i], G.Bodies[i] = page, body
 	end
 end
 
@@ -7987,7 +8024,7 @@ Ext.run(function()
 		else
 			-- Sem assets locais, escondemos a área do ícone em vez de desenhar um símbolo improvisado.
 			iconTile.Visible = false
-			textLeft, titleRight = 12, 70
+			textLeft = 12
 		end
 		local title = text({ Text = p.name, Font = F.Heavy, TextSize = Env.touch and 12 or 15,
 			Position = UDim2.fromOffset(textLeft, 13), Size = UDim2.new(1, -(textLeft + (Env.touch and 66 or 76)), 0, 19),
@@ -12974,12 +13011,277 @@ Ext.run(function()
 		Parent = scroll,
 	})
 	local CHANGELOG = {
+		{ v = "1.1", items = {
+			"Cabeçalhos de todas as páginas, exceto Home, voltaram à faixa colorida original em largura total, sem cartão separado",
+			"Motivos decorativos originais restaurados; a aba Murder voltou a exibir a faca no título",
+			"Home nova preservada; Players, Temas e Configurações receberam cabeçalhos posicionados abaixo das barras de navegação",
+			"A ação Restaurar padrão continua disponível em Presets e o motivo decorativo da página não é mais ocultado",
+			"Cabeçalho compartilhado por uma única função e atribuição global acidental sem uso removida",
+			"Histórico de versões anterior à 1.0 restaurado neste changelog",
+		} },
 		{ v = "1.0", items = {
 			"Nova etapa do Silly Optimizer: versão 1.0",
 			"Métricas da página Presets voltaram ao formato de barras verticais inspirado na aba Rede",
 			"Família tipográfica Builder Sans restaurada, com fallback compatível",
-			"Changelog histórico consolidado para iniciar a linha de versões 1.0",
+			"Tema Clássico ajustado para grafite neutro e melhor contraste",
 		} },
+		{ v = "9.5", items = {
+			"Presets gráficos, presets salvos por jogo e perfis gerados não alteram Esconder acessórios dos outros nem Pausar animações dos outros; os dois controles ficam sob decisão manual em Ajustes",
+			"Ajustes agora mostra todas as 32 opções cadastradas; recursos sem suporte aparecem desabilitados e identificados, em vez de desaparecerem",
+			"Contadores e barra de progresso usam apenas o total disponível neste executor e informam separadamente quantas opções estão sem suporte",
+			"Seletores de valor de opções incompatíveis também ficam bloqueados, evitando alterações em controles que não podem ser aplicados",
+		} },
+		{ v = "9.4", items = {
+			"Ícones dos cartões de Otimizações ativas e Rede agora ficam centralizados dentro das caixas e maiores",
+			"Selo ATIVO dos presets movido para o canto superior direito, sem cobrir a descrição; indicador redundante removido",
+			"Ação Restaurar padrão removida do rodapé e disponibilizada como botão compacto no canto superior direito do cabeçalho Presets",
+		} },
+		{ v = "9.2", items = {
+			"Gráfico de FPS separado do Tick geral: renderização da curva acompanha cada frame enquanto a página Presets está aberta",
+			"Amostras derivadas do frame-time real com suavização temporal, sem limitar leituras baixas ou fabricar FPS",
+			"Curva contínua com interpolação, segmentos sobrepostos e extremidade destacada para eliminar aparência pontilhada e cortes",
+			"Deslocamento horizontal contínuo entre amostras e escala vertical suavizada para evitar saltos visuais",
+		} },
+		{ v = "9.1", items = {
+			"Página Presets reorganizada em três blocos: comparação Antes/Agora, grade de presets 2x2 e benchmark do jogo",
+			"Métrica compara o FPS de referência do benchmark com o FPS atual; a curva contínua usa amostras reais feitas enquanto a aba está aberta",
+			"Removida a repetição de Competitivo e Desempenho do painel de métricas; os perfis para aplicar agora ficam dentro do benchmark",
+			"Soft, Medium, High e Extreme usam as ilustrações flat da referência aprovada, sem ícones 3D",
+			"Benchmark mantém iniciar, cancelar, salvar, aplicar perfis e definir automação ao entrar no jogo",
+			"Ajustes e Rede continuam com suas páginas e funcionalidades próprias",
+		} },
+		{ v = "9.0", items = {
+			"A página Presets recebeu um comparativo próprio de FPS: estado original, perfil Competitivo e perfil Desempenho, usando somente medições reais do benchmark deste jogo",
+			"Gráfico suave liga os três pontos medidos sem inventar histórico, ping ou valores estimados",
+			"Quatro cartões Soft, Medium, High e Extreme foram redesenhados em grade compacta com ícones PNG exclusivos em alta resolução e estado ativo destacado",
+			"Benchmark reorganizado sem duplicar as métricas; iniciar, cancelar, salvar ajustes e aplicar automaticamente continuam disponíveis",
+			"Ajustes e Rede mantêm suas páginas e funcionalidades próprias, sem receber o visual da página Presets",
+		} },
+		{ v = "8.9", items = {
+			"Players agora organiza os detalhes em fluxo vertical com altura automática; as ações não se sobrepõem nem ultrapassam o painel",
+			"Lista de jogadores compactada e canvas recalculado com base na escala real dos cartões, garantindo acesso ao último jogador",
+			"Rolagem do painel de detalhes só é habilitada quando o conteúdo realmente excede a área disponível",
+			"Texto explicativo de teleporte removido; ações locais de teleporte e espectador permanecem silenciosas",
+			"Troca de tema reconstrói a interface e restaura opções, Movimento, escolhas e preset sem reaplicar o automático por cima da sessão",
+		} },
+		{ v = "8.8", items = {
+			"A troca de tema agora reinicia a interface de forma controlada, aplicando a paleta desde a criação dos componentes e evitando sobras de cores/recortes",
+			"Snapshot temporário preserva opções ativas, escolhas, HUD, preferências, aba atual e estado da janela durante a reinicialização, inclusive sem salvamento persistente",
+			"A aba Players removeu o texto de aviso de teleporte, ampliou o espaçamento dos botões e usa margem rolável inferior maior na lista",
+			"Notificações de início/fim de espectador e de teleporte local foram removidas",
+		} },
+		{ v = "8.7", items = {
+			"Liquid Glass refinado como vidro fumê quase preto, com camadas mais escuras, reflexo quente mais visível e bordas neutras; sem dominante azul",
+			"Acentos decorativos concentrados em coral queimado e dourado fosco; cores semânticas de estado permanecem preservadas",
+			"Removido o BlurEffect global que desfocava também o cenário fora da janela; transparência e película escura agora ficam restritas ao painel",
+			"Painel de detalhes de Players usa rolagem interna com margem adicional para textos longos; cartões e painéis permanecem recortados dentro dos limites",
+			"Canvas da lista mantém margem inferior extra e sincroniza o limite de rolagem após mudanças de jogadores",
+		} },
+		{ v = "8.6", items = {
+			"Configurações voltou à quarta posição da navegação horizontal original da Home; o botão separado no canto superior direito foi removido",
+			"Liquid Glass redesenhado com painéis realmente translúcidos, contornos frios, reflexo superior e escurecimento suave do cenário",
+			"BlurEffect nativo recebe o atributo SillyFx e não é desligado pela opção interna de desativar pós-processamento",
+			"Blur e película de fundo aparecem apenas com Liquid Glass aberto e são removidos gradualmente ao fechar ou trocar de tema",
+			"Cores e transparências originais dos contornos são restauradas ao sair do Liquid Glass",
+		} },
+		{ v = "8.5", items = {
+			"Configurações agora têm um botão próprio no canto superior direito da navegação Home, separado de Home, Players e Temas",
+			"Botão X da janela removido; o botão flutuante continua sendo o controle principal para abrir e fechar o painel",
+			"Novo tema Liquid Glass escuro com superfícies translúcidas, contornos suaves e BlurEffect nativo ativado apenas enquanto a janela está aberta",
+			"Transparências do tema Liquid Glass são restauradas ao trocar para Clássico ou Carvão, sem acumular alterações entre temas",
+		} },
+		{ v = "8.4", items = {
+			"A aba Players usa um viewport fixo sem ScrollingFrame externo: somente a lista recebe gestos de rolagem",
+			"Canvas da lista recalculado a partir da borda real do último cartão, com margem inferior e sincronização após o layout do Roblox",
+			"Barra vertical reservada fora da área dos cartões, evitando que o indicador de scroll fique sobre os jogadores",
+			"Painel da lista recortado dentro dos limites para impedir conteúdo vazando ou ficando parcialmente fora da caixa",
+		} },
+		{ v = "8.3", items = {
+			"Lista Players reconstruída como lista incremental: cartões existentes são preservados, sem apagar e recriar tudo a cada entrada/saída",
+			"Rolagem da lista independente e responsiva à altura real do painel, com canvas calculado pelo total de cartões e acesso à última linha",
+			"Atualização suave de cartões com reposicionamento animado, preservação da posição de rolagem e remoção gradual de jogadores que saem",
+			"Amigos identificados por GetFriendsInServerAsync (com fallback IsFriendsWithAsync), priorizados no topo e destacados com contorno dourado e selo AMIGO",
+			"Ação local para ir até outro jogador, solicitando streaming da região antes do deslocamento; o servidor do jogo ainda pode bloquear ou corrigir a posição",
+			"Espectador reforçado com reaplicação do CameraSubject, acompanhamento de respawn e solicitações periódicas de streaming para regiões distantes",
+		} },
+		{ v = "8.2", items = {
+			"Ícone de Temas redesenhado como pincel de pintura real, com cabo, virola metálica e cerdas separadas; PNG e fallback usam o mesmo conceito",
+			"Cores semânticas de desempenho separadas da paleta decorativa: FPS, ping e estabilidade continuam verde/amarelo/vermelho no tema Carvão",
+			"Troca de tema otimizada com registro de elementos de UI, mapeamento de cores pré-calculado e atualização incremental em lotes menores",
+			"Cache do ícone de Temas atualizado para v5 e arquivos antigos removidos somente após o novo asset carregar",
+		} },
+		{ v = "8.1", items = {
+			"Troca de tema executada em lotes por frame, com cache de cores e sem varredura pesada no callback de toque",
+			"Ícone de Temas substituído por um pincel reconhecível em PNG vetorial limpo, com fallback manual equivalente",
+			"Barra lateral ampliada e reorganizada para exibir Silly Optimizer, Performance Toolkit, versão e Desempenho sem truncamento",
+			"Selos de estado do menu lateral separados da linha do nome para evitar sobreposição de texto",
+			"Espectador ganhou uma proteção adicional para encerrar automaticamente se o jogador-alvo for removido da hierarquia",
+			"Navegação de Configurações reposicionada abaixo da barra Home para eliminar sobreposição em PC e celular",
+			"Cabeçalho e menu lateral receberam largura adicional e hierarquia de marca maior para evitar cortes em Desempenho e Silly Optimizer",
+			"Ícone de Temas redesenhado como pincel sólido e reconhecível, com nova chave de cache para substituir o desenho anterior",
+		} },
+		{ v = "8.0", items = {
+			"Mascote da faixa de boas-vindas substituída pelo emblema de coelho com textura de giz enviado como referência",
+			"Engrenagem restaurada em Configurações e pincel aplicado à navegação de Temas",
+			"Sub-abas horizontais ampliadas no PC e no celular, com expansão animada, seleção arredondada e rótulos legíveis",
+			"Selo de preset reposicionado abaixo do nome da categoria para eliminar sobreposição e corte de texto",
+			"Título e descrição do cabeçalho lateral ajustados para permanecer dentro da caixa",
+			"Ações de inspecionar avatar, amizade e bloqueio minimizam o painel antes de abrir a interface nativa do Roblox",
+			"Espectador agora minimiza o painel e mostra um controle compacto independente para encerrar a câmera observadora",
+			"Lista Players ganhou avatares e cartões maiores, largura melhor distribuída e canvas sincronizado ao conteúdo real da lista",
+			"Escudo modal transparente bloqueia entradas no jogo atrás do painel enquanto a interface está aberta, sem bind global de toque",
+			"Temas Clássico e Carvão agora aplicam a paleta imediatamente, incluindo superfícies, ícones laterais e sub-abas",
+			"Botão Encerrar foi adicionado ao status da Home com confirmação por segundo toque",
+			"Ícone de coelho incorporado em PNG transparente otimizado e cache antigo da mascote removido após substituição",
+		} },
+		{ v = "7.9", items = {
+			"Home voltou a manter perfil, status do sistema e avisos em uma coluna fixa à direita, inclusive no layout de toque",
+			"HomeNav ficou apenas com Home, Players, Temas e Configurações; Geral, Perfis e Botão passaram para a navegação interna de Configurações",
+			"Tema Clássico restaura a paleta salmão/rosa/dourado; tema Carvão mantém a opção monocromática e ambos podem ser aplicados em tempo real",
+			"Sub-abas horizontais ganharam áreas maiores, cantos arredondados e expansão/recolhimento animados",
+			"Players não lista mais o próprio usuário; ping/plataforma foram removidos e o painel de ações permanece à direita",
+			"Lista Players ganhou linhas maiores e canvas calculado; a própria ScrollingFrame recebe gestos sem bind global de toque que interfira na câmera",
+			"Aba Amigos recebeu cartões, avatares, estados e botões com melhor hierarquia visual",
+			"Removida a captura global de toque do ContextActionService; gestos de jogo fora da lista permanecem sem interceptação",
+		} },
+		{ v = "7.8", items = {
+			"Interface atualizada para tema carvão/cinza inspirado em painéis Discord, sem azul dominante",
+			"Gotham passou a ser a família tipográfica principal em toda a interface",
+			"Ícones de categorias, sub-abas e cabeçalhos redesenhados em traço linear monocromático, incluindo Rede",
+			"Sub-abas horizontais agora expandem o nome apenas da página selecionada e recolhem as demais em ícones",
+			"Home mantém o perfil e o status em uma coluna fixa à direita também no celular",
+			"Home ganhou a sub-aba Players com lista dinâmica, busca e painel de ações locais",
+			"Recomendação duplicada de preset e dicas genéricas removidas da Home; status de HUD redundante removido",
+			"Amizade e bloqueio usam prompts oficiais do Roblox; espectador altera somente a câmera local",
+			"Miniaturas de jogadores usam cache por usuário e resolução para evitar requisições repetidas ao pesquisar",
+			"Fallback do ícone de Rede também foi desenhado para ambientes sem assets locais",
+			"Ping e plataforma de outros jogadores são marcados como indisponíveis quando o cliente não recebe esses dados",
+		} },
+		{ v = "7.7", items = {
+			"Emblema abstrato original em textura de giz substitui a mascote anterior na Home",
+			"Imagem transparente otimizada para 160 px e cache atualizado para evitar carregar a arte antiga",
+		} },
+		{ v = "7.6", items = {
+			"Oito ícones laterais redesenhados manualmente em estilo minimalista, com traço uniforme e maior área de leitura",
+			"Desempenho voltou ao ícone de batimento cardíaco e Áudio recebeu um headset minimalista",
+			"Botão flutuante voltou a usar apenas Sparkles, sem letra ou monograma, mantendo as animações",
+		} },
+		{ v = "7.5", items = {
+			"Camada visual consolidada: fallback lateral alinhado aos pictogramas e escala tipográfica centralizada para toque",
+			"Oito ícones laterais substituídos por pictogramas ilustrados, coloridos e com proporções consistentes",
+			"Imagens da mascote e dos ícones redimensionadas e comprimidas para reduzir o tamanho do script",
+			"Fallback vetorial do menu lateral alinhado aos mesmos oito conceitos dos ícones ilustrados",
+			"Referências de ícones sem uso removidas e arquivos antigos laterais/mascote limpos quando há suporte a delfile",
+		} },
+		{ v = "7.2", items = {
+			"Home redesenhada com métricas de FPS, ping médio e estabilidade em destaque",
+			"Atalhos da Home agora levam a recursos internos: HUD, Farm, Amigos e Botão flutuante",
+			"Idade da conta Roblox restaurada no perfil, exibindo os dias de existência da conta",
+			"Nova mascote em estilo coelho abstrato com textura de giz preto e branco",
+			"Símbolo Sparkles reforçado com um segundo brilho ornamental, sem usar uma letra S simples",
+			"Tipografia, descrições, dicas e avisos da Home ampliados para melhorar a leitura",
+		} },
+		{ v = "7.0", items = {
+			"Nova opção Anti-crash na aba Proteção: bloqueia spam de efeitos, sons e explosões",
+			"Novo CFly (Fly por CFrame) no Movement, com slider de velocidade próprio",
+		} },
+		{ v = "6.9", items = {
+			"Nova sub-aba Movement em EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump e NoClip",
+			"Sub-abas do Universal reordenadas: Visual, Movement e Câmera",
+			"Novo controle deslizante preciso: arraste, ajuste fino puxando para longe da barra, botões - e + e campo numérico",
+			"Novos ícones de movimento, voo, pulo e NoClip",
+		} },
+		{ v = "6.8", items = {
+			"Universal ganhou sub-abas próprias: Câmera e Visual",
+			"Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera",
+			"Destaque de jogadores virou Wallhack (ESP) e agora fica em EXPLOITS › Universal › Visual",
+			"Aba Visual ficou só com o ambiente: horário, céu, shaders, fullbright e galeria",
+			"Novo ícone de câmera",
+		} },
+		{ v = "6.7", items = {
+			"Destaque de jogadores agora aparece através das paredes e de longe",
+			"Aba EXPLOITS ganhou sub-abas horizontais: Universal e Murder",
+			"Murder em sub-aba própria, com ícone de faca e o script do Murder Mystery 2",
+			"Nova sub-aba Universal: as opções entram nas próximas versões",
+		} },
+		{ v = "6.6", items = {
+			"Botão flutuante sempre dentro da tela e sem o X pequeno: o botão abre e fecha",
+			"Arrastar a câmera por cima do HUD ou do botão não puxa mais eles junto",
+			"FFlags que não existem na sua versão do Roblox não aparecem mais",
+			"Servidor: reentrar, mais vazio e menor ping com mais compatibilidade e motivo do erro",
+			"Amigos online em qualquer experiência e convite direto para um amigo",
+			"Home nova com informações do seu aparelho e preset recomendado",
+		} },
+		{ v = "6.5.1", items = {
+			"Opções que seu executor não suporta ficam escondidas (sem lista cheia de Indisponível)",
+			"Quando algo falha, mostra o motivo real e gera um relatório em Configurações",
+			"Procura as funções do executor também no getgenv",
+		} },
+		{ v = "6.5", items = {
+			"Nova aba Rede: ping ao vivo, gráfico, ajustes por FFlag e limites por distância",
+			"Desbloqueio de FPS por FFlag e opções avançadas de executor",
+			"Presets Soft, Medium, High e Extreme (Extreme substitui o Potato)",
+			"Céus reais com várias opções e modo print que esconde tudo",
+			"Ícones desenhados e áreas de toque separadas (sem desligar sem querer)",
+			"Sistema de key e aviso de atualização",
+		} },
+		{ v = "6.4", items = {
+			"Áudio virou aba própria na lateral, sem ficar escondido",
+			"Ícones refeitos: cheios, arredondados e fáceis de reconhecer",
+			"Ícones também nas sub-abas horizontais",
+			"Print: esconder a interface para tirar pelo próprio celular",
+		} },
+		{ v = "6.3", items = {
+			"Menu lateral com 6 abas, ícones e botões maiores",
+			"Sub-abas horizontais dentro de Otimização, Personalizar, Servidor e Configurações",
+			"Nova sub-aba Amigos: quem está online, entrar no servidor e convidar",
+			"Perfis e botão flutuante agora ficam em Configurações (sem engrenagem no botão)",
+			"Troca de abas sem páginas encavaladas",
+		} },
+		{ v = "6.2", items = {
+			"Corrigido o erro \"Out of local registers\" no Delta e em outros executores",
+		} },
+		{ v = "6.1", items = {
+			"Modo leve no celular: a interface não usa mais CanvasGroup no mobile",
+			"Se algo der errado ao abrir, aparece um aviso na tela com o motivo",
+		} },
+		{ v = "6.0", items = {
+			"Aba Home com sua conta, Premium, servidor, desempenho e amigos jogando",
+			"Benchmark que monta presets Competitivo e Desempenho para cada jogo",
+			"Preset salvo por jogo, aplicado sozinho quando você entra",
+			"Aba Server: reentrar, menor ping, mais vazio e copiar link",
+			"Aba Visual: horário, céu, shaders, fullbright, FOV, câmera e destaque de jogadores",
+			"Galeria de visuais e print limpa segurando o botão flutuante",
+			"Aba Áudio: mixer, realce de passos e combate, equalizador e voice",
+			"Aba Proteção: anti-fling, anti-lag de efeitos e modo streamer",
+			"Engrenagem no botão flutuante: perfis, tamanho e opacidade",
+			"Distância de renderização, acessórios dos outros e FPS desbloqueado",
+			"Limpar memória, idioma Português/English e reset de fábrica",
+			"Correção para executores em que a interface não aparecia",
+		} },
+		{ v = "5.0", items = {
+			"Visual novo, tela de carregamento e animações",
+			"Ajustes com estado claro, busca e filtros",
+			"HUD personalizável e aba Configurações",
+		} },
+	}
+	local m = Ext.modal(440, 460, C.Coral)
+	local tile = brandTile(m.card, 44, 13, 24)
+	tile.Position = UDim2.fromOffset(22, 22)
+	text({ Text = "Novidades", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(78, 22), Size = UDim2.new(1, -140, 0, 26), Parent = m.card })
+	text({ Text = "Silly Optimizer v" .. VERSION, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(78, 48), Size = UDim2.new(1, -140, 0, 16), Parent = m.card })
+	local scroll = make("ScrollingFrame", {
+		Position = UDim2.fromOffset(0, 84),
+		Size = UDim2.new(1, 0, 1, -146),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = C.Coral,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Parent = m.card,
+	}, { pad(22, 0, 22, 10), list(Enum.FillDirection.Vertical, 8) })
+	local items = {
 	}
 	for gi, group in ipairs(CHANGELOG) do
 		o += 1
