@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v9.1
+	Silly Optimizer  ·  v9.2
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -33,7 +33,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "9.1"
+local VERSION = "9.2"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -7404,31 +7404,54 @@ Ext.run(function()
 			Position = UDim2.new(0.47, 0, 0, 43), Size = UDim2.new(0.53, -16, 0, 64),
 			BackgroundTransparency = 1, ClipsDescendants = true, Parent = compare,
 		})
+		-- O gráfico coleta frame-time diretamente no RenderStepped e desenha a cada frame.
+		-- A amostragem é suavizada e a curva desliza continuamente entre amostras, sem pontilhado.
+		local GRAPH_SAMPLE_INTERVAL = 0.10 -- 10 amostras reais por segundo
+		local MAX_SAMPLES = 36 -- janela visual de aproximadamente 3,6 s
+		local CURVE_STEPS = 2
+		local liveSamples = {}
+		local sampleAccumulator = 0
+		local smoothedFrameTime = nil
+		local smoothedLow, smoothedHigh = nil, nil
 		local curveSegments = {}
-		for i = 1, 69 do
+		local MAX_SEGMENTS = (MAX_SAMPLES - 1) * CURVE_STEPS
+		for i = 1, MAX_SEGMENTS do
 			curveSegments[i] = make("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(2, 3.5),
-				BackgroundColor3 = C.Salmon, BackgroundTransparency = 0.02,
-				BorderSizePixel = 0, Visible = false, Parent = plot,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(4, 4.2),
+				BackgroundColor3 = C.Salmon,
+				BackgroundTransparency = 0,
+				BorderSizePixel = 0,
+				Visible = false,
+				Parent = plot,
 			}, { corner("full") })
 		end
+		local currentHalo = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(13, 13),
+			BackgroundColor3 = C.Salmon, BackgroundTransparency = 0.78,
+			BorderSizePixel = 0, Visible = false, Parent = plot,
+		}, { corner("full") })
 		local currentDot = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(7, 7),
-			BackgroundColor3 = C.Salmon, BorderSizePixel = 0, Visible = false, Parent = plot,
-		}, { corner("full"), stroke(C.Surface, 1.5, 0) })
+			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(6, 6),
+			BackgroundColor3 = C.Text, BorderSizePixel = 0, Visible = false, Parent = plot,
+		}, { corner("full"), stroke(C.Salmon, 1.5, 0) })
 		local emptyPlot = text({ Text = "Aguardando amostras de FPS ao vivo",
 			Font = F.Semi, TextSize = 9, TextColor3 = C.Dim,
 			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
 			Size = UDim2.fromScale(1, 1), Parent = plot })
-		local liveSamples = {}
-		local MAX_SAMPLES = 24
-		local function drawLiveCurve()
+		local function drawLiveCurve(progress, frameDt)
 			local size = plot.AbsoluteSize
 			local count = #liveSamples
-			if count < 2 or size.X < 24 or size.Y < 16 then
+			if count == 0 or size.X < 24 or size.Y < 16 then
 				for _, segment in ipairs(curveSegments) do segment.Visible = false end
-				currentDot.Visible = false
-				emptyPlot.Visible = true
+				currentDot.Visible, currentHalo.Visible, emptyPlot.Visible = false, false, true
+				return
+			elseif count == 1 then
+				for _, segment in ipairs(curveSegments) do segment.Visible = false end
+				local y = size.Y * 0.5
+				currentHalo.Position = UDim2.fromOffset(size.X - 4, y)
+				currentDot.Position = UDim2.fromOffset(size.X - 4, y)
+				currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
 				return
 			end
 			local low, high = math.huge, -math.huge
@@ -7436,57 +7459,63 @@ Ext.run(function()
 				low = math.min(low, value)
 				high = math.max(high, value)
 			end
-			local margin = math.max((high - low) * 0.22, high * 0.035, 3)
-			low, high = low - margin, high + margin
-			local range = math.max(high - low, 1)
+			local margin = math.max((high - low) * 0.28, 2.5)
+			local targetLow, targetHigh = math.max(1, low - margin), high + margin
+			if not smoothedLow then
+				smoothedLow, smoothedHigh = targetLow, targetHigh
+			else
+				-- Escala vertical suavizada no tempo, independente da taxa de quadros.
+				local scaleDt = math.clamp(frameDt or (1 / 60), 1 / 240, 0.10)
+				local scaleAlpha = 1 - math.exp(-scaleDt / 0.65)
+				smoothedLow += (targetLow - smoothedLow) * scaleAlpha
+				smoothedHigh += (targetHigh - smoothedHigh) * scaleAlpha
+			end
+			local range = math.max(smoothedHigh - smoothedLow, 1)
+			-- Espaçamento fixo: a curva cresce para a esquerda e, cheia, desliza sem redimensionar os pontos.
+			local spacing = (size.X - 8) / (MAX_SAMPLES - 1)
+			local scrollOffset = math.clamp(progress or 0, 0, 1) * spacing
 			local points = {}
 			for i, value in ipairs(liveSamples) do
 				points[i] = {
-					x = 4 + ((i - 1) / (count - 1)) * (size.X - 8),
-					y = size.Y - 6 - ((value - low) / range) * (size.Y - 12),
+					x = size.X - 4 - ((count - i) * spacing) - scrollOffset,
+					y = size.Y - 5 - ((value - smoothedLow) / range) * (size.Y - 10),
 				}
 			end
 			local function catmull(a, b, c, d, t)
 				local t2, t3 = t * t, t * t * t
 				return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
 			end
-			local samples = {}
+			local drawIndex = 0
 			for i = 1, count - 1 do
-				local p0 = points[math.max(1, i - 1)]
-				local p1 = points[i]
-				local p2 = points[i + 1]
-				local p3 = points[math.min(count, i + 2)]
-				for step = 0, 3 do
-					if i == 1 or step > 0 then
-						local t = step / 3
-						samples[#samples + 1] = {
-							x = catmull(p0.x, p1.x, p2.x, p3.x, t),
-							y = math.clamp(catmull(p0.y, p1.y, p2.y, p3.y, t), 5, size.Y - 5),
-						}
-					end
+				local p0, p1 = points[math.max(1, i - 1)], points[i]
+				local p2, p3 = points[i + 1], points[math.min(count, i + 2)]
+				for step = 1, CURVE_STEPS do
+					local t1, t2 = (step - 1) / CURVE_STEPS, step / CURVE_STEPS
+					local ax = catmull(p0.x, p1.x, p2.x, p3.x, t1)
+					local ay = math.clamp(catmull(p0.y, p1.y, p2.y, p3.y, t1), 4, size.Y - 4)
+					local bx = catmull(p0.x, p1.x, p2.x, p3.x, t2)
+					local by = math.clamp(catmull(p0.y, p1.y, p2.y, p3.y, t2), 4, size.Y - 4)
+					drawIndex += 1
+					local segment = curveSegments[drawIndex]
+					local dx, dy = bx - ax, by - ay
+					local length = math.sqrt(dx * dx + dy * dy)
+					-- Sobreposição curta e espessura maior evitam fendas entre segmentos rotacionados.
+					segment.Size = UDim2.fromOffset(length + 2.8, 4.2)
+					segment.Position = UDim2.fromOffset((ax + bx) * 0.5, (ay + by) * 0.5)
+					segment.Rotation = math.deg(math.atan2(dy, dx))
+					segment.Visible = true
 				end
 			end
-			for i, segment in ipairs(curveSegments) do
-				local a, b = samples[i], samples[i + 1]
-				if a and b then
-					local dx, dy = b.x - a.x, b.y - a.y
-					local length = math.sqrt(dx * dx + dy * dy)
-					segment.Size = UDim2.fromOffset(length + 1.6, 3.5)
-					segment.Position = UDim2.fromOffset((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
-					segment.Rotation = math.deg(math.atan2(dy, dx))
-					segment.BackgroundColor3 = C.Peach:Lerp(C.Salmon, i / #curveSegments)
-					segment.Visible = true
-				else
-					segment.Visible = false
-				end
+			for i = drawIndex + 1, #curveSegments do
+				curveSegments[i].Visible = false
 			end
 			local last = points[count]
+			currentHalo.Position = UDim2.fromOffset(last.x, last.y)
 			currentDot.Position = UDim2.fromOffset(last.x, last.y)
-			currentDot.Visible = true
-			emptyPlot.Visible = false
+			currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
 		end
 		plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-			task.defer(drawLiveCurve)
+			task.defer(function() drawLiveCurve(sampleAccumulator / GRAPH_SAMPLE_INTERVAL, 1 / 60) end)
 		end)
 		local function refreshMetricLabels()
 			local e = Ext.Games[GKEY]
@@ -7504,16 +7533,40 @@ Ext.run(function()
 				deltaValue.Text = baseline and "AGUARDANDO FPS" or "RODE O BENCHMARK"
 				deltaValue.TextColor3 = C.Dim
 			end
-			drawLiveCurve()
 		end
-		G.TabTick[G.TI.presets] = function()
-			local current = tonumber(G.fpsValue)
-			if current and current > 0 then
-				table.insert(liveSamples, current)
+		-- RenderStepped independente: o Tick geral roda a cada 0,5 s e não deve limitar o gráfico.
+		local graphWasActive = false
+		track(RunService.RenderStepped:Connect(function(dt)
+			if Destroyed then return end
+			local active = G.isOpen and G.CurrentTab == G.TI.presets and plot.Visible
+			if not active then
+				graphWasActive = false
+				return
+			end
+			if not graphWasActive then
+				graphWasActive = true
+				sampleAccumulator = 0
+			end
+			-- Não limita em 10 FPS: pausas longas também precisam aparecer na leitura real.
+			local frameDt = math.clamp(dt, 1 / 240, 0.25)
+			if not smoothedFrameTime then
+				smoothedFrameTime = frameDt
+			else
+				-- Suavização exponencial de frame-time (~0,38 s), sem criar FPS fictício.
+				local alpha = 1 - math.exp(-frameDt / 0.38)
+				smoothedFrameTime += (frameDt - smoothedFrameTime) * alpha
+			end
+			local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
+			sampleAccumulator += dt
+			if sampleAccumulator >= GRAPH_SAMPLE_INTERVAL then
+				-- Uma amostra por janela; descarta atraso acumulado em vez de desenhar pontos atrasados.
+				sampleAccumulator %= GRAPH_SAMPLE_INTERVAL
+				table.insert(liveSamples, liveFps)
 				if #liveSamples > MAX_SAMPLES then table.remove(liveSamples, 1) end
 			end
-			refreshMetricLabels()
-		end
+			drawLiveCurve(sampleAccumulator / GRAPH_SAMPLE_INTERVAL, dt)
+		end))
+		G.TabTick[G.TI.presets] = refreshMetricLabels
 		table.insert(G.Refreshers, refreshMetricLabels)
 		refreshMetricLabels()
 
@@ -12778,6 +12831,12 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "9.2", items = {
+			"Gráfico de FPS separado do Tick geral: renderização da curva acompanha cada frame enquanto a página Presets está aberta",
+			"Amostras derivadas do frame-time real com suavização temporal, sem limitar leituras baixas ou fabricar FPS",
+			"Curva contínua com interpolação, segmentos sobrepostos e extremidade destacada para eliminar aparência pontilhada e cortes",
+			"Deslocamento horizontal contínuo entre amostras e escala vertical suavizada para evitar saltos visuais",
+		} },
 		{ v = "9.1", items = {
 			"Página Presets reorganizada em três blocos: comparação Antes/Agora, grade de presets 2x2 e benchmark do jogo",
 			"Métrica compara o FPS de referência do benchmark com o FPS atual; a curva contínua usa amostras reais feitas enquanto a aba está aberta",
