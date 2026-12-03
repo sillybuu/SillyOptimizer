@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v8.2
+	Silly Optimizer  ·  v8.3
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "8.2"
+local VERSION = "8.3"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9198,33 +9198,48 @@ Ext.run(function()
 end)
 
 --------------------------------------------------------------------------
--- ABA · PLAYERS: lista compacta à esquerda e ações sempre visíveis à direita
+--------------------------------------------------------------------------
+-- ABA · PLAYERS: lista incremental, rolagem independente e ações locais
 Ext.run(function()
 	local body = G.Bodies[G.TI.players]
 	local selectedPlayer = nil
 	local avatarCache, avatarPending, avatarTargets = {}, {}, {}
-	local spectateTarget, savedCameraSubject, savedCameraType, spectateConn, spectateTargetConn = nil, nil, nil, nil, nil
+	local rowByUserId, friendStatus, friendChecking, friendQueue = {}, {}, {}, {}
+	local friendWorkerRunning = false
+	local leavingUsers = {}
+	local hasRendered = false
+	local refreshRows
+	local spectateTarget, savedCameraSubject, savedCameraType = nil, nil, nil
+	local spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
+	local spectateGeneration = 0
 
+	-- A página Home tem um contêiner rolável próprio. Nesta sub-aba, a lista
+	-- interna é a única área que recebe rolagem; o contêiner externo fica fixo.
 	for _, child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
 	body.ScrollBarThickness = 0
 	body.ScrollingEnabled = false
+	body.Active = false
+	body.AutomaticCanvasSize = Enum.AutomaticSize.None
+	body.CanvasSize = UDim2.new(0, 0, 1, 0)
+
 	local root = make("Frame", {
 		Position = UDim2.fromOffset(18, 6),
-		Size = UDim2.new(1, -36, 0, Env.touch and 470 or 520),
+		Size = UDim2.new(1, -36, 1, -12),
 		BackgroundTransparency = 1,
+		ClipsDescendants = false,
 		Parent = body,
 	}, { list(Enum.FillDirection.Vertical, 10) })
 
 	local top = make("Frame", {
 		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, Env.touch and 52 or 50),
+		Size = UDim2.new(1, 0, 0, 50),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = root,
 	}, { corner(14), stroke(C.Stroke, 1, 0.1) })
-		text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(0, 190, 0, 17), Parent = top })
+	text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(0, 190, 0, 17), Parent = top })
 	local countLabel = text({ Text = "0 presentes", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 28), Size = UDim2.new(0, 180, 0, 15), Parent = top })
 	local searchBox = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
@@ -9236,7 +9251,7 @@ Ext.run(function()
 
 	local main = make("Frame", {
 		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 0, Env.touch and 408 or 458),
+		Size = UDim2.new(1, 0, 1, -60),
 		BackgroundTransparency = 1,
 		Parent = root,
 	})
@@ -9256,18 +9271,23 @@ Ext.run(function()
 		Size = UDim2.new(1, -16, 1, -46),
 		BackgroundTransparency = 1, BorderSizePixel = 0,
 		ScrollBarThickness = Env.touch and 8 or 5, ScrollBarImageColor3 = C.Dim,
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.None,
+		CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollingEnabled = true, Active = true, Selectable = false,
 		ElasticBehavior = Enum.ElasticBehavior.Never,
 		ClipsDescendants = true, Parent = listPanel,
-	}, { pad(4, 6, 14, 6), list(Enum.FillDirection.Vertical, 8) })
-	local listLayout = listScroll:FindFirstChildOfClass("UIListLayout")
-	if listLayout then
-		track(listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-			listScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(listLayout.AbsoluteContentSize.Y + 12))
-		end))
+	})
+	-- Não usar UIListLayout aqui: as posições são controladas para permitir
+	-- transições suaves sem apagar e recriar todos os cartões.
+	for _, child in ipairs(listScroll:GetChildren()) do
+		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
+	local emptyLabel = text({
+		Text = "Nenhum outro jogador neste servidor", TextSize = 13, TextColor3 = C.Dim,
+		TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 0, 48),
+		Visible = false, Parent = listScroll,
+	})
 
 	local selectedAvatar = make("ImageLabel", {
 		Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(Env.touch and 72 or 64, Env.touch and 72 or 64),
@@ -9301,8 +9321,12 @@ Ext.run(function()
 	local inspectButton = actionButton(226, "Inspecionar avatar", "ghost", function() end)
 	local friendButton = actionButton(272, "Adicionar amizade", "tinted", function() end, "left")
 	local blockButton = actionButton(272, "Bloquear", "danger", function() end, "right")
-	local spectateButton = actionButton(318, "Espectar jogador", "ghost", function() end)
-	text({ Text = "O Roblox ainda exibe a confirmação das ações sociais.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 365), Size = UDim2.new(1, -28, 0, 30), Parent = detailPanel })
+	local doTeleportToPlayer
+	local teleportButton = actionButton(318, "Ir até jogador", "tinted", function()
+		if doTeleportToPlayer then doTeleportToPlayer(selectedPlayer) end
+	end, "left")
+	local spectateButton = actionButton(318, "Espectar", "ghost", function() end, "right")
+	text({ Text = "O teleporte é local e pode ser corrigido ou bloqueado pelo servidor do jogo. As ações sociais continuam usando a confirmação oficial do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 365), Size = UDim2.new(1, -28, 0, 48), Parent = detailPanel })
 
 	local spectateOverlay = make("Frame", {
 		Name = "PlayerSpectateControl", AnchorPoint = Vector2.new(0.5, 1),
@@ -9348,9 +9372,14 @@ Ext.run(function()
 		local ok = pcall(Env.setclipboard, tostring(value))
 		toast(ok and "Copiado para a área de transferência" or "Não foi possível copiar", ok and C.Good or C.Warn)
 	end
+
 	local function stopSpectate(notify)
-		if spectateConn then spectateConn:Disconnect(); spectateConn = nil end
-		if spectateTargetConn then spectateTargetConn:Disconnect(); spectateTargetConn = nil end
+		spectateGeneration += 1
+		if spectateConn then pcall(function() spectateConn:Disconnect() end) end
+		if spectateTargetConn then pcall(function() spectateTargetConn:Disconnect() end) end
+		if spectateMaintainConn then pcall(function() spectateMaintainConn:Disconnect() end) end
+		if spectateCameraConn then pcall(function() spectateCameraConn:Disconnect() end) end
+		spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
 		local cam = Workspace.CurrentCamera
 		if cam then
 			local subject = savedCameraSubject
@@ -9363,45 +9392,129 @@ Ext.run(function()
 		end
 		spectateTarget, savedCameraSubject, savedCameraType = nil, nil, nil
 		G.SpectateActive = false
+		G.SpectateTargetName = nil
 		spectateOverlay.Visible = false
-		spectateButton.inst.Text = "Espectar jogador"
+		spectateButton.inst.Text = "Espectar"
 		if notify then toast("Espectador encerrado", C.Sub) end
 	end
-	local function startSpectate(player)
-		local character = player and player.Character
+
+	local function applySpectateCamera(player)
+		if spectateTarget ~= player then return nil end
+		local character = player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		local cam = Workspace.CurrentCamera
-		if player == LocalPlayer or not humanoid or not cam then toast("Personagem indisponível para espectar", C.Warn); return end
-		if not spectateTarget then savedCameraSubject, savedCameraType = cam.CameraSubject, cam.CameraType end
-		if spectateConn then spectateConn:Disconnect(); spectateConn = nil end
-		if spectateTargetConn then spectateTargetConn:Disconnect(); spectateTargetConn = nil end
+		if cam and humanoid and humanoid.Parent then
+			if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
+			if cam.CameraSubject ~= humanoid then cam.CameraSubject = humanoid end
+			return humanoid
+		end
+		return nil
+	end
+
+	local function startSpectate(player)
+		if not player or player == LocalPlayer or player.Parent ~= Players then
+			toast("Jogador indisponível", C.Warn)
+			return
+		end
+		local cam = Workspace.CurrentCamera
+		if not cam then toast("Câmera indisponível", C.Warn); return end
+
+		-- Mantém a câmera original ao trocar diretamente de alvo.
+		if not spectateTarget then
+			savedCameraSubject, savedCameraType = cam.CameraSubject, cam.CameraType
+		end
+		spectateGeneration += 1
+		local generation = spectateGeneration
+		if spectateConn then pcall(function() spectateConn:Disconnect() end) end
+		if spectateTargetConn then pcall(function() spectateTargetConn:Disconnect() end) end
+		if spectateMaintainConn then pcall(function() spectateMaintainConn:Disconnect() end) end
+		if spectateCameraConn then pcall(function() spectateCameraConn:Disconnect() end) end
+		spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
 		spectateTarget = player
-		cam.CameraType, cam.CameraSubject = Enum.CameraType.Custom, humanoid
-		-- Guarda adicional: se o alvo for removido da hierarquia antes do PlayerRemoving,
-		-- encerra o espectador e devolve a câmera ao personagem local.
+		G.SpectateActive = true
+		G.SpectateTargetName = player.Name
+		spectateButton.inst.Text = "Parar"
+		spectateLabel.Text = "ESPECTANDO  @" .. player.Name
+		spectateOverlay.Visible = true
+
+		local currentCharacter = player.Character
+		if currentCharacter then
+			task.spawn(function()
+				local humanoid = currentCharacter:FindFirstChildOfClass("Humanoid") or currentCharacter:WaitForChild("Humanoid", 10)
+				if spectateTarget == player and spectateGeneration == generation and humanoid and humanoid.Parent then
+					applySpectateCamera(player)
+				end
+			end)
+		end
+
+		spectateConn = player.CharacterAdded:Connect(function(newCharacter)
+			task.spawn(function()
+				local humanoid = newCharacter:FindFirstChildOfClass("Humanoid") or newCharacter:WaitForChild("Humanoid", 10)
+				if spectateTarget == player and spectateGeneration == generation and humanoid and humanoid.Parent then
+					applySpectateCamera(player)
+				end
+			end)
+		end)
 		spectateTargetConn = player.AncestryChanged:Connect(function(_, parent)
 			if spectateTarget == player and parent ~= Players then stopSpectate(true) end
 		end)
-		spectateConn = track(player.CharacterAdded:Connect(function(newCharacter)
-			task.spawn(function()
-				local newHumanoid = newCharacter:WaitForChild("Humanoid", 8)
-				if spectateTarget == player and newHumanoid and Workspace.CurrentCamera then Workspace.CurrentCamera.CameraSubject = newHumanoid end
-			end)
-		end))
-		spectateButton.inst.Text = "Parar de espectar"
-		G.SpectateActive = true
-		spectateLabel.Text = "ESPECTANDO  @" .. player.Name
-		spectateOverlay.Visible = true
+		spectateMaintainConn = RunService.RenderStepped:Connect(function()
+			if spectateTarget == player and spectateGeneration == generation then
+				applySpectateCamera(player)
+			end
+		end)
+		spectateCameraConn = Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+			if spectateTarget == player and spectateGeneration == generation then
+				task.defer(function() applySpectateCamera(player) end)
+			end
+		end)
+
+		-- Em StreamingEnabled, solicita ao servidor regiões próximas ao alvo.
+		-- A solicitação é limitada no tempo e repetida apenas quando necessário.
+		task.spawn(function()
+			local lastRequestedPosition, lastRequestAt = nil, 0
+			while spectateTarget == player and spectateGeneration == generation do
+				local character = player.Character
+				local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+				local currentPosition = rootPart and rootPart.Position or nil
+				if not currentPosition and character and character.Parent then
+					-- Em alguns estados de streaming, o modelo existe antes da peça raiz.
+					local anyPart = character:FindFirstChildWhichIsA("BasePart", true)
+					if anyPart then
+						local ok, pivot = pcall(function() return character:GetPivot() end)
+						if ok then currentPosition = pivot.Position end
+					end
+				end
+				if Workspace.StreamingEnabled and (currentPosition or lastRequestedPosition) then
+					local moved = currentPosition and (not lastRequestedPosition or (currentPosition - lastRequestedPosition).Magnitude >= 128)
+					local overdue = os.clock() - lastRequestAt >= 6
+					if moved or overdue then
+						local requestPosition = currentPosition or lastRequestedPosition
+						lastRequestedPosition = requestPosition
+						lastRequestAt = os.clock()
+						pcall(function() LocalPlayer:RequestStreamAroundAsync(requestPosition, 5) end)
+					end
+				end
+				task.wait(3)
+			end
+		end)
+
 		if setOpen then setOpen(false) end
-		toast("Acompanhando " .. player.DisplayName, C.Good)
+		if currentCharacter then
+			toast("Acompanhando " .. player.DisplayName .. " · carregamento de região solicitado", C.Good)
+		else
+			toast("Aguardando o personagem de " .. player.DisplayName, C.Sub)
+		end
 	end
 	G.StopPlayerSpectate = stopSpectate
+
 	local function corePrompt(method, player, successText)
 		if not player or player == LocalPlayer or player.Parent ~= Players then toast("Jogador indisponível", C.Warn); return end
 		if setOpen then setOpen(false) end
 		local ok, err = pcall(function() StarterGui:SetCore(method, player) end)
 		if ok then toast(successText, C.Good) else toast("Roblox não abriu a confirmação: " .. tostring(err), C.Warn) end
 	end
+
 	local function showPlayer(player)
 		selectedPlayer = player
 		if not player then
@@ -9412,7 +9525,8 @@ Ext.run(function()
 			copyIdButton.SetStyle("ghost", "Copiar UserId")
 			friendButton.SetStyle("tinted", "Adicionar amizade")
 			blockButton.SetStyle("danger", "Bloquear")
-			spectateButton.inst.Text = "Espectar jogador"
+			teleportButton.SetStyle("ghost", "Ir até jogador")
+			spectateButton.inst.Text = "Espectar"
 			return
 		end
 		detailName.Text, detailUser.Text = player.DisplayName, "@" .. player.Name
@@ -9421,72 +9535,182 @@ Ext.run(function()
 		requestAvatar(player, selectedAvatar, Enum.ThumbnailSize.Size150x150, function() return selectedPlayer == player end)
 		friendButton.SetStyle("tinted", "Enviar pedido de amizade")
 		blockButton.SetStyle("danger", "Bloquear jogador")
-		spectateButton.inst.Text = spectateTarget == player and "Parar de espectar" or "Espectar jogador"
+		teleportButton.SetStyle("tinted", "Ir até jogador")
+		spectateButton.inst.Text = spectateTarget == player and "Parar" or "Espectar"
 	end
-	local function clearRows()
-		for _, child in ipairs(listScroll:GetChildren()) do
-			if child:IsA("TextButton") and child:GetAttribute("PlayerRow") then child:Destroy() end
-			if child:IsA("TextLabel") and child:GetAttribute("PlayerEmpty") then child:Destroy() end
-		end
-	end
+
 	local rowHeight = Env.touch and 94 or 80
-	local rowGap = 6
-	local function refreshRows()
-		if not body.Parent then return end
-		local previousY = listScroll.CanvasPosition.Y
-		local query = string.lower(searchBox.Text or "")
-		local roster = {}
-		for _, player in ipairs(Players:GetPlayers()) do
-			if player ~= LocalPlayer then roster[#roster + 1] = player end
-		end
-		table.sort(roster, function(a, b) return string.lower(a.DisplayName) < string.lower(b.DisplayName) end)
-		clearRows()
-		local visibleCount = 0
-		for _, player in ipairs(roster) do
-			local searchable = string.lower(player.DisplayName .. " " .. player.Name .. " " .. tostring(player.UserId))
-			if query == "" or string.find(searchable, query, 1, true) then
-				visibleCount += 1
-				local selected = selectedPlayer == player
-				local row = make("TextButton", {
-					Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
-					Size = UDim2.new(1, -8, 0, rowHeight),
-					BackgroundColor3 = selected and C.Surface2 or C.Surface,
-					BorderSizePixel = 0, LayoutOrder = visibleCount, Active = true, Selectable = false,
-					Parent = listScroll,
-				}, { corner(12), stroke(selected and C.Coral or C.Stroke, 1, selected and 0.12 or 0.55) })
-				row:SetAttribute("PlayerRow", true)
-				local avSize = Env.touch and 72 or 60
-				local av = make("ImageLabel", {
-					Position = UDim2.fromOffset(9, math.floor((rowHeight - avSize) / 2)),
-					Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
-					BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = row,
-				}, { corner("full"), stroke(C.Stroke, 1, 0.18) })
-				text({ Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 18 or 16, Position = UDim2.fromOffset(avSize + 20, 22), Size = UDim2.new(1, -(avSize + 32), 0, 23), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
-				text({ Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 15 or 13, TextColor3 = C.Dim, Position = UDim2.fromOffset(avSize + 20, 49), Size = UDim2.new(1, -(avSize + 32), 0, 19), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
-				row.Activated:Connect(function()
-					showPlayer(player)
-					refreshRows()
-				end)
-				requestAvatar(player, av, Enum.ThumbnailSize.Size48x48)
-			end
-		end
-		if visibleCount == 0 then
-			local empty = text({ Text = #roster == 0 and "Nenhum outro jogador neste servidor" or "Nenhum resultado encontrado", LayoutOrder = 1, TextSize = 13, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, -16, 0, 48), Parent = listScroll })
-			empty:SetAttribute("PlayerEmpty", true)
-		end
-		countLabel.Text = tostring(visibleCount) .. " de " .. tostring(#roster) .. " jogadores"
-		local contentHeight = listLayout and listLayout.AbsoluteContentSize.Y or (visibleCount > 0 and (visibleCount * rowHeight + (visibleCount - 1) * rowGap) or 52)
-		contentHeight = math.ceil(contentHeight + 12)
-		listScroll.CanvasSize = UDim2.fromOffset(0, contentHeight)
-		local maxY = math.max(0, contentHeight - listScroll.AbsoluteSize.Y)
-		listScroll.CanvasPosition = Vector2.new(0, math.clamp(previousY, 0, maxY))
-		task.defer(function()
-			if listScroll.Parent then
-				local actual = listLayout and listLayout.AbsoluteContentSize.Y or contentHeight
-				listScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(actual + 12))
+	local rowGap = 7
+	local function createRow(player)
+		local animated = hasRendered
+		local edge = stroke(C.Stroke, 1, 0.55)
+		local row = make("TextButton", {
+			Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
+			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -12, 0, rowHeight),
+			BackgroundColor3 = C.Surface, BackgroundTransparency = animated and 1 or 0,
+			BorderSizePixel = 0, Active = true, Selectable = false, Parent = listScroll,
+		}, { corner(12), edge })
+		row:SetAttribute("PlayerRow", true)
+		local avSize = Env.touch and 72 or 60
+		local av = make("ImageLabel", {
+			Position = UDim2.fromOffset(9, math.floor((rowHeight - avSize) / 2)),
+			Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
+			BorderSizePixel = 0, Image = "", ImageTransparency = animated and 1 or 0,
+			ScaleType = Enum.ScaleType.Crop, Parent = row,
+		}, { corner("full"), stroke(C.Stroke, 1, 0.18) })
+		local nameLabel = text({
+			Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 18 or 16,
+			Position = UDim2.fromOffset(avSize + 20, 18),
+			Size = UDim2.new(1, -(avSize + 105), 0, 25),
+			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
+		})
+		local userLabel = text({
+			Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 15 or 13, TextColor3 = C.Dim,
+			Position = UDim2.fromOffset(avSize + 20, 47),
+			Size = UDim2.new(1, -(avSize + 32), 0, 21),
+			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
+		})
+		local badge = make("Frame", {
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -9, 0, 10),
+			Size = UDim2.fromOffset(54, 20), BackgroundColor3 = C.Gold:Lerp(C.Surface, 0.78),
+			BackgroundTransparency = animated and 1 or 0, BorderSizePixel = 0, Visible = false, Parent = row,
+		}, { corner(7) })
+		local badgeLabel = text({
+			Text = "AMIGO", Font = F.Bold, TextSize = 9, TextColor3 = C.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
+			Size = UDim2.fromScale(1, 1), TextTransparency = animated and 1 or 0, Parent = badge,
+		})
+		local info = {
+			player = player, row = row, edge = edge, avatar = av,
+			nameLabel = nameLabel, userLabel = userLabel, badge = badge,
+			badgeLabel = badgeLabel, justCreated = true,
+		}
+		row.Activated:Connect(function()
+			if player.Parent == Players then
+				showPlayer(player)
+				refreshRows()
 			end
 		end)
-		if selectedPlayer and selectedPlayer.Parent ~= Players then showPlayer(nil) end
+		requestAvatar(player, av, Enum.ThumbnailSize.Size48x48)
+		return info
+	end
+
+	local function fadeAndDestroyRow(info)
+		if not info or not info.row or not info.row.Parent then return end
+		local row = info.row
+		row.Active = false
+		tween(row, 0.16, { BackgroundTransparency = 1 }, EASE.Quad)
+		tween(info.avatar, 0.16, { ImageTransparency = 1 }, EASE.Quad)
+		tween(info.nameLabel, 0.16, { TextTransparency = 1 }, EASE.Quad)
+		tween(info.userLabel, 0.16, { TextTransparency = 1 }, EASE.Quad)
+		tween(info.edge, 0.16, { Transparency = 1 }, EASE.Quad)
+		task.delay(Prefs.reduceMotion and 0 or 0.18, function()
+			if row and row.Parent then row:Destroy() end
+		end)
+	end
+
+	local function startFriendWorker()
+		if friendWorkerRunning then return end
+		friendWorkerRunning = true
+		task.spawn(function()
+			while true do
+				local target = table.remove(friendQueue, 1)
+				if not target then
+					friendWorkerRunning = false
+					if #friendQueue == 0 then return end
+					friendWorkerRunning = true
+				else
+					if target.Parent == Players then
+						local ok, result = pcall(function()
+							return LocalPlayer:IsFriendsWithAsync(target.UserId)
+						end)
+						if target.Parent == Players then
+							friendStatus[target.UserId] = ok and result == true or false
+							friendChecking[target.UserId] = nil
+							if refreshRows then refreshRows() end
+						else
+							friendStatus[target.UserId], friendChecking[target.UserId] = nil, nil
+						end
+					else
+						friendChecking[target.UserId] = nil
+					end
+				end
+				task.wait(0.06)
+			end
+		end)
+	end
+	local function queueFriendCheck(player)
+		local userId = player.UserId
+		if friendStatus[userId] ~= nil or friendChecking[userId] then return end
+		friendChecking[userId] = true
+		friendQueue[#friendQueue + 1] = player
+		startFriendWorker()
+	end
+
+	local friendSnapshotBusy, friendSnapshotPending = false, false
+	local function refreshFriendSnapshot()
+		if friendSnapshotBusy then
+			friendSnapshotPending = true
+			return
+		end
+		friendSnapshotBusy = true
+		task.spawn(function()
+			local ok, friends = pcall(function()
+				return LocalPlayer:GetFriendsInServerAsync()
+			end)
+			if ok and type(friends) == "table" then
+				local friendIds = {}
+				for _, friend in ipairs(friends) do
+					if typeof(friend) == "Instance" and friend:IsA("Player") then
+						friendIds[friend.UserId] = true
+					end
+				end
+				for _, player in ipairs(Players:GetPlayers()) do
+					if player ~= LocalPlayer then
+						friendStatus[player.UserId] = friendIds[player.UserId] == true
+						friendChecking[player.UserId] = nil
+					end
+				end
+				if refreshRows then refreshRows() end
+			else
+				-- Fallback para ambientes em que a consulta em lote não esteja disponível.
+				for _, player in ipairs(Players:GetPlayers()) do
+					if player ~= LocalPlayer then queueFriendCheck(player) end
+				end
+			end
+			friendSnapshotBusy = false
+			if friendSnapshotPending then
+				friendSnapshotPending = false
+				refreshFriendSnapshot()
+			end
+		end)
+	end
+
+	doTeleportToPlayer = function(player)
+		if not player or player == LocalPlayer or player.Parent ~= Players then
+			toast("Selecione um jogador disponível", C.Warn)
+			return
+		end
+		local targetCharacter = player.Character
+		local targetRoot = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
+		if not targetRoot then toast("O personagem desse jogador não está carregado", C.Warn); return end
+		local destination = targetRoot.CFrame * CFrame.new(3.5, 0, 0)
+		task.spawn(function()
+			if Workspace.StreamingEnabled then
+				pcall(function() LocalPlayer:RequestStreamAroundAsync(destination.Position, 5) end)
+			end
+			if player.Parent ~= Players then toast("O jogador saiu do servidor", C.Warn); return end
+			local character = LocalPlayer.Character
+			if not character or not character.Parent then toast("Seu personagem não está disponível", C.Warn); return end
+			local ok, err = pcall(function() character:PivotTo(destination) end)
+			if ok then
+				local rootPart = character:FindFirstChild("HumanoidRootPart")
+				if rootPart then rootPart.AssemblyLinearVelocity = Vector3.zero end
+				toast("Você foi movido para perto de " .. player.DisplayName .. ". O servidor pode corrigir a posição.", C.Warn)
+			else
+				toast("Não foi possível teleportar: " .. tostring(err), C.Warn)
+			end
+		end)
 	end
 
 	copyNameButton.Activated:Connect(function() if selectedPlayer then setClipboard(selectedPlayer.Name) end end)
@@ -9506,22 +9730,156 @@ Ext.run(function()
 		elseif spectateTarget == selectedPlayer then stopSpectate(true)
 		else startSpectate(selectedPlayer) end
 	end)
+
+	refreshRows = function()
+		if not body.Parent or not listScroll.Parent then return end
+		listScroll.Active = true
+		listScroll.ScrollingEnabled = true
+		local previousY = listScroll.CanvasPosition.Y
+		local query = string.lower(searchBox.Text or "")
+		local roster, currentIds = {}, {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			local userId = player.UserId
+			if player ~= LocalPlayer and not leavingUsers[userId] then
+				roster[#roster + 1] = player
+				currentIds[userId] = true
+				if not rowByUserId[userId] then rowByUserId[userId] = createRow(player) end
+			end
+		end
+		for userId, info in pairs(rowByUserId) do
+			if not currentIds[userId] then
+				rowByUserId[userId] = nil
+				fadeAndDestroyRow(info)
+			end
+		end
+
+		-- Amigos primeiro; dentro de cada grupo, ordenação alfabética estável.
+		table.sort(roster, function(a, b)
+			local aFriend = friendStatus[a.UserId] == true
+			local bFriend = friendStatus[b.UserId] == true
+			if aFriend ~= bFriend then return aFriend end
+			local aDisplay, bDisplay = string.lower(a.DisplayName), string.lower(b.DisplayName)
+			if aDisplay ~= bDisplay then return aDisplay < bDisplay end
+			local aName, bName = string.lower(a.Name), string.lower(b.Name)
+			if aName ~= bName then return aName < bName end
+			return a.UserId < b.UserId
+		end)
+
+		local visibleCount = 0
+		for _, player in ipairs(roster) do
+			local userId = player.UserId
+			local info = rowByUserId[userId]
+			if info and info.row and info.row.Parent then
+				local searchable = string.lower(player.DisplayName .. " " .. player.Name .. " " .. tostring(userId))
+				local matches = query == "" or string.find(searchable, query, 1, true) ~= nil
+				info.row.Visible = matches
+				info.row.Active = matches
+				if matches then
+					visibleCount += 1
+					local targetY = 8 + (visibleCount - 1) * (rowHeight + rowGap)
+					local targetPosition = UDim2.fromOffset(4, targetY)
+					if info.justCreated and hasRendered then
+						info.row.Position = UDim2.fromOffset(4, targetY + 9)
+						tween(info.row, 0.22, { Position = targetPosition, BackgroundTransparency = 0 }, EASE.Quad)
+						tween(info.avatar, 0.20, { ImageTransparency = 0 }, EASE.Quad)
+						tween(info.nameLabel, 0.20, { TextTransparency = 0 }, EASE.Quad)
+						tween(info.userLabel, 0.20, { TextTransparency = 0 }, EASE.Quad)
+					elseif math.abs(info.row.Position.Y.Offset - targetY) > 1 then
+						tween(info.row, 0.22, { Position = targetPosition }, EASE.Quad)
+					else
+						info.row.Position = targetPosition
+					end
+					info.justCreated = false
+
+					local isFriend = friendStatus[userId] == true
+					local isSelected = selectedPlayer == player
+					info.row.BackgroundColor3 = isSelected and C.Surface2 or C.Surface
+					info.edge.Color = isFriend and C.Gold or (isSelected and C.Coral or C.Stroke)
+					info.edge.Thickness = isFriend and 2 or (isSelected and 1.7 or 1)
+					info.edge.Transparency = isFriend and 0.04 or (isSelected and 0.10 or 0.55)
+					info.badge.Visible = isFriend
+					if isFriend then
+						info.badge.BackgroundColor3 = C.Gold:Lerp(C.Surface, 0.78)
+						info.badgeLabel.TextColor3 = C.Gold
+						if info.badge.BackgroundTransparency > 0 then
+							tween(info.badge, 0.18, { BackgroundTransparency = 0 }, EASE.Quad)
+							tween(info.badgeLabel, 0.18, { TextTransparency = 0 }, EASE.Quad)
+						end
+					end
+				end
+			end
+		end
+
+		emptyLabel.Visible = visibleCount == 0
+		if visibleCount == 0 then
+			emptyLabel.Text = #roster == 0 and "Nenhum outro jogador neste servidor" or "Nenhum resultado encontrado"
+		end
+		local contentHeight = visibleCount > 0 and (16 + visibleCount * rowHeight + math.max(0, visibleCount - 1) * rowGap) or 72
+		listScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(contentHeight))
+		local maxY = math.max(0, contentHeight - listScroll.AbsoluteSize.Y)
+		local restoredY = math.clamp(previousY, 0, maxY)
+		listScroll.CanvasPosition = Vector2.new(0, restoredY)
+		-- Revalida depois que o ScrollingFrame recalcula o canvas e o viewport.
+		task.defer(function()
+			if listScroll.Parent then
+				-- Usa a posição atual para não interromper um gesto de rolagem iniciado no mesmo frame.
+				local currentY = listScroll.CanvasPosition.Y
+				local actualMaxY = math.max(0, listScroll.AbsoluteCanvasSize.Y - listScroll.AbsoluteSize.Y)
+				listScroll.CanvasPosition = Vector2.new(0, math.clamp(currentY, 0, actualMaxY))
+			end
+		end)
+		countLabel.Text = tostring(visibleCount) .. " de " .. tostring(#roster) .. " jogadores"
+		if selectedPlayer and selectedPlayer.Parent ~= Players then showPlayer(nil) end
+		hasRendered = true
+	end
+
 	track(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		listScroll.CanvasPosition = Vector2.zero
 		refreshRows()
 	end))
-	track(Players.PlayerAdded:Connect(refreshRows))
-	track(Players.PlayerRemoving:Connect(function(player)
-		if spectateTarget == player then stopSpectate(true) end
-		if selectedPlayer == player then selectedPlayer = nil; showPlayer(nil) end
+	track(Players.PlayerAdded:Connect(function(player)
+		leavingUsers[player.UserId] = nil
 		refreshRows()
+		refreshFriendSnapshot()
+	end))
+	track(Players.PlayerRemoving:Connect(function(player)
+		local userId = player.UserId
+		leavingUsers[userId] = true
+		local info = rowByUserId[userId]
+		rowByUserId[userId] = nil
+		if info then fadeAndDestroyRow(info) end
+		friendStatus[userId], friendChecking[userId] = nil, nil
+		if selectedPlayer == player then selectedPlayer = nil; showPlayer(nil) end
+		if spectateTarget == player then stopSpectate(true) end
+		task.delay(0.15, function()
+			leavingUsers[userId] = nil
+			refreshRows()
+			refreshFriendSnapshot()
+		end)
+	end))
+	track(listScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if refreshRows then task.defer(refreshRows) end
+	end))
+	track(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if refreshRows then task.defer(refreshRows) end
 	end))
 
-	-- O ScrollingFrame ativo consome o gesto iniciado dentro da lista; nenhum bind global interfere na câmera do jogo.
+	-- A ScrollingFrame interna continua ativa ao alternar abas ou mudar opções.
 	Ext.OnShow = Ext.OnShow or {}
-	Ext.OnShow[G.TI.players] = refreshRows
+	Ext.OnShow[G.TI.players] = function()
+		body.ScrollingEnabled = false
+		body.Active = false
+		body.AutomaticCanvasSize = Enum.AutomaticSize.None
+		listScroll.ScrollingEnabled = true
+		listScroll.Active = true
+		listScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+		refreshRows()
+		refreshFriendSnapshot()
+	end
 	refreshRows()
+	refreshFriendSnapshot()
 end)
+
 
 -- ABA · AMIGOS (dentro de Servidor)
 --------------------------------------------------------------------------
@@ -12255,6 +12613,14 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "8.3", items = {
+			"Lista Players reconstruída como lista incremental: cartões existentes são preservados, sem apagar e recriar tudo a cada entrada/saída",
+			"Rolagem da lista independente e responsiva à altura real do painel, com canvas calculado pelo total de cartões e acesso à última linha",
+			"Atualização suave de cartões com reposicionamento animado, preservação da posição de rolagem e remoção gradual de jogadores que saem",
+			"Amigos identificados por GetFriendsInServerAsync (com fallback IsFriendsWithAsync), priorizados no topo e destacados com contorno dourado e selo AMIGO",
+			"Ação local para ir até outro jogador, solicitando streaming da região antes do deslocamento; o servidor do jogo ainda pode bloquear ou corrigir a posição",
+			"Espectador reforçado com reaplicação do CameraSubject, acompanhamento de respawn e solicitações periódicas de streaming para regiões distantes",
+		} },
 		{ v = "8.2", items = {
 			"Ícone de Temas redesenhado como pincel de pintura real, com cabo, virola metálica e cerdas separadas; PNG e fallback usam o mesmo conceito",
 			"Cores semânticas de desempenho separadas da paleta decorativa: FPS, ping e estabilidade continuam verde/amarelo/vermelho no tema Carvão",
