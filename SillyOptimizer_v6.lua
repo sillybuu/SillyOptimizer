@@ -1,5 +1,6 @@
 --[[
-	Silly Optimizer  ·  v9.2
+	Silly Optimizer  ·  v9.3
+	Resumo de otimizações/rede abaixo dos presets; gráfico FPS com escala semântica vermelho-âmbar-verde.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -33,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "9.2"
+local VERSION = "9.3"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -7342,6 +7343,21 @@ local function fpsColor(fps)
 	return fps >= 55 and STATUS_COLORS.Good or (fps >= 30 and STATUS_COLORS.Mid or STATUS_COLORS.Bad)
 end
 
+-- Gradiente semântico do gráfico: vermelho (FPS baixo), âmbar (intermediário), verde (bom).
+-- As cores são interpoladas continuamente para evitar mudanças bruscas entre amostras.
+local function graphFpsColor(fps)
+	fps = math.clamp(tonumber(fps) or 0, 1, 240)
+	local red = rgb(242, 76, 76)
+	local amber = rgb(246, 190, 82)
+	local green = rgb(104, 211, 132)
+	if fps <= 30 then
+		return red:Lerp(amber, math.clamp((fps - 18) / 12, 0, 1))
+	elseif fps < 55 then
+		return amber:Lerp(green, math.clamp((fps - 30) / 25, 0, 1))
+	end
+	return green
+end
+
 Ext.run(function()
 	local tab, body = TABS[G.TI.presets], G.Bodies[G.TI.presets]
 	local A = tab.accent
@@ -7434,7 +7450,9 @@ Ext.run(function()
 		local currentDot = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(6, 6),
 			BackgroundColor3 = C.Text, BorderSizePixel = 0, Visible = false, Parent = plot,
-		}, { corner("full"), stroke(C.Salmon, 1.5, 0) })
+		}, { corner("full") })
+		local currentDotStroke = stroke(C.Salmon, 1.5, 0)
+		currentDotStroke.Parent = currentDot
 		local emptyPlot = text({ Text = "Aguardando amostras de FPS ao vivo",
 			Font = F.Semi, TextSize = 9, TextColor3 = C.Dim,
 			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
@@ -7449,6 +7467,9 @@ Ext.run(function()
 			elseif count == 1 then
 				for _, segment in ipairs(curveSegments) do segment.Visible = false end
 				local y = size.Y * 0.5
+				local stateColor = graphFpsColor(liveSamples[1])
+				currentHalo.BackgroundColor3 = stateColor
+				currentDotStroke.Color = stateColor
 				currentHalo.Position = UDim2.fromOffset(size.X - 4, y)
 				currentDot.Position = UDim2.fromOffset(size.X - 4, y)
 				currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
@@ -7499,10 +7520,14 @@ Ext.run(function()
 					local segment = curveSegments[drawIndex]
 					local dx, dy = bx - ax, by - ay
 					local length = math.sqrt(dx * dx + dy * dy)
+					local colorT = (t1 + t2) * 0.5
+					local segmentFps = catmull(liveSamples[math.max(1, i - 1)], liveSamples[i], liveSamples[i + 1], liveSamples[math.min(count, i + 2)], colorT)
+					local stateColor = graphFpsColor(segmentFps)
 					-- Sobreposição curta e espessura maior evitam fendas entre segmentos rotacionados.
-					segment.Size = UDim2.fromOffset(length + 2.8, 4.2)
+					segment.Size = UDim2.fromOffset(length + 2.8, 4.6)
 					segment.Position = UDim2.fromOffset((ax + bx) * 0.5, (ay + by) * 0.5)
 					segment.Rotation = math.deg(math.atan2(dy, dx))
+					segment.BackgroundColor3 = stateColor
 					segment.Visible = true
 				end
 			end
@@ -7510,6 +7535,9 @@ Ext.run(function()
 				curveSegments[i].Visible = false
 			end
 			local last = points[count]
+			local liveColor = graphFpsColor(liveSamples[count])
+			currentHalo.BackgroundColor3 = liveColor
+			currentDotStroke.Color = liveColor
 			currentHalo.Position = UDim2.fromOffset(last.x, last.y)
 			currentDot.Position = UDim2.fromOffset(last.x, last.y)
 			currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
@@ -7524,6 +7552,7 @@ Ext.run(function()
 			local current = tonumber(G.fpsValue)
 			beforeValue.Text = baseline and tostring(math.floor(baseline + 0.5)) or "—"
 			currentValue.Text = current and current > 0 and tostring(math.floor(current + 0.5)) or "—"
+			currentValue.TextColor3 = current and current > 0 and graphFpsColor(current) or C.Sub
 			if baseline and current and current > 0 then
 				local pct = math.floor((current / math.max(baseline, 1) - 1) * 100 + 0.5)
 				local sign = pct > 0 and "+" or ""
@@ -7571,7 +7600,7 @@ Ext.run(function()
 		refreshMetricLabels()
 
 		local card = make("Frame", {
-			LayoutOrder = 4,
+			LayoutOrder = 5,
 			Size = UDim2.new(1, 0, 0, 210),
 			BackgroundColor3 = C.Surface:Lerp(A, 0.035),
 			BorderSizePixel = 0,
@@ -7996,6 +8025,92 @@ Ext.run(function()
 		cards[i] = { preset = p, card = card, stroke = st, click = click, badge = badge, check = check, wasOn = false }
 	end
 
+	-- Resumo rápido abaixo dos quatro presets: somente leitura e acesso às páginas dedicadas.
+	-- Os comandos em massa permanecem exclusivamente na página Ajustes.
+	local quickSummary = make("Frame", {
+		LayoutOrder = 4,
+		Size = UDim2.new(1, 0, 0, Env.touch and 78 or 72),
+		BackgroundTransparency = 1,
+		Parent = body,
+	}, { list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
+
+	local activeSummary = make("Frame", {
+		LayoutOrder = 1,
+		Size = UDim2.new(0.58, -4, 1, 0),
+		BackgroundColor3 = C.Surface,
+		BorderSizePixel = 0,
+		Parent = quickSummary,
+	}, { corner(15), stroke(C.Stroke, 1, 0.05) })
+	local activeIconTile = make("Frame", {
+		Position = UDim2.fromOffset(12, 0), AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(28, 28), BackgroundColor3 = C.Surface2,
+		BorderSizePixel = 0, Parent = activeSummary,
+	}, { corner(9) })
+	local activeIcon = Ext.icon(activeIconTile, "pulse", 18, STATUS_COLORS.Good)
+	if not activeIcon then
+		local _, fg = Ext.drawIcon(activeIconTile, "pulse", 18)
+		for _, part in ipairs(fg) do part.BackgroundColor3 = STATUS_COLORS.Good end
+	end
+	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(49, 12), Size = UDim2.new(1, -170, 0, 12), Parent = activeSummary })
+	local activeSummaryValue = text({ Text = "0 de " .. #OPTIONS, Font = F.Heavy, TextSize = 17, TextColor3 = C.Text,
+		Position = UDim2.fromOffset(49, 29), Size = UDim2.new(1, -170, 0, 23), Parent = activeSummary })
+	local viewTweaks = Button(activeSummary, {
+		text = "Ver ajustes", style = "ghost", accent = A,
+		size = UDim2.fromOffset(Env.touch and 84 or 100, 30),
+		anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -10, 0.5, 0),
+		textSize = Env.touch and 10 or 11,
+	})
+	viewTweaks.Activated:Connect(function() selectTab(G.TI.tweaks, false) end)
+
+	local networkSummary = make("Frame", {
+		LayoutOrder = 2,
+		Size = UDim2.new(0.42, -4, 1, 0),
+		BackgroundColor3 = C.Surface,
+		BorderSizePixel = 0,
+		Parent = quickSummary,
+	}, { corner(15), stroke(C.Stroke, 1, 0.05) })
+	local networkIconTile = make("Frame", {
+		Position = UDim2.fromOffset(11, 0), AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(28, 28), BackgroundColor3 = C.Surface2,
+		BorderSizePixel = 0, Parent = networkSummary,
+	}, { corner(9) })
+	local networkIcon = Ext.icon(networkIconTile, "wifi", 18, STATUS_COLORS.Good)
+	if not networkIcon then
+		local _, fg = Ext.drawIcon(networkIconTile, "wifi", 18)
+		for _, part in ipairs(fg) do part.BackgroundColor3 = STATUS_COLORS.Good end
+	end
+	text({ Text = "REDE", Font = F.Bold, TextSize = 9, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(47, 12), Size = UDim2.new(1, -184, 0, 12), Parent = networkSummary })
+	local networkSummaryValue = text({ Text = "—", Font = F.Heavy, TextSize = 16, TextColor3 = C.Text,
+		Position = UDim2.fromOffset(47, 29), Size = UDim2.new(1, -184, 0, 23), Parent = networkSummary })
+	local viewNetwork = Button(networkSummary, {
+		text = "Ver ajustes de rede", style = "ghost", accent = C.Peach,
+		size = UDim2.fromOffset(Env.touch and 108 or 126, 30),
+		anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -9, 0.5, 0),
+		textSize = Env.touch and 8.5 or 9.5,
+	})
+	viewNetwork.Activated:Connect(function() selectTab(G.TI.network, false) end)
+
+	local function refreshQuickSummary()
+		local activeCount = countActive(OPTIONS)
+		activeSummaryValue.Text = tostring(activeCount) .. " de " .. tostring(#OPTIONS)
+		local ping = getPing()
+		if ping then
+			networkSummaryValue.Text = tostring(math.floor(ping + 0.5)) .. " ms"
+			networkSummaryValue.TextColor3 = ping <= 80 and STATUS_COLORS.Good or (ping <= 150 and STATUS_COLORS.Mid or STATUS_COLORS.Bad)
+		else
+			networkSummaryValue.Text = "—"
+			networkSummaryValue.TextColor3 = C.Sub
+		end
+	end
+	table.insert(G.Refreshers, refreshQuickSummary)
+	G.TabTick[G.TI.presets] = function()
+		refreshMetricLabels()
+		refreshQuickSummary()
+	end
+	refreshQuickSummary()
+
 	table.insert(G.Refreshers, function()
 		for _, c in ipairs(cards) do
 			c.card.Visible = not Prefs.hiddenPresets[c.preset.id]
@@ -8011,7 +8126,7 @@ Ext.run(function()
 	end)
 
 	-- restaurar padrão
-	local strip = Row(body, 5, { title = "Restaurar padrão", desc = "Desliga todos os ajustes e devolve o visual original", accent = A, rightWidth = 130, pressable = false })
+	local strip = Row(body, 6, { title = "Restaurar padrão", desc = "Desliga todos os ajustes e devolve o visual original", accent = A, rightWidth = 130, pressable = false })
 	local rb = Button(strip.frame, {
 		text = "Restaurar",
 		style = "ghost",
@@ -8025,7 +8140,7 @@ Ext.run(function()
 	end)
 
 	text({
-		LayoutOrder = 6,
+		LayoutOrder = 7,
 		Text = "Tudo acontece só no seu aparelho e pode ser desfeito a qualquer momento.",
 		TextSize = 11,
 		TextColor3 = C.Dim,
