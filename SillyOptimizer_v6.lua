@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v9.3
+	Silly Optimizer  ·  v9.4
 	Resumo de otimizações/rede abaixo dos presets; gráfico FPS com escala semântica vermelho-âmbar-verde.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
@@ -34,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "9.3"
+local VERSION = "9.4"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -6630,6 +6630,22 @@ for i, tab in ipairs(TABS) do
 		motif.Position = UDim2.new(1, -12, 0, 6)
 		motif.Size = UDim2.fromOffset(118, 64)
 		G.TabUI[i].motif, G.TabUI[i].motifScale, G.TabUI[i].motifParts, G.TabUI[i].title = motif, motifScale, motifParts, titleLabel
+		if tab.id == "presets" then
+			-- Ação rápida no cabeçalho: restaura o visual padrão sem ocupar o fim da página.
+			motif.Visible = false
+			local restoreDefault = Button(banner, {
+				text = "Restaurar padrão", style = "ghost", accent = tab.accent,
+				size = UDim2.fromOffset(Env.touch and 108 or 122, Env.touch and 27 or 30),
+				anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -13, 0.5, 0),
+				textSize = Env.touch and 8.5 or 9.5,
+				radius = 9,
+			})
+			restoreDefault.Activated:Connect(function()
+				applyPreset(nil)
+				toast("Visual original restaurado", C.Sub)
+			end)
+			G.TabUI[i].restoreDefault = restoreDefault
+		end
 		local bodyY = grouped and 96 or 100
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
@@ -7979,7 +7995,6 @@ Ext.run(function()
 		})
 		local iconImg = Ext.icon(iconTile, p.icon, iconSize, Color3.new(1, 1, 1))
 		local textLeft = iconPos + iconSize + (Env.touch and 7 or 10)
-		local titleRight = textLeft + (Env.touch and 61 or 82)
 		if iconImg then
 			iconImg.ZIndex = 4
 		else
@@ -7988,27 +8003,21 @@ Ext.run(function()
 			textLeft, titleRight = 12, 70
 		end
 		local title = text({ Text = p.name, Font = F.Heavy, TextSize = Env.touch and 12 or 15,
-			Position = UDim2.fromOffset(textLeft, 13), Size = UDim2.new(1, -titleRight, 0, 19),
+			Position = UDim2.fromOffset(textLeft, 13), Size = UDim2.new(1, -(textLeft + (Env.touch and 66 or 76)), 0, 19),
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = card })
 		local desc = text({ Text = p.desc, TextSize = Env.touch and 9 or 10.5, TextColor3 = C.Sub,
 			Position = UDim2.fromOffset(textLeft, 37), Size = UDim2.new(1, -(textLeft + 12), 0, 15),
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = card })
 		local badge = make("Frame", {
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-			Size = UDim2.fromOffset(Env.touch and 45 or 58, Env.touch and 19 or 21), BackgroundColor3 = C.Surface:Lerp(C.Salmon, 0.18),
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -9, 0, 9),
+			Size = UDim2.fromOffset(Env.touch and 50 or 60, Env.touch and 18 or 20),
+			BackgroundColor3 = C.Surface:Lerp(C.Salmon, 0.18),
 			BorderSizePixel = 0, Visible = false, ZIndex = 5, Parent = card,
-		}, { corner("full"), stroke(C.Salmon, 1, 0.58) })
-		text({ Text = "ATIVO", Font = F.Bold, TextSize = 10, TextColor3 = C.Salmon,
-			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-			Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = badge })
-		local check = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -10, 0, 10),
-			Size = UDim2.fromOffset(14, 14), BackgroundColor3 = C.Salmon,
-			BorderSizePixel = 0, Visible = false, ZIndex = 6, Parent = card,
-		}, { corner("full") })
-		text({ Text = "✓", Font = F.Heavy, TextSize = 10, TextColor3 = C.Ink,
-			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-			Size = UDim2.fromScale(1, 1), ZIndex = 7, Parent = check })
+		}, { corner("full"), stroke(C.Salmon, 1, 0.52) })
+		text({ Text = "✓ ATIVO", Font = F.Bold, TextSize = Env.touch and 8 or 9,
+			TextColor3 = C.Salmon, TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.fromScale(1, 1),
+			ZIndex = 6, Parent = badge })
 
 		click.MouseEnter:Connect(function() tween(cs, 0.18, { Scale = 1.018 }) end)
 		click.MouseLeave:Connect(function() tween(cs, 0.22, { Scale = 1 }) end)
@@ -8022,39 +8031,39 @@ Ext.run(function()
 				toast(T("Preset") .. " " .. p.name .. " " .. T("aplicado"), p.accent)
 			end
 		end)
-		cards[i] = { preset = p, card = card, stroke = st, click = click, badge = badge, check = check, wasOn = false }
+		cards[i] = { preset = p, card = card, stroke = st, click = click, badge = badge, wasOn = false }
 	end
 
 	-- Resumo rápido abaixo dos quatro presets: somente leitura e acesso às páginas dedicadas.
 	-- Os comandos em massa permanecem exclusivamente na página Ajustes.
 	local quickSummary = make("Frame", {
 		LayoutOrder = 4,
-		Size = UDim2.new(1, 0, 0, Env.touch and 78 or 72),
+		Size = UDim2.new(1, 0, 0, Env.touch and 152 or 72),
 		BackgroundTransparency = 1,
 		Parent = body,
-	}, { list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
+	}, { list(Env.touch and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
 
 	local activeSummary = make("Frame", {
 		LayoutOrder = 1,
-		Size = UDim2.new(0.58, -4, 1, 0),
+		Size = Env.touch and UDim2.new(1, 0, 0, 72) or UDim2.new(0.58, -4, 1, 0),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = quickSummary,
 	}, { corner(15), stroke(C.Stroke, 1, 0.05) })
 	local activeIconTile = make("Frame", {
-		Position = UDim2.fromOffset(12, 0), AnchorPoint = Vector2.new(0, 0.5),
-		Size = UDim2.fromOffset(28, 28), BackgroundColor3 = C.Surface2,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(40, 40), BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0, Parent = activeSummary,
-	}, { corner(9) })
-	local activeIcon = Ext.icon(activeIconTile, "pulse", 18, STATUS_COLORS.Good)
+	}, { corner(12), stroke(C.Stroke, 1, 0.12) })
+	local activeIcon = Ext.icon(activeIconTile, "pulse", 25, STATUS_COLORS.Good)
 	if not activeIcon then
-		local _, fg = Ext.drawIcon(activeIconTile, "pulse", 18)
+		local _, fg = Ext.drawIcon(activeIconTile, "pulse", 25)
 		for _, part in ipairs(fg) do part.BackgroundColor3 = STATUS_COLORS.Good end
 	end
-	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9, TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(49, 12), Size = UDim2.new(1, -170, 0, 12), Parent = activeSummary })
-	local activeSummaryValue = text({ Text = "0 de " .. #OPTIONS, Font = F.Heavy, TextSize = 17, TextColor3 = C.Text,
-		Position = UDim2.fromOffset(49, 29), Size = UDim2.new(1, -170, 0, 23), Parent = activeSummary })
+	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9.5, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(62, 13), Size = UDim2.new(1, -184, 0, 13), Parent = activeSummary })
+	local activeSummaryValue = text({ Text = "0 de " .. #OPTIONS, Font = F.Heavy, TextSize = 18, TextColor3 = C.Text,
+		Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -184, 0, 24), Parent = activeSummary })
 	local viewTweaks = Button(activeSummary, {
 		text = "Ver ajustes", style = "ghost", accent = A,
 		size = UDim2.fromOffset(Env.touch and 84 or 100, 30),
@@ -8065,25 +8074,25 @@ Ext.run(function()
 
 	local networkSummary = make("Frame", {
 		LayoutOrder = 2,
-		Size = UDim2.new(0.42, -4, 1, 0),
+		Size = Env.touch and UDim2.new(1, 0, 0, 72) or UDim2.new(0.42, -4, 1, 0),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = quickSummary,
 	}, { corner(15), stroke(C.Stroke, 1, 0.05) })
 	local networkIconTile = make("Frame", {
-		Position = UDim2.fromOffset(11, 0), AnchorPoint = Vector2.new(0, 0.5),
-		Size = UDim2.fromOffset(28, 28), BackgroundColor3 = C.Surface2,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(40, 40), BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0, Parent = networkSummary,
-	}, { corner(9) })
-	local networkIcon = Ext.icon(networkIconTile, "wifi", 18, STATUS_COLORS.Good)
+	}, { corner(12), stroke(C.Stroke, 1, 0.12) })
+	local networkIcon = Ext.icon(networkIconTile, "wifi", 25, STATUS_COLORS.Good)
 	if not networkIcon then
-		local _, fg = Ext.drawIcon(networkIconTile, "wifi", 18)
+		local _, fg = Ext.drawIcon(networkIconTile, "wifi", 25)
 		for _, part in ipairs(fg) do part.BackgroundColor3 = STATUS_COLORS.Good end
 	end
-	text({ Text = "REDE", Font = F.Bold, TextSize = 9, TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(47, 12), Size = UDim2.new(1, -184, 0, 12), Parent = networkSummary })
-	local networkSummaryValue = text({ Text = "—", Font = F.Heavy, TextSize = 16, TextColor3 = C.Text,
-		Position = UDim2.fromOffset(47, 29), Size = UDim2.new(1, -184, 0, 23), Parent = networkSummary })
+	text({ Text = "REDE", Font = F.Bold, TextSize = 9.5, TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(62, 13), Size = UDim2.new(1, -184, 0, 13), Parent = networkSummary })
+	local networkSummaryValue = text({ Text = "—", Font = F.Heavy, TextSize = 17, TextColor3 = C.Text,
+		Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -184, 0, 24), Parent = networkSummary })
 	local viewNetwork = Button(networkSummary, {
 		text = "Ver ajustes de rede", style = "ghost", accent = C.Peach,
 		size = UDim2.fromOffset(Env.touch and 108 or 126, 30),
@@ -8120,34 +8129,10 @@ Ext.run(function()
 				tween(c.card, 0.24, { BackgroundColor3 = on and C.Surface:Lerp(C.Salmon, 0.095) or C.Surface })
 				tween(c.stroke, 0.24, { Color = on and C.Salmon or C.Stroke, Thickness = on and 1.6 or 1, Transparency = on and 0.04 or 0.05 })
 				c.badge.Visible = on
-				c.check.Visible = on
 			end
 		end
 	end)
 
-	-- restaurar padrão
-	local strip = Row(body, 6, { title = "Restaurar padrão", desc = "Desliga todos os ajustes e devolve o visual original", accent = A, rightWidth = 130, pressable = false })
-	local rb = Button(strip.frame, {
-		text = "Restaurar",
-		style = "ghost",
-		size = UDim2.fromOffset(104, 34),
-		anchor = Vector2.new(1, 0.5),
-		position = UDim2.new(1, -16, 0.5, 0),
-	})
-	rb.Activated:Connect(function()
-		applyPreset(nil)
-		toast("Visual original restaurado", C.Sub)
-	end)
-
-	text({
-		LayoutOrder = 7,
-		Text = "Tudo acontece só no seu aparelho e pode ser desfeito a qualquer momento.",
-		TextSize = 11,
-		TextColor3 = C.Dim,
-		TextWrapped = true,
-		Size = UDim2.new(1, 0, 0, 28),
-		Parent = body,
-	})
 end)
 
 --------------------------------------------------------------------------
@@ -12946,6 +12931,11 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "9.4", items = {
+			"Ícones dos cartões de Otimizações ativas e Rede agora ficam centralizados dentro das caixas e maiores",
+			"Selo ATIVO dos presets movido para o canto superior direito, sem cobrir a descrição; indicador redundante removido",
+			"Ação Restaurar padrão removida do rodapé e disponibilizada como botão compacto no canto superior direito do cabeçalho Presets",
+		} },
 		{ v = "9.2", items = {
 			"Gráfico de FPS separado do Tick geral: renderização da curva acompanha cada frame enquanto a página Presets está aberta",
 			"Amostras derivadas do frame-time real com suavização temporal, sem limitar leituras baixas ou fabricar FPS",
