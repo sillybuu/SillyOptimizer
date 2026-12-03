@@ -1,6 +1,6 @@
 --[[
-	Silly Optimizer  ·  v9.5
-	Resumo de otimizações/rede abaixo dos presets; gráfico FPS com escala semântica vermelho-âmbar-verde.
+	Silly Optimizer  ·  v1.0
+	Edição 1.0: métricas em barras, tipografia Builder Sans e interface consolidada.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -34,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "9.5"
+local VERSION = "1.0"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -184,10 +184,11 @@ local function pickFont(primary, fallback)
 end
 
 local F = {
-	Heavy = pickFont("GothamBlack", "GothamBold"),
-	Bold = pickFont("GothamBold", "Gotham"),
-	Semi = pickFont("GothamMedium", "Gotham"),
-	Reg = pickFont("Gotham", "SourceSans"),
+	-- Família tipográfica usada antes da v7.8.
+	Heavy = pickFont("BuilderSansExtraBold", "GothamBlack"),
+	Bold = pickFont("BuilderSansBold", "GothamBold"),
+	Semi = pickFont("BuilderSansMedium", "GothamMedium"),
+	Reg = pickFont("BuilderSans", "Gotham"),
 }
 
 -- preferências (salvas em Configurações quando o executor permite)
@@ -7499,130 +7500,57 @@ Ext.run(function()
 			Position = UDim2.new(0.47, 0, 0, 43), Size = UDim2.new(0.53, -16, 0, 64),
 			BackgroundTransparency = 1, ClipsDescendants = true, Parent = compare,
 		})
-		-- O gráfico coleta frame-time diretamente no RenderStepped e desenha a cada frame.
-		-- A amostragem é suavizada e a curva desliza continuamente entre amostras, sem pontilhado.
-		local GRAPH_SAMPLE_INTERVAL = 0.10 -- 10 amostras reais por segundo
-		local MAX_SAMPLES = 36 -- janela visual de aproximadamente 3,6 s
-		local CURVE_STEPS = 2
+		-- Histórico compacto em barras verticais, no mesmo estilo visual do gráfico da aba Rede.
+		-- As leituras continuam vindo do frame-time real, sem fabricar valores.
+		local GRAPH_SAMPLE_INTERVAL = 0.10
+		local BAR_COUNT = 24
 		local liveSamples = {}
 		local sampleAccumulator = 0
 		local smoothedFrameTime = nil
-		local smoothedLow, smoothedHigh = nil, nil
-		local curveSegments = {}
-		local MAX_SEGMENTS = (MAX_SAMPLES - 1) * CURVE_STEPS
-		for i = 1, MAX_SEGMENTS do
-			curveSegments[i] = make("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Size = UDim2.fromOffset(4, 4.2),
-				BackgroundColor3 = C.Salmon,
-				BackgroundTransparency = 0,
+		local barsLayout = make("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 2),
+			Parent = plot,
+		})
+		local fpsBars = {}
+		for i = 1, BAR_COUNT do
+			local bar = make("Frame", {
+				Name = "FPSHistoryBar" .. i,
+				LayoutOrder = i,
+				AnchorPoint = Vector2.new(0, 1),
+				Size = UDim2.new(1 / BAR_COUNT, -2, 0.05, 0),
+				BackgroundColor3 = C.Surface2,
+				BackgroundTransparency = 0.18,
 				BorderSizePixel = 0,
-				Visible = false,
 				Parent = plot,
-			}, { corner("full") })
+			}, { corner(3) })
+			fpsBars[i] = bar
 		end
-		local currentHalo = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(13, 13),
-			BackgroundColor3 = C.Salmon, BackgroundTransparency = 0.78,
-			BorderSizePixel = 0, Visible = false, Parent = plot,
-		}, { corner("full") })
-		local currentDot = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(6, 6),
-			BackgroundColor3 = C.Text, BorderSizePixel = 0, Visible = false, Parent = plot,
-		}, { corner("full") })
-		local currentDotStroke = stroke(C.Salmon, 1.5, 0)
-		currentDotStroke.Parent = currentDot
-		local emptyPlot = text({ Text = "Aguardando amostras de FPS ao vivo",
-			Font = F.Semi, TextSize = 9, TextColor3 = C.Dim,
-			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-			Size = UDim2.fromScale(1, 1), Parent = plot })
-		local function drawLiveCurve(progress, frameDt)
-			local size = plot.AbsoluteSize
+		local function updateFpsBars()
 			local count = #liveSamples
-			if count == 0 or size.X < 24 or size.Y < 16 then
-				for _, segment in ipairs(curveSegments) do segment.Visible = false end
-				currentDot.Visible, currentHalo.Visible, emptyPlot.Visible = false, false, true
-				return
-			elseif count == 1 then
-				for _, segment in ipairs(curveSegments) do segment.Visible = false end
-				local y = size.Y * 0.5
-				local stateColor = graphFpsColor(liveSamples[1])
-				currentHalo.BackgroundColor3 = stateColor
-				currentDotStroke.Color = stateColor
-				currentHalo.Position = UDim2.fromOffset(size.X - 4, y)
-				currentDot.Position = UDim2.fromOffset(size.X - 4, y)
-				currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
-				return
-			end
-			local low, high = math.huge, -math.huge
-			for _, value in ipairs(liveSamples) do
-				low = math.min(low, value)
-				high = math.max(high, value)
-			end
-			local margin = math.max((high - low) * 0.28, 2.5)
-			local targetLow, targetHigh = math.max(1, low - margin), high + margin
-			if not smoothedLow then
-				smoothedLow, smoothedHigh = targetLow, targetHigh
-			else
-				-- Escala vertical suavizada no tempo, independente da taxa de quadros.
-				local scaleDt = math.clamp(frameDt or (1 / 60), 1 / 240, 0.10)
-				local scaleAlpha = 1 - math.exp(-scaleDt / 0.65)
-				smoothedLow += (targetLow - smoothedLow) * scaleAlpha
-				smoothedHigh += (targetHigh - smoothedHigh) * scaleAlpha
-			end
-			local range = math.max(smoothedHigh - smoothedLow, 1)
-			-- Espaçamento fixo: a curva cresce para a esquerda e, cheia, desliza sem redimensionar os pontos.
-			local spacing = (size.X - 8) / (MAX_SAMPLES - 1)
-			local scrollOffset = math.clamp(progress or 0, 0, 1) * spacing
-			local points = {}
-			for i, value in ipairs(liveSamples) do
-				points[i] = {
-					x = size.X - 4 - ((count - i) * spacing) - scrollOffset,
-					y = size.Y - 5 - ((value - smoothedLow) / range) * (size.Y - 10),
-				}
-			end
-			local function catmull(a, b, c, d, t)
-				local t2, t3 = t * t, t * t * t
-				return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
-			end
-			local drawIndex = 0
-			for i = 1, count - 1 do
-				local p0, p1 = points[math.max(1, i - 1)], points[i]
-				local p2, p3 = points[i + 1], points[math.min(count, i + 2)]
-				for step = 1, CURVE_STEPS do
-					local t1, t2 = (step - 1) / CURVE_STEPS, step / CURVE_STEPS
-					local ax = catmull(p0.x, p1.x, p2.x, p3.x, t1)
-					local ay = math.clamp(catmull(p0.y, p1.y, p2.y, p3.y, t1), 4, size.Y - 4)
-					local bx = catmull(p0.x, p1.x, p2.x, p3.x, t2)
-					local by = math.clamp(catmull(p0.y, p1.y, p2.y, p3.y, t2), 4, size.Y - 4)
-					drawIndex += 1
-					local segment = curveSegments[drawIndex]
-					local dx, dy = bx - ax, by - ay
-					local length = math.sqrt(dx * dx + dy * dy)
-					local colorT = (t1 + t2) * 0.5
-					local segmentFps = catmull(liveSamples[math.max(1, i - 1)], liveSamples[i], liveSamples[i + 1], liveSamples[math.min(count, i + 2)], colorT)
-					local stateColor = graphFpsColor(segmentFps)
-					-- Sobreposição curta e espessura maior evitam fendas entre segmentos rotacionados.
-					segment.Size = UDim2.fromOffset(length + 2.8, 4.6)
-					segment.Position = UDim2.fromOffset((ax + bx) * 0.5, (ay + by) * 0.5)
-					segment.Rotation = math.deg(math.atan2(dy, dx))
-					segment.BackgroundColor3 = stateColor
-					segment.Visible = true
+			local maxFps = 120
+			for _, value in ipairs(liveSamples) do maxFps = math.max(maxFps, value) end
+			local offset = BAR_COUNT - count
+			for i = 1, BAR_COUNT do
+				local value = liveSamples[i - offset]
+				local bar = fpsBars[i]
+				local height = value and math.clamp(value / maxFps, 0.08, 1) or 0.05
+				local color = value and graphFpsColor(value) or C.Surface2
+				bar.BackgroundColor3 = color
+				bar.BackgroundTransparency = value and (i == BAR_COUNT and 0 or 0.28) or 0.55
+				local targetSize = UDim2.new(1 / BAR_COUNT, -2, height, 0)
+				if value then
+					tween(bar, 0.12, { Size = targetSize, BackgroundColor3 = color })
+				else
+					bar.Size = targetSize
 				end
 			end
-			for i = drawIndex + 1, #curveSegments do
-				curveSegments[i].Visible = false
-			end
-			local last = points[count]
-			local liveColor = graphFpsColor(liveSamples[count])
-			currentHalo.BackgroundColor3 = liveColor
-			currentDotStroke.Color = liveColor
-			currentHalo.Position = UDim2.fromOffset(last.x, last.y)
-			currentDot.Position = UDim2.fromOffset(last.x, last.y)
-			currentHalo.Visible, currentDot.Visible, emptyPlot.Visible = true, true, false
 		end
 		plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-			task.defer(function() drawLiveCurve(sampleAccumulator / GRAPH_SAMPLE_INTERVAL, 1 / 60) end)
+			task.defer(updateFpsBars)
 		end)
 		local function refreshMetricLabels()
 			local e = Ext.Games[GKEY]
@@ -7642,7 +7570,7 @@ Ext.run(function()
 				deltaValue.TextColor3 = C.Dim
 			end
 		end
-		-- RenderStepped independente: o Tick geral roda a cada 0,5 s e não deve limitar o gráfico.
+		-- Coleta independente do Tick geral; as barras avançam com amostras reais em intervalos regulares.
 		local graphWasActive = false
 		track(RunService.RenderStepped:Connect(function(dt)
 			if Destroyed then return end
@@ -7655,24 +7583,21 @@ Ext.run(function()
 				graphWasActive = true
 				sampleAccumulator = 0
 			end
-			-- Não limita em 10 FPS: pausas longas também precisam aparecer na leitura real.
 			local frameDt = math.clamp(dt, 1 / 240, 0.25)
 			if not smoothedFrameTime then
 				smoothedFrameTime = frameDt
 			else
-				-- Suavização exponencial de frame-time (~0,38 s), sem criar FPS fictício.
-				local alpha = 1 - math.exp(-frameDt / 0.38)
+				local alpha = 1 - math.exp(-frameDt / 0.30)
 				smoothedFrameTime += (frameDt - smoothedFrameTime) * alpha
 			end
 			local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
 			sampleAccumulator += dt
 			if sampleAccumulator >= GRAPH_SAMPLE_INTERVAL then
-				-- Uma amostra por janela; descarta atraso acumulado em vez de desenhar pontos atrasados.
 				sampleAccumulator %= GRAPH_SAMPLE_INTERVAL
 				table.insert(liveSamples, liveFps)
-				if #liveSamples > MAX_SAMPLES then table.remove(liveSamples, 1) end
+				if #liveSamples > BAR_COUNT then table.remove(liveSamples, 1) end
+				updateFpsBars()
 			end
-			drawLiveCurve(sampleAccumulator / GRAPH_SAMPLE_INTERVAL, dt)
 		end))
 		G.TabTick[G.TI.presets] = refreshMetricLabels
 		table.insert(G.Refreshers, refreshMetricLabels)
@@ -13000,264 +12925,13 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
-		{ v = "9.5", items = {
-			"Presets gráficos, presets salvos por jogo e perfis gerados não alteram Esconder acessórios dos outros nem Pausar animações dos outros; os dois controles ficam sob decisão manual em Ajustes",
-			"Ajustes agora mostra todas as 32 opções cadastradas; recursos sem suporte aparecem desabilitados e identificados, em vez de desaparecerem",
-			"Contadores e barra de progresso usam apenas o total disponível neste executor e informam separadamente quantas opções estão sem suporte",
-			"Seletores de valor de opções incompatíveis também ficam bloqueados, evitando alterações em controles que não podem ser aplicados",
-		} },
-		{ v = "9.4", items = {
-			"Ícones dos cartões de Otimizações ativas e Rede agora ficam centralizados dentro das caixas e maiores",
-			"Selo ATIVO dos presets movido para o canto superior direito, sem cobrir a descrição; indicador redundante removido",
-			"Ação Restaurar padrão removida do rodapé e disponibilizada como botão compacto no canto superior direito do cabeçalho Presets",
-		} },
-		{ v = "9.2", items = {
-			"Gráfico de FPS separado do Tick geral: renderização da curva acompanha cada frame enquanto a página Presets está aberta",
-			"Amostras derivadas do frame-time real com suavização temporal, sem limitar leituras baixas ou fabricar FPS",
-			"Curva contínua com interpolação, segmentos sobrepostos e extremidade destacada para eliminar aparência pontilhada e cortes",
-			"Deslocamento horizontal contínuo entre amostras e escala vertical suavizada para evitar saltos visuais",
-		} },
-		{ v = "9.1", items = {
-			"Página Presets reorganizada em três blocos: comparação Antes/Agora, grade de presets 2x2 e benchmark do jogo",
-			"Métrica compara o FPS de referência do benchmark com o FPS atual; a curva contínua usa amostras reais feitas enquanto a aba está aberta",
-			"Removida a repetição de Competitivo e Desempenho do painel de métricas; os perfis para aplicar agora ficam dentro do benchmark",
-			"Soft, Medium, High e Extreme usam as ilustrações flat da referência aprovada, sem ícones 3D",
-			"Benchmark mantém iniciar, cancelar, salvar, aplicar perfis e definir automação ao entrar no jogo",
-			"Ajustes e Rede continuam com suas páginas e funcionalidades próprias",
-		} },
-		{ v = "9.0", items = {
-			"A página Presets recebeu um comparativo próprio de FPS: estado original, perfil Competitivo e perfil Desempenho, usando somente medições reais do benchmark deste jogo",
-			"Gráfico suave liga os três pontos medidos sem inventar histórico, ping ou valores estimados",
-			"Quatro cartões Soft, Medium, High e Extreme foram redesenhados em grade compacta com ícones PNG exclusivos em alta resolução e estado ativo destacado",
-			"Benchmark reorganizado sem duplicar as métricas; iniciar, cancelar, salvar ajustes e aplicar automaticamente continuam disponíveis",
-			"Ajustes e Rede mantêm suas páginas e funcionalidades próprias, sem receber o visual da página Presets",
-		} },
-		{ v = "8.9", items = {
-			"Players agora organiza os detalhes em fluxo vertical com altura automática; as ações não se sobrepõem nem ultrapassam o painel",
-			"Lista de jogadores compactada e canvas recalculado com base na escala real dos cartões, garantindo acesso ao último jogador",
-			"Rolagem do painel de detalhes só é habilitada quando o conteúdo realmente excede a área disponível",
-			"Texto explicativo de teleporte removido; ações locais de teleporte e espectador permanecem silenciosas",
-			"Troca de tema reconstrói a interface e restaura opções, Movimento, escolhas e preset sem reaplicar o automático por cima da sessão",
-		} },
-		{ v = "8.8", items = {
-			"A troca de tema agora reinicia a interface de forma controlada, aplicando a paleta desde a criação dos componentes e evitando sobras de cores/recortes",
-			"Snapshot temporário preserva opções ativas, escolhas, HUD, preferências, aba atual e estado da janela durante a reinicialização, inclusive sem salvamento persistente",
-			"A aba Players removeu o texto de aviso de teleporte, ampliou o espaçamento dos botões e usa margem rolável inferior maior na lista",
-			"Notificações de início/fim de espectador e de teleporte local foram removidas",
-		} },
-		{ v = "8.7", items = {
-			"Liquid Glass refinado como vidro fumê quase preto, com camadas mais escuras, reflexo quente mais visível e bordas neutras; sem dominante azul",
-			"Acentos decorativos concentrados em coral queimado e dourado fosco; cores semânticas de estado permanecem preservadas",
-			"Removido o BlurEffect global que desfocava também o cenário fora da janela; transparência e película escura agora ficam restritas ao painel",
-			"Painel de detalhes de Players usa rolagem interna com margem adicional para textos longos; cartões e painéis permanecem recortados dentro dos limites",
-			"Canvas da lista mantém margem inferior extra e sincroniza o limite de rolagem após mudanças de jogadores",
-		} },
-		{ v = "8.6", items = {
-			"Configurações voltou à quarta posição da navegação horizontal original da Home; o botão separado no canto superior direito foi removido",
-			"Liquid Glass redesenhado com painéis realmente translúcidos, contornos frios, reflexo superior e escurecimento suave do cenário",
-			"BlurEffect nativo recebe o atributo SillyFx e não é desligado pela opção interna de desativar pós-processamento",
-			"Blur e película de fundo aparecem apenas com Liquid Glass aberto e são removidos gradualmente ao fechar ou trocar de tema",
-			"Cores e transparências originais dos contornos são restauradas ao sair do Liquid Glass",
-		} },
-		{ v = "8.5", items = {
-			"Configurações agora têm um botão próprio no canto superior direito da navegação Home, separado de Home, Players e Temas",
-			"Botão X da janela removido; o botão flutuante continua sendo o controle principal para abrir e fechar o painel",
-			"Novo tema Liquid Glass escuro com superfícies translúcidas, contornos suaves e BlurEffect nativo ativado apenas enquanto a janela está aberta",
-			"Transparências do tema Liquid Glass são restauradas ao trocar para Clássico ou Carvão, sem acumular alterações entre temas",
-		} },
-		{ v = "8.4", items = {
-			"A aba Players usa um viewport fixo sem ScrollingFrame externo: somente a lista recebe gestos de rolagem",
-			"Canvas da lista recalculado a partir da borda real do último cartão, com margem inferior e sincronização após o layout do Roblox",
-			"Barra vertical reservada fora da área dos cartões, evitando que o indicador de scroll fique sobre os jogadores",
-			"Painel da lista recortado dentro dos limites para impedir conteúdo vazando ou ficando parcialmente fora da caixa",
-		} },
-		{ v = "8.3", items = {
-			"Lista Players reconstruída como lista incremental: cartões existentes são preservados, sem apagar e recriar tudo a cada entrada/saída",
-			"Rolagem da lista independente e responsiva à altura real do painel, com canvas calculado pelo total de cartões e acesso à última linha",
-			"Atualização suave de cartões com reposicionamento animado, preservação da posição de rolagem e remoção gradual de jogadores que saem",
-			"Amigos identificados por GetFriendsInServerAsync (com fallback IsFriendsWithAsync), priorizados no topo e destacados com contorno dourado e selo AMIGO",
-			"Ação local para ir até outro jogador, solicitando streaming da região antes do deslocamento; o servidor do jogo ainda pode bloquear ou corrigir a posição",
-			"Espectador reforçado com reaplicação do CameraSubject, acompanhamento de respawn e solicitações periódicas de streaming para regiões distantes",
-		} },
-		{ v = "8.2", items = {
-			"Ícone de Temas redesenhado como pincel de pintura real, com cabo, virola metálica e cerdas separadas; PNG e fallback usam o mesmo conceito",
-			"Cores semânticas de desempenho separadas da paleta decorativa: FPS, ping e estabilidade continuam verde/amarelo/vermelho no tema Carvão",
-			"Troca de tema otimizada com registro de elementos de UI, mapeamento de cores pré-calculado e atualização incremental em lotes menores",
-			"Cache do ícone de Temas atualizado para v5 e arquivos antigos removidos somente após o novo asset carregar",
-		} },
-		{ v = "8.1", items = {
-			"Troca de tema executada em lotes por frame, com cache de cores e sem varredura pesada no callback de toque",
-			"Ícone de Temas substituído por um pincel reconhecível em PNG vetorial limpo, com fallback manual equivalente",
-			"Barra lateral ampliada e reorganizada para exibir Silly Optimizer, Performance Toolkit, versão e Desempenho sem truncamento",
-			"Selos de estado do menu lateral separados da linha do nome para evitar sobreposição de texto",
-			"Espectador ganhou uma proteção adicional para encerrar automaticamente se o jogador-alvo for removido da hierarquia",
-			"Navegação de Configurações reposicionada abaixo da barra Home para eliminar sobreposição em PC e celular",
-			"Cabeçalho e menu lateral receberam largura adicional e hierarquia de marca maior para evitar cortes em Desempenho e Silly Optimizer",
-			"Ícone de Temas redesenhado como pincel sólido e reconhecível, com nova chave de cache para substituir o desenho anterior",
-		} },
-		{ v = "8.0", items = {
-			"Mascote da faixa de boas-vindas substituída pelo emblema de coelho com textura de giz enviado como referência",
-			"Engrenagem restaurada em Configurações e pincel aplicado à navegação de Temas",
-			"Sub-abas horizontais ampliadas no PC e no celular, com expansão animada, seleção arredondada e rótulos legíveis",
-			"Selo de preset reposicionado abaixo do nome da categoria para eliminar sobreposição e corte de texto",
-			"Título e descrição do cabeçalho lateral ajustados para permanecer dentro da caixa",
-			"Ações de inspecionar avatar, amizade e bloqueio minimizam o painel antes de abrir a interface nativa do Roblox",
-			"Espectador agora minimiza o painel e mostra um controle compacto independente para encerrar a câmera observadora",
-			"Lista Players ganhou avatares e cartões maiores, largura melhor distribuída e canvas sincronizado ao conteúdo real da lista",
-			"Escudo modal transparente bloqueia entradas no jogo atrás do painel enquanto a interface está aberta, sem bind global de toque",
-			"Temas Clássico e Carvão agora aplicam a paleta imediatamente, incluindo superfícies, ícones laterais e sub-abas",
-			"Botão Encerrar foi adicionado ao status da Home com confirmação por segundo toque",
-			"Ícone de coelho incorporado em PNG transparente otimizado e cache antigo da mascote removido após substituição",
-		} },
-		{ v = "7.9", items = {
-			"Home voltou a manter perfil, status do sistema e avisos em uma coluna fixa à direita, inclusive no layout de toque",
-			"HomeNav ficou apenas com Home, Players, Temas e Configurações; Geral, Perfis e Botão passaram para a navegação interna de Configurações",
-			"Tema Clássico restaura a paleta salmão/rosa/dourado; tema Carvão mantém a opção monocromática e ambos podem ser aplicados em tempo real",
-			"Sub-abas horizontais ganharam áreas maiores, cantos arredondados e expansão/recolhimento animados",
-			"Players não lista mais o próprio usuário; ping/plataforma foram removidos e o painel de ações permanece à direita",
-			"Lista Players ganhou linhas maiores e canvas calculado; a própria ScrollingFrame recebe gestos sem bind global de toque que interfira na câmera",
-			"Aba Amigos recebeu cartões, avatares, estados e botões com melhor hierarquia visual",
-			"Removida a captura global de toque do ContextActionService; gestos de jogo fora da lista permanecem sem interceptação",
-		} },
-		{ v = "7.8", items = {
-			"Interface atualizada para tema carvão/cinza inspirado em painéis Discord, sem azul dominante",
-			"Gotham passou a ser a família tipográfica principal em toda a interface",
-			"Ícones de categorias, sub-abas e cabeçalhos redesenhados em traço linear monocromático, incluindo Rede",
-			"Sub-abas horizontais agora expandem o nome apenas da página selecionada e recolhem as demais em ícones",
-			"Home mantém o perfil e o status em uma coluna fixa à direita também no celular",
-			"Home ganhou a sub-aba Players com lista dinâmica, busca e painel de ações locais",
-			"Recomendação duplicada de preset e dicas genéricas removidas da Home; status de HUD redundante removido",
-			"Amizade e bloqueio usam prompts oficiais do Roblox; espectador altera somente a câmera local",
-			"Miniaturas de jogadores usam cache por usuário e resolução para evitar requisições repetidas ao pesquisar",
-			"Fallback do ícone de Rede também foi desenhado para ambientes sem assets locais",
-			"Ping e plataforma de outros jogadores são marcados como indisponíveis quando o cliente não recebe esses dados",
-		} },
-		{ v = "7.7", items = {
-			"Emblema abstrato original em textura de giz substitui a mascote anterior na Home",
-			"Imagem transparente otimizada para 160 px e cache atualizado para evitar carregar a arte antiga",
-		} },
-		{ v = "7.6", items = {
-			"Oito ícones laterais redesenhados manualmente em estilo minimalista, com traço uniforme e maior área de leitura",
-			"Desempenho voltou ao ícone de batimento cardíaco e Áudio recebeu um headset minimalista",
-			"Botão flutuante voltou a usar apenas Sparkles, sem letra ou monograma, mantendo as animações",
-		} },
-		{ v = "7.5", items = {
-			"Camada visual consolidada: fallback lateral alinhado aos pictogramas e escala tipográfica centralizada para toque",
-			"Oito ícones laterais substituídos por pictogramas ilustrados, coloridos e com proporções consistentes",
-			"Imagens da mascote e dos ícones redimensionadas e comprimidas para reduzir o tamanho do script",
-			"Fallback vetorial do menu lateral alinhado aos mesmos oito conceitos dos ícones ilustrados",
-			"Referências de ícones sem uso removidas e arquivos antigos laterais/mascote limpos quando há suporte a delfile",
-		} },
-		{ v = "7.2", items = {
-			"Home redesenhada com métricas de FPS, ping médio e estabilidade em destaque",
-			"Atalhos da Home agora levam a recursos internos: HUD, Farm, Amigos e Botão flutuante",
-			"Idade da conta Roblox restaurada no perfil, exibindo os dias de existência da conta",
-			"Nova mascote em estilo coelho abstrato com textura de giz preto e branco",
-			"Símbolo Sparkles reforçado com um segundo brilho ornamental, sem usar uma letra S simples",
-			"Tipografia, descrições, dicas e avisos da Home ampliados para melhorar a leitura",
-		} },
-		{ v = "7.0", items = {
-			"Nova opção Anti-crash na aba Proteção: bloqueia spam de efeitos, sons e explosões",
-			"Novo CFly (Fly por CFrame) no Movement, com slider de velocidade próprio",
-		} },
-		{ v = "6.9", items = {
-			"Nova sub-aba Movement em EXPLOITS › Universal: WalkSpeed, Fly, Infinite Jump e NoClip",
-			"Sub-abas do Universal reordenadas: Visual, Movement e Câmera",
-			"Novo controle deslizante preciso: arraste, ajuste fino puxando para longe da barra, botões - e + e campo numérico",
-			"Novos ícones de movimento, voo, pulo e NoClip",
-		} },
-		{ v = "6.8", items = {
-			"Universal ganhou sub-abas próprias: Câmera e Visual",
-			"Opções de câmera (FOV, câmera sem colisão e zoom) saíram da aba Visual e agora ficam em EXPLOITS › Universal › Câmera",
-			"Destaque de jogadores virou Wallhack (ESP) e agora fica em EXPLOITS › Universal › Visual",
-			"Aba Visual ficou só com o ambiente: horário, céu, shaders, fullbright e galeria",
-			"Novo ícone de câmera",
-		} },
-		{ v = "6.7", items = {
-			"Destaque de jogadores agora aparece através das paredes e de longe",
-			"Aba EXPLOITS ganhou sub-abas horizontais: Universal e Murder",
-			"Murder em sub-aba própria, com ícone de faca e o script do Murder Mystery 2",
-			"Nova sub-aba Universal: as opções entram nas próximas versões",
-		} },
-		{ v = "6.6", items = {
-			"Botão flutuante sempre dentro da tela e sem o X pequeno: o botão abre e fecha",
-			"Arrastar a câmera por cima do HUD ou do botão não puxa mais eles junto",
-			"FFlags que não existem na sua versão do Roblox não aparecem mais",
-			"Servidor: reentrar, mais vazio e menor ping com mais compatibilidade e motivo do erro",
-			"Amigos online em qualquer experiência e convite direto para um amigo",
-			"Home nova com informações do seu aparelho e preset recomendado",
-		} },
-		{ v = "6.5.1", items = {
-			"Opções que seu executor não suporta ficam escondidas (sem lista cheia de Indisponível)",
-			"Quando algo falha, mostra o motivo real e gera um relatório em Configurações",
-			"Procura as funções do executor também no getgenv",
-		} },
-		{ v = "6.5", items = {
-			"Nova aba Rede: ping ao vivo, gráfico, ajustes por FFlag e limites por distância",
-			"Desbloqueio de FPS por FFlag e opções avançadas de executor",
-			"Presets Soft, Medium, High e Extreme (Extreme substitui o Potato)",
-			"Céus reais com várias opções e modo print que esconde tudo",
-			"Ícones desenhados e áreas de toque separadas (sem desligar sem querer)",
-			"Sistema de key e aviso de atualização",
-		} },
-		{ v = "6.4", items = {
-			"Áudio virou aba própria na lateral, sem ficar escondido",
-			"Ícones refeitos: cheios, arredondados e fáceis de reconhecer",
-			"Ícones também nas sub-abas horizontais",
-			"Print: esconder a interface para tirar pelo próprio celular",
-		} },
-		{ v = "6.3", items = {
-			"Menu lateral com 6 abas, ícones e botões maiores",
-			"Sub-abas horizontais dentro de Otimização, Personalizar, Servidor e Configurações",
-			"Nova sub-aba Amigos: quem está online, entrar no servidor e convidar",
-			"Perfis e botão flutuante agora ficam em Configurações (sem engrenagem no botão)",
-			"Troca de abas sem páginas encavaladas",
-		} },
-		{ v = "6.2", items = {
-			"Corrigido o erro \"Out of local registers\" no Delta e em outros executores",
-		} },
-		{ v = "6.1", items = {
-			"Modo leve no celular: a interface não usa mais CanvasGroup no mobile",
-			"Se algo der errado ao abrir, aparece um aviso na tela com o motivo",
-		} },
-		{ v = "6.0", items = {
-			"Aba Home com sua conta, Premium, servidor, desempenho e amigos jogando",
-			"Benchmark que monta presets Competitivo e Desempenho para cada jogo",
-			"Preset salvo por jogo, aplicado sozinho quando você entra",
-			"Aba Server: reentrar, menor ping, mais vazio e copiar link",
-			"Aba Visual: horário, céu, shaders, fullbright, FOV, câmera e destaque de jogadores",
-			"Galeria de visuais e print limpa segurando o botão flutuante",
-			"Aba Áudio: mixer, realce de passos e combate, equalizador e voice",
-			"Aba Proteção: anti-fling, anti-lag de efeitos e modo streamer",
-			"Engrenagem no botão flutuante: perfis, tamanho e opacidade",
-			"Distância de renderização, acessórios dos outros e FPS desbloqueado",
-			"Limpar memória, idioma Português/English e reset de fábrica",
-			"Correção para executores em que a interface não aparecia",
-		} },
-		{ v = "5.0", items = {
-			"Visual novo, tela de carregamento e animações",
-			"Ajustes com estado claro, busca e filtros",
-			"HUD personalizável e aba Configurações",
+		{ v = "1.0", items = {
+			"Nova etapa do Silly Optimizer: versão 1.0",
+			"Métricas da página Presets voltaram ao formato de barras verticais inspirado na aba Rede",
+			"Família tipográfica Builder Sans restaurada, com fallback compatível",
+			"Changelog histórico consolidado para iniciar a linha de versões 1.0",
 		} },
 	}
-	local m = Ext.modal(440, 460, C.Coral)
-	local tile = brandTile(m.card, 44, 13, 24)
-	tile.Position = UDim2.fromOffset(22, 22)
-	text({ Text = "Novidades", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(78, 22), Size = UDim2.new(1, -140, 0, 26), Parent = m.card })
-	text({ Text = "Silly Optimizer v" .. VERSION, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(78, 48), Size = UDim2.new(1, -140, 0, 16), Parent = m.card })
-	local scroll = make("ScrollingFrame", {
-		Position = UDim2.fromOffset(0, 84),
-		Size = UDim2.new(1, 0, 1, -146),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = C.Coral,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		Parent = m.card,
-	}, { pad(22, 0, 22, 10), list(Enum.FillDirection.Vertical, 8) })
-	local items = {}
-	local o = 0
 	for gi, group in ipairs(CHANGELOG) do
 		o += 1
 		local h = make("Frame", { LayoutOrder = o, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Parent = scroll })
@@ -13915,4 +13589,3 @@ if not okMain then
 		end
 	end)
 end
-
