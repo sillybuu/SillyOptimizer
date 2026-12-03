@@ -12924,6 +12924,55 @@ end
 
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
+	-- O changelog possui estado próprio: não depende de variáveis de outras páginas.
+	local o = 0
+	local items = {}
+	local m = Ext.modal(520, 430, C.Coral)
+	text({
+		Text = "NOVIDADES",
+		Font = F.Bold,
+		TextSize = 19,
+		TextColor3 = C.Text,
+		Position = UDim2.fromOffset(22, 18),
+		Size = UDim2.new(1, -70, 0, 28),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = m.card,
+	})
+	text({
+		Text = "O que mudou no Silly Optimizer",
+		Font = F.Medium,
+		TextSize = 12,
+		TextColor3 = C.Sub,
+		Position = UDim2.fromOffset(22, 47),
+		Size = UDim2.new(1, -44, 0, 20),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = m.card,
+	})
+	local scroll = make("ScrollingFrame", {
+		Name = "ChangelogList",
+		Position = UDim2.fromOffset(20, 78),
+		Size = UDim2.new(1, -40, 1, -142),
+		BackgroundColor3 = C.Surface,
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = C.Dim,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Parent = m.card,
+	}, { corner(12), stroke(C.Stroke, 1, 0) })
+	make("UIPadding", {
+		PaddingTop = UDim.new(0, 12),
+		PaddingBottom = UDim.new(0, 12),
+		PaddingLeft = UDim.new(0, 12),
+		PaddingRight = UDim.new(0, 12),
+		Parent = scroll,
+	})
+	make("UIListLayout", {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 7),
+		Parent = scroll,
+	})
 	local CHANGELOG = {
 		{ v = "1.0", items = {
 			"Nova etapa do Silly Optimizer: versão 1.0",
