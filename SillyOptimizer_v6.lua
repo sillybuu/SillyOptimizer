@@ -384,8 +384,8 @@ local EN = { -- EN_DICT
 	["Indisponível: precisa de executor (sethiddenproperty)"] = "Unavailable: needs an executor (sethiddenproperty)",
 	["Indisponível: precisa de executor (setfflag)"] = "Unavailable: needs an executor (setfflag)",
 	["AVANÇADO · EXECUTOR"] = "ADVANCED · EXECUTOR",
-	["EXPERIMENTAL · FFLAGS NÃO OFICIAIS"] = "EXPERIMENTAL · UNOFFICIAL FFLAGS",
-	["AJUSTES DE REDE · FFLAG"] = "NETWORK TWEAKS · FFLAG",
+	["FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"] = "EXPERIMENTAL · FPS & GRAPHICS FFLAGS",
+	["FFLAGS EXPERIMENTAIS · REDE"] = "EXPERIMENTAL · NETWORK FFLAGS",
 	["ALIVIAR O APARELHO"] = "LIGHTEN THE DEVICE",
 	["AO VIVO"] = "LIVE",
 	["REDE"] = "NETWORK",
@@ -2526,28 +2526,43 @@ Ext.run(function()
 		{ DFIntCSGLevelOfDetailSwitchingDistance = 0, DFIntCSGLevelOfDetailSwitchingDistanceL12 = 0,
 		  DFIntCSGLevelOfDetailSwitchingDistanceL23 = 0, DFIntCSGLevelOfDetailSwitchingDistanceL34 = 0 }))
 	table.insert(extra, ffOption("ff_grass", "Sem grama (forçado)", "Desliga a grama até em jogos que travam essa opção",
-		{ FIntFRMMinGrassDistance = 0, FIntFRMMaxGrassDistance = 0, FIntRenderGrassDetailStrands = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
+		{ FIntFRMMinGrassDistance = 0, FIntFRMMaxGrassDistance = 0, FIntRenderGrassDetailStrands = 0 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"))
 	table.insert(extra, ffOption("ff_shadows", "Sem sombras (forçado)", "Zera a intensidade de todas as sombras",
-		{ FIntRenderShadowIntensity = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
+		{ FIntRenderShadowIntensity = 0 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"))
 	table.insert(extra, ffOption("ff_voxel", "Congelar luz de voxel", "Para de recalcular a iluminação do mapa",
 		{ DFFlagDebugPauseVoxelizer = "true" }))
 	table.insert(extra, ffOption("ff_postfx", "Sem pós-processamento (forçado)", "Desliga bloom, blur e cor no motor",
-		{ FFlagDisablePostFx = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
+		{ FFlagDisablePostFx = "true" }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"))
 	table.insert(extra, ffOption("ff_lights", "Atualizar menos as luzes", "Luzes locais atualizam bem menos vezes",
-		{ FIntRenderLocalLightUpdatesMax = 1, FIntRenderLocalLightUpdatesMin = 1, FIntRenderLocalLightFadeInMs = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
+		{ FIntRenderLocalLightUpdatesMax = 1, FIntRenderLocalLightUpdatesMin = 1, FIntRenderLocalLightFadeInMs = 0 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"))
 	table.insert(extra, ffOption("ff_msaa", "Sem antisserrilhado", "Bordas um pouco serrilhadas, mais FPS",
 		{ FIntDebugForceMSAASamples = 1 }))
 	-- Flags experimentais fora da lista oficial publicada. Não entram em presets.
 	-- O efeito depende da versão do cliente; nomes aceitos pelo executor não garantem suporte do Roblox.
 	table.insert(extra, ffOption("ff_exp_prerender", "Pipeline de pré-renderização (teste)",
-		"Experimental: testa a mudança do agendamento de pré-renderização. Pode não ter efeito ou causar instabilidade.",
-		{ FFlagMovePrerender = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
+		"Experimental: testa mudanças no agendamento de pré-renderização usadas em listas comunitárias. Pode não ter efeito ou causar instabilidade.",
+		{ FFlagMovePrerender = "true", FFlagMovePrerenderV2 = "true" }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
+	table.insert(extra, ffOption("ff_exp_render_threads", "Renderização em múltiplas threads (teste)",
+		"Ativa verificações de renderização paralela compartilhadas pela comunidade. Pode não melhorar todos os processadores.",
+		{ FFlagDebugCheckRenderThreading = "true", FFlagRenderDebugCheckThreading2 = "true" }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
+	table.insert(extra, ffOption("ff_exp_runtime_concurrency", "Concorrência de tarefas (teste)",
+		"Usa um valor comunitário fixo de concorrência. O valor ideal depende do processador; compare ligado e desligado.",
+		{ DFIntRuntimeConcurrency = 4 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
+	table.insert(extra, ffOption("ff_exp_thread_limits", "Limites de threads (teste)",
+		"Aplica limites compartilhados em listas comunitárias. Não significa que o Roblox abrirá milhares de threads; pode não produzir ganho.",
+		{ FIntRuntimeMaxNumOfThreads = 2400, FIntTaskSchedulerThreadMin = 3 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
+	table.insert(extra, ffOption("ff_exp_preload_assets", "Pré-carregar mais recursos (teste)",
+		"Tenta antecipar o carregamento de mais assets. Pode reduzir esperas em jogos revisitados, mas aumenta uso de memória e não aumenta FPS diretamente.",
+		{ DFIntNumAssetsMaxToPreload = 9999999 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
+	table.insert(extra, ffOption("ff_exp_frame_buffer", "Buffer de quadros (teste)",
+		"Testa o valor 4 citado em listas comunitárias. Valores baixos podem deixar o movimento de outros jogadores irregular.",
+		{ DFIntMaxFrameBufferSize = 4 }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
 	table.insert(extra, ffOption("ff_exp_gpu_culling", "Culling de luz pela GPU (teste)",
 		"Experimental: tenta transferir parte da seleção de luzes para a GPU. Pode causar artefatos ou piorar o desempenho.",
-		{ FFlagFastGPULightCulling3 = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
+		{ FFlagFastGPULightCulling3 = "true" }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
 	table.insert(extra, ffOption("ff_exp_lowmem_mips", "Texturas reduzidas em pouca memória (teste)",
 		"Experimental: tenta evitar mipmaps de alta resolução em dispositivos com pouca memória. O ganho em PC não é garantido.",
-		{ DFFlagSkipHighResolutiontextureMipsOnLowMemoryDevices = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
+		{ DFFlagSkipHighResolutiontextureMipsOnLowMemoryDevices = "true" }, "FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS", true))
 	for _, opt in ipairs(extra) do
 		table.insert(OPTIONS, opt)
 	end
@@ -4620,8 +4635,8 @@ end)
 Ext.run(function()
 	local function ffNet(id, title, desc, flags)
 		return {
-			id = id, cat = "AJUSTES DE REDE · FFLAG", tab = "network", title = title, exec = true,
-			desc = desc, ffFlags = flags,
+			id = id, cat = "FFLAGS EXPERIMENTAIS · REDE", tab = "network", title = title, exec = true,
+			desc = desc, ffFlags = flags, noPreset = true,
 			locked = Ext.FF.count(flags) == 0,
 			custom = {
 				on = function()
@@ -4888,16 +4903,24 @@ Ext.run(function()
 		return v .. " studs"
 	end
 	G.NETWORK_OPTIONS = {
-		ffNet("net_route", "Otimizar rede", "Liga as otimizações de rede internas do Roblox (experimental)",
-			{ FFlagOptimizeNetwork = "true", FFlagOptimizeNetworkRouting = "true", FFlagOptimizeNetworkTransport = "true", FFlagOptimizeServerTickRate = "true" }),
-		ffNet("net_mtu", "Pacotes menores", "Pode reduzir travadas em Wi-Fi ou 4G instável (experimental)",
+		ffNet("net_route", "Roteamento e atualização do servidor", "Combina flags comunitárias de transporte, roteamento e frequência de atualização. Não encurta a rota física até o servidor.",
+			{ FFlagOptimizeNetwork = "true", FFlagOptimizeNetworkRouting = "true", FFlagOptimizeNetworkTransport = "true", FFlagOptimizeServerTickRate = "true", DFIntServerPhysicsUpdateRate = 60, DFIntServerTickRate = 60 }),
+		ffNet("net_mtu", "Tamanho dos pacotes (MTU 900)", "Testa MTU menor. Um valor inadequado pode aumentar fragmentação, perda de pacotes ou falhas de conexão.",
 			{ DFIntConnectionMTUSize = 900 }),
-		ffNet("net_resend", "Reenvio rápido de pacotes", "Recupera mais rápido quando um pacote se perde (experimental)",
-			{ FIntRakNetResendBufferArrayLength = 128, DFIntRakNetLoopMs = 1 }),
-		ffNet("net_ping", "Ping medido mais vezes", "O jogo reage mais rápido a mudanças de conexão (experimental)",
-			{ DFIntRaknetBandwidthPingSendEveryXSeconds = 1, DFIntOptimizePingThreshold = 50 }),
-		ffNet("net_update", "Jogadores atualizados mais rápido", "Movimento dos outros mais fluido (experimental)",
+		ffNet("net_resend", "Buffer e reenvio de pacotes", "Altera buffer e ciclo de reenvio RakNet. Pode aumentar uso de CPU ou piorar a conexão.",
+			{ FIntRakNetResendBufferArrayLength = 128, DFIntRakNetLoopMs = 1, DFIntRakNetResendRttMultiple = 1 }),
+		ffNet("net_ping", "Medição e limite de ping", "Altera parâmetros internos de medição. Não reduz a latência física da sua rota.",
+			{ DFIntRaknetBandwidthPingSendEveryXSeconds = 1, DFIntOptimizePingThreshold = 50, DFIntRaknetBandwidthInfluxHundredthsPercentageV2 = 10000 }),
+		ffNet("net_update", "Atualização de jogadores", "Altera frequência e fila de atualização dos personagens. Pode aumentar tráfego ou carga do cliente.",
 			{ DFIntPlayerNetworkUpdateRate = 60, DFIntPlayerNetworkUpdateQueueSize = 20 }),
+		ffNet("net_prediction", "Previsão e tolerância de rede", "Parâmetros comunitários de previsão. O efeito e os valores ideais não são confirmados pela Roblox.",
+			{ DFIntNetworkPrediction = 120, DFIntNetworkLatencyTolerance = 1, DFIntMinimalNetworkPrediction = 0.1 }),
+		ffNet("net_packet_queue", "Fila e processamento de pacotes", "Mexe nos limites internos de processamento e na fila de replicação. Pode aumentar carga de CPU ou causar instabilidade.",
+			{ DFIntLargePacketQueueSizeCutoffMB = 1000, DFIntMaxProcessPacketsJobScaling = 10000, DFIntMaxProcessPacketsStepsAccumulated = 0, DFIntMaxProcessPacketsStepsPerCyclic = 5000, DFIntMegaReplicatorNetworkQualityProcessorUnit = 10 }),
+		ffNet("net_packet_codec", "Limites de pacotes do codec", "Altera limites internos de pacotes recebidos e quadros enviados. Valores excessivos podem aumentar consumo de recursos.",
+			{ DFIntCodecMaxIncomingPackets = 100, DFIntCodecMaxOutgoingFrames = 10000 }),
+		ffNet("net_loop_wait", "Espera dos ciclos de rede", "Altera tempos de espera dos ciclos de recebimento e atualização. Pode não ter efeito ou piorar a resposta.",
+			{ DFIntWaitOnRecvFromLoopEndedMS = 100, DFIntWaitOnUpdateNetworkLoopEndedMS = 100 }),
 
 		{ id = "far_anim", cat = "ALIVIAR O APARELHO", tab = "network", title = "Animações só de perto",
 		  desc = "Quem está longe fica parado até chegar perto",
@@ -4931,7 +4954,7 @@ Ext.run(function()
 		  custom = { on = fxOn, off = fxOff } },
 
 		{ id = "auto_server", cat = "SERVIDOR", tab = "network", title = "Trocar de servidor se o ping passar de",
-		  desc = Env.studio and "Indisponível no Studio" or "Depois de 30 s com ping alto, entra num servidor melhor",
+		  desc = Env.studio and "Indisponível no Studio" or "Após 30 s de ping alto, tenta entrar em servidor com ping estimado menor; não garante melhora",
 		  choices = { 150, 200, 300 }, choiceIndex = 2,
 		  fmt = function(v)
 			  return v .. " ms"
@@ -6426,8 +6449,9 @@ function Ext.buildMotif(page, tab)
 end
 
 -- Cabeçalho original das páginas: faixa colorida integral, sem cartão ou ícone encaixotado.
-local function buildPageHeader(page, tab, grouped, topOffset)
-	local headY = grouped and -18 or 0
+local function buildPageHeader(page, tab, topOffset)
+	-- Todas as páginas usam a mesma hierarquia do cabeçalho da aba Áudio.
+	-- A barra de subabas já ocupa o espaço acima da página; o cabeçalho não precisa ser comprimido.
 	make("Frame", {
 		Position = UDim2.fromOffset(0, topOffset),
 		Size = UDim2.new(1, 0, 0, 176),
@@ -6438,28 +6462,26 @@ local function buildPageHeader(page, tab, grouped, topOffset)
 		make("UIGradient", {
 			Rotation = 90,
 			Color = ColorSequence.new(tab.accent:Lerp(C.White, 0.08), tab.accent),
-			Transparency = NumberSequence.new(grouped and 0.82 or 0.78, 1),
+			Transparency = NumberSequence.new(0.78, 1),
 		}),
 	})
 
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab)
-	motif.Position = UDim2.new(1, -24, 0, topOffset + 18 + headY)
-	if not grouped then
-		text({
-			Text = tab.kicker,
-			Font = F.Bold,
-			TextSize = 11,
-			TextColor3 = tab.accent,
-			Position = UDim2.fromOffset(24, topOffset + 22),
-			Size = UDim2.new(1, -180, 0, 14),
-			Parent = page,
-		})
-	end
+	motif.Position = UDim2.new(1, -24, 0, topOffset + 18)
+	text({
+		Text = tab.kicker,
+		Font = F.Bold,
+		TextSize = 11,
+		TextColor3 = tab.accent,
+		Position = UDim2.fromOffset(24, topOffset + 22),
+		Size = UDim2.new(1, -180, 0, 14),
+		Parent = page,
+	})
 	local titleLabel = text({
 		Text = tab.title,
 		Font = F.Heavy,
 		TextSize = 25,
-		Position = UDim2.fromOffset(24, topOffset + 38 + headY),
+		Position = UDim2.fromOffset(24, topOffset + 38),
 		Size = UDim2.new(1, -170, 0, 30),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
@@ -6468,12 +6490,12 @@ local function buildPageHeader(page, tab, grouped, topOffset)
 		Text = tab.sub,
 		TextSize = 13,
 		TextColor3 = C.Sub,
-		Position = UDim2.fromOffset(24, topOffset + 68 + headY),
+		Position = UDim2.fromOffset(24, topOffset + 68),
 		Size = UDim2.new(1, -60, 0, 16),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
-	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H + headY
+	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H
 end
 
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
@@ -6814,7 +6836,7 @@ for i, tab in ipairs(TABS) do
 		-- Players/Temas ficam abaixo da barra Home; Configurações fica abaixo das duas barras.
 		local headerTop = isSettingsPage and (G.SUB_Y + G.SUBBAR_H + G.SUBBAR_GAP)
 			or (isHomeGroup and G.SUB_Y) or 0
-		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, grouped, headerTop)
+		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
 
@@ -7544,17 +7566,14 @@ end)
 G.fpsValue, G.frameMs = 60, 16.7
 
 local function getPing()
-	local ok, v = pcall(function()
-		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-	end)
-	if ok and type(v) == "number" and v > 0 then
-		return v
-	end
-	local ok2, p = pcall(function()
+	-- GetNetworkPing é a API pública de latência RTT do LocalPlayer.
+	-- Evita depender de StatsItem:GetValue(), que tem segurança Plugin e pode
+	-- retornar outra métrica (Data Ping), misturando medidas diferentes no histórico.
+	local ok, ping = pcall(function()
 		return LocalPlayer:GetNetworkPing() * 1000
 	end)
-	if ok2 and type(p) == "number" and p > 0 then
-		return p
+	if ok and type(ping) == "number" and ping == ping and ping > 0 and ping < math.huge then
+		return ping
 	end
 	return nil
 end
@@ -8683,6 +8702,8 @@ G.OVERLAYS = {
 	{ id = "stability", label = "ESTABILIDADE", title = "Lag do servidor", desc = "Mostra se a conexão com o servidor está oscilando", default = false },
 	{ id = "ram", label = "RAM", title = "Memória", desc = "Memória usada pelo Roblox", default = false },
 	{ id = "frametime", label = "QUADRO", title = "Tempo de quadro", desc = "Milissegundos por quadro", default = false },
+	{ id = "cpu", label = "CPU", title = "CPU", desc = "Tempo de processamento da CPU por quadro (ms), não percentual de uso", default = false },
+	{ id = "gpu", label = "GPU", title = "GPU", desc = "Tempo de processamento da GPU por quadro (ms), não percentual de uso", default = false },
 	{ id = "players", label = "JOGADORES", title = "Jogadores", desc = "Pessoas no servidor", default = false },
 	{ id = "preset", label = "PRESET", title = "Preset ativo", desc = "Qual preset está aplicado", default = false },
 	{ id = "clock", label = "HORA", title = "Horário", desc = "Hora local", default = false },
@@ -8831,6 +8852,14 @@ local function updateHud()
 		texts.ram = hudLine("RAM", okm and (fmtNum(mem) .. " MB") or "—")
 	end
 	texts.frametime = hudLine(T("QUADRO"), string.format("%.1f ms", G.frameMs))
+	if G.OverlayOn.cpu then
+		local okCpu, cpuMs = pcall(function() return Stats.RenderCPUFrameTime * 1000 end)
+		texts.cpu = hudLine("CPU", okCpu and type(cpuMs) == "number" and cpuMs == cpuMs and cpuMs >= 0 and cpuMs < math.huge and string.format("%.1f ms", cpuMs) or "—")
+	end
+	if G.OverlayOn.gpu then
+		local okGpu, gpuMs = pcall(function() return Stats.RenderGPUFrameTime * 1000 end)
+		texts.gpu = hudLine("GPU", okGpu and type(gpuMs) == "number" and gpuMs == gpuMs and gpuMs >= 0 and gpuMs < math.huge and string.format("%.1f ms", gpuMs) or "—")
+	end
 	texts.players = hudLine(T("JOGADORES"), #Players:GetPlayers() .. "/" .. Players.MaxPlayers)
 	texts.preset = hudLine("PRESET", State.preset and State.preset.name or T("nenhum"), State.preset and State.preset.accent or C.Dim)
 	if G.OverlayOn.clock then
@@ -10554,16 +10583,17 @@ Ext.run(function()
 	end
 
 	-- cartão ao vivo: ping grande, oscilação, dados e gráfico
-	local live = Ext.card(body, nextOrder(), 150)
+	local live = Ext.card(body, nextOrder(), 174)
 	live.BackgroundColor3 = C.Surface:Lerp(A, 0.05)
-	text({ Text = "AO VIVO", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(200, 14), Parent = live })
+	text({ Text = "PING DE REDE · AO VIVO", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(220, 14), Parent = live })
 	local pingRow = make("Frame", { Position = UDim2.fromOffset(16, 30), Size = UDim2.new(0.5, -16, 0, 46), BackgroundTransparency = 1, Parent = live },
 		{ list(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Bottom) })
 	local pingBig = text({ LayoutOrder = 1, Text = "—", Font = F.Heavy, TextSize = 40, Size = UDim2.fromOffset(0, 46), AutomaticSize = Enum.AutomaticSize.X, Parent = pingRow })
 	text({ LayoutOrder = 2, Text = "ms", Font = F.Bold, TextSize = 14, TextColor3 = C.Sub, Size = UDim2.fromOffset(30, 26), Parent = pingRow })
 	local stabL = text({ Text = "", Font = F.Bold, TextSize = 13, Position = UDim2.fromOffset(18, 80), Size = UDim2.new(0.5, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = live })
-	local dataL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 100), Size = UDim2.new(0.5, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = live })
+	local dataL = text({ Text = "", TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 100), Size = UDim2.new(0.5, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = live })
 	local avgL = text({ Text = "", TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 120), Size = UDim2.new(0.5, -18, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = live })
+	local physicsL = text({ Text = "", TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 140), Size = UDim2.new(0.5, -18, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = live })
 	local graph = make("Frame", {
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -18, 1, -18),
@@ -10577,7 +10607,7 @@ Ext.run(function()
 		bars[i] = make("Frame", { LayoutOrder = i, Size = UDim2.new(1 / BARS, -2, 0.05, 0), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = graph }, { corner(2) })
 	end
 
-	local act = Row(body, nextOrder(), { title = "Achar servidor com ping menor", desc = "Busca na lista do Roblox e entra no mais rápido", accent = A, rightWidth = 140, pressable = false })
+	local act = Row(body, nextOrder(), { title = "Buscar servidor por ping estimado", desc = "Ordena pelo valor em cache da lista pública; não mede sua latência antes de entrar", accent = A, rightWidth = 140, pressable = false })
 	Button(act.frame, { text = "Procurar", style = "filled", accent = A, size = UDim2.fromOffset(110, 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -16, 0.5, 0) }).Activated:Connect(function()
 		if Ext.searchServers then
 			Ext.searchServers("ping")
@@ -10608,8 +10638,8 @@ Ext.run(function()
 	end
 	text({
 		LayoutOrder = nextOrder(),
-		Text = "Nenhum script diminui a distância até o servidor. Os ajustes de rede (FFlag) são experimentais: ajudam em conexões instáveis, mas o efeito varia por jogo e aparelho.",
-		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
+		Text = "Nenhum ajuste local encurta a rota até o servidor. Esconder jogadores, pausar animações e desligar efeitos distantes reduz apenas trabalho visual local; não reduz necessariamente os dados recebidos. FFlags de rede são experimentais e podem não ter efeito.",
+		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 42), Parent = body,
 	})
 
 	local function pingColor(p)
@@ -10622,14 +10652,15 @@ Ext.run(function()
 		local st, sc, jitter = Ext.stability()
 		stabL.Text = st .. (jitter and jitter > 0 and ("  ·  " .. T("oscilação") .. " " .. math.floor(jitter + 0.5) .. " ms") or "")
 		stabL.TextColor3 = sc
-		local okR, recv = pcall(function()
-			return Stats.DataReceiveKbps
-		end)
-		local okS, send = pcall(function()
-			return Stats.DataSendKbps
-		end)
-		dataL.Text = T("Recebendo") .. " " .. (okR and string.format("%.1f", recv) or "—") .. " KB/s  ·  "
-			.. T("Enviando") .. " " .. (okS and string.format("%.1f", send) or "—") .. " KB/s"
+		local function readRate(property)
+			local ok, value = pcall(function() return Stats[property] end)
+			if ok and type(value) == "number" and value == value and value >= 0 and value < math.huge then
+				return string.format("%.1f", value)
+			end
+			return "—"
+		end
+		dataL.Text = T("Dados") .. " ↓" .. readRate("DataReceiveKbps") .. "  ↑" .. readRate("DataSendKbps") .. " KB/s"
+		physicsL.Text = T("Física") .. " ↓" .. readRate("PhysicsReceiveKbps") .. "  ↑" .. readRate("PhysicsSendKbps") .. " KB/s"
 		local base = Ext.pingBase or { sum = 0, n = 0 }
 		local n = base.n + (Ext.sessionPingN or 0)
 		avgL.Text = n > 0 and (T("Média neste jogo") .. ": " .. math.floor((base.sum + (Ext.sessionPingSum or 0)) / n + 0.5) .. " ms") or ""
@@ -10865,7 +10896,7 @@ Ext.run(function()
 			end)
 			text({ Text = "#" .. k, Font = F.Heavy, TextSize = 14, TextColor3 = A, Position = UDim2.fromOffset(14, 0), Size = UDim2.new(0, 34, 1, 0), Parent = row })
 			local pv = validPing(sv)
-			local pingTxt = pv and (math.floor(pv + 0.5) .. " ms") or "— ms"
+			local pingTxt = pv and (math.floor(pv + 0.5) .. " ms est.") or "— ms"
 			text({ Text = pingTxt .. "  ·  " .. sv.playing .. "/" .. sv.maxPlayers .. " " .. T("jogadores"), Font = F.Bold, TextSize = 13, Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -170, 1, 0), Parent = row })
 			local btn = Button(row, { text = "Entrar", style = "filled", accent = A, size = UDim2.fromOffset(92, 30), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -8, 0.5, 0), textSize = 12 })
 			local dead = false
@@ -10912,7 +10943,7 @@ Ext.run(function()
 				toast(err or T("Não foi possível listar os servidores"), C.Warn)
 				return
 			end
-			local title = kind == "ping" and "SERVIDORES COM MENOR PING" or "SERVIDORES MAIS VAZIOS"
+			local title = kind == "ping" and "MENOR PING ESTIMADO · LISTA PÚBLICA" or "SERVIDORES MAIS VAZIOS"
 			if #servers == 0 then
 				showResults(title, servers, autoJoin)
 				toast(T("Nenhum outro servidor com vaga agora"), C.Sub)
@@ -10939,7 +10970,14 @@ Ext.run(function()
 			end
 			showResults(title, servers, autoJoin)
 			if autoJoin then
-				join(servers[1])
+				if kind == "ping" and not validPing(servers[1]) then
+					toast(T("Sem ping estimado confiável; escolha um servidor manualmente"), C.Warn)
+				else
+					if kind == "ping" then
+						toast(T("Entrando pelo menor ping estimado; o resultado real pode variar"), C.Warn)
+					end
+					join(servers[1])
+				end
 			else
 				toast(T("Escolha um servidor na lista abaixo"), A)
 			end
@@ -10967,7 +11005,7 @@ Ext.run(function()
 				teleport(game.PlaceId, game.JobId)
 			end
 		end },
-		{ "Menor ping", "Procura o servidor mais rápido para você", function()
+		{ "Menor ping", "Ordena por ping estimado da lista pública, não pela sua latência real", function()
 			search("ping", false)
 		end },
 		{ "Mais vazio", "Entra no servidor com menos gente", function()
@@ -11022,7 +11060,7 @@ Ext.run(function()
 
 	text({
 		LayoutOrder = 4,
-		Text = "A lista de servidores vem do próprio Roblox. O ping de cada servidor é uma estimativa. Ao trocar de servidor o painel abre sozinho de novo quando o executor permite.",
+		Text = "A lista de servidores vem do próprio Roblox. O ping exibido é um valor estimado/em cache, não uma medição da sua conexão com aquele servidor. Ao trocar de servidor o painel abre sozinho de novo quando o executor permite.",
 		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
 	})
 
@@ -14049,3 +14087,4 @@ if not okMain then
 		end
 	end)
 end
+
