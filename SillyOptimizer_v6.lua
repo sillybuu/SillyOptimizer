@@ -133,16 +133,16 @@ local function rgb(r, g, b)
 end
 
 local C = {
-	Bg = rgb(13, 13, 19),
-	Side = rgb(19, 19, 28),
-	Surface = rgb(27, 27, 39),
-	Surface2 = rgb(39, 39, 54),
-	Stroke = rgb(57, 55, 75),
+	Bg = rgb(35, 36, 40),       -- Discord dark neutral (#232428)
+	Side = rgb(43, 45, 49),     -- Discord secondary (#2B2D31)
+	Surface = rgb(49, 51, 56),  -- Discord main surface (#313338)
+	Surface2 = rgb(57, 60, 66), -- raised surface, neutral graphite
+	Stroke = rgb(72, 75, 82),   -- neutral outline for clearer separation
 	Text = rgb(246, 244, 249),
-	Sub = rgb(190, 187, 202),
-	Dim = rgb(139, 136, 154),
-	Off = rgb(67, 65, 82),
-	Ink = rgb(45, 24, 35),
+	Sub = rgb(197, 199, 206),
+	Dim = rgb(151, 154, 163),
+	Off = rgb(75, 78, 86),
+	Ink = rgb(45, 38, 40),
 	White = rgb(255, 255, 255),
 	Black = rgb(0, 0, 0),
 
@@ -7460,7 +7460,7 @@ Ext.run(function()
 		-- O traçado usa amostras reais de G.fpsValue, capturadas enquanto esta aba está ativa.
 		local compare = make("Frame", {
 			LayoutOrder = 1,
-			Size = UDim2.new(1, 0, 0, 120),
+			Size = UDim2.new(1, 0, 0, 144),
 			BackgroundColor3 = C.Surface,
 			BorderSizePixel = 0,
 			Parent = body,
@@ -7472,7 +7472,7 @@ Ext.run(function()
 			Size = UDim2.new(1, -34, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = compare })
 
 		local valueRow = make("Frame", {
-			Position = UDim2.fromOffset(16, 43), Size = UDim2.new(0.45, -14, 0, 64),
+			Position = UDim2.fromOffset(16, 48), Size = UDim2.new(0.45, -14, 0, 78),
 			BackgroundTransparency = 1, Parent = compare,
 		}, { list(Enum.FillDirection.Horizontal, 7, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
 		local beforeBox = make("Frame", {
@@ -7497,13 +7497,13 @@ Ext.run(function()
 			Position = UDim2.fromOffset(9, 46), Size = UDim2.new(1, -16, 0, 10), TextTruncate = Enum.TextTruncate.AtEnd, Parent = currentBox })
 
 		local plot = make("Frame", {
-			Position = UDim2.new(0.47, 0, 0, 43), Size = UDim2.new(0.53, -16, 0, 64),
+			Position = UDim2.new(0.47, 0, 0, 40), Size = UDim2.new(0.53, -16, 0, 94),
 			BackgroundTransparency = 1, ClipsDescendants = true, Parent = compare,
 		})
 		-- Histórico compacto em barras verticais, no mesmo estilo visual do gráfico da aba Rede.
 		-- As leituras continuam vindo do frame-time real, sem fabricar valores.
-		local GRAPH_SAMPLE_INTERVAL = 0.10
-		local BAR_COUNT = 24
+		local GRAPH_SAMPLE_INTERVAL = 0.24
+		local BAR_COUNT = 18
 		local liveSamples = {}
 		local sampleAccumulator = 0
 		local smoothedFrameTime = nil
@@ -7532,18 +7532,17 @@ Ext.run(function()
 		local function updateFpsBars()
 			local count = #liveSamples
 			local maxFps = 120
-			for _, value in ipairs(liveSamples) do maxFps = math.max(maxFps, value) end
 			local offset = BAR_COUNT - count
 			for i = 1, BAR_COUNT do
 				local value = liveSamples[i - offset]
 				local bar = fpsBars[i]
-				local height = value and math.clamp(value / maxFps, 0.08, 1) or 0.05
+				local height = value and math.clamp(value / maxFps, 0.14, 1) or 0.08
 				local color = value and graphFpsColor(value) or C.Surface2
 				bar.BackgroundColor3 = color
 				bar.BackgroundTransparency = value and (i == BAR_COUNT and 0 or 0.28) or 0.55
 				local targetSize = UDim2.new(1 / BAR_COUNT, -2, height, 0)
 				if value then
-					tween(bar, 0.12, { Size = targetSize, BackgroundColor3 = color })
+					tween(bar, 0.34, { Size = targetSize, BackgroundColor3 = color })
 				else
 					bar.Size = targetSize
 				end
@@ -7587,10 +7586,11 @@ Ext.run(function()
 			if not smoothedFrameTime then
 				smoothedFrameTime = frameDt
 			else
-				local alpha = 1 - math.exp(-frameDt / 0.30)
+				local alpha = 1 - math.exp(-frameDt / 0.70)
 				smoothedFrameTime += (frameDt - smoothedFrameTime) * alpha
 			end
 			local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
+			liveFps = math.floor(liveFps / 2 + 0.5) * 2
 			sampleAccumulator += dt
 			if sampleAccumulator >= GRAPH_SAMPLE_INTERVAL then
 				sampleAccumulator %= GRAPH_SAMPLE_INTERVAL
