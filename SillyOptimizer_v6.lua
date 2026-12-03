@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v8.4
+	Silly Optimizer  ·  v8.5
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "8.4"
+local VERSION = "8.5"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -197,7 +197,7 @@ local Prefs = {
 	hiddenPresets = {},
 	lastVersion = "",
 	keyOk = "",
-	theme = "classic", -- "classic" = paleta pastel original; "charcoal" = cinza monocromático
+	theme = "classic", -- "classic", "charcoal" ou "glass"
 }
 
 -- leitura antecipada do arquivo salvo (idioma e preferências valem já na montagem)
@@ -237,12 +237,21 @@ local CHARCOAL_PALETTE = {
 	Rose = rgb(190, 187, 193), Blush = rgb(202, 198, 200), Terra = rgb(185, 181, 178),
 	Coral = rgb(211, 190, 185), Good = rgb(127, 207, 160), Warn = rgb(224, 132, 121),
 }
-local THEME_PALETTES = { classic = CLASSIC_PALETTE, charcoal = CHARCOAL_PALETTE }
-if Prefs.theme == "charcoal" then
-	for key, value in pairs(CHARCOAL_PALETTE) do C[key] = value end
-end
-local INITIAL_THEME = Prefs.theme == "charcoal" and "charcoal" or "classic"
+local LIQUID_PALETTE = {
+	Bg = rgb(8, 10, 17), Side = rgb(13, 16, 26), Surface = rgb(22, 27, 40),
+	Surface2 = rgb(34, 41, 58), Stroke = rgb(96, 111, 140), Text = rgb(246, 248, 255),
+	Sub = rgb(190, 199, 218), Dim = rgb(143, 155, 180), Off = rgb(77, 89, 113), Ink = rgb(13, 18, 29),
+	White = CLASSIC_PALETTE.White, Black = CLASSIC_PALETTE.Black,
+	Salmon = rgb(171, 191, 232), Peach = rgb(169, 199, 233), Gold = rgb(226, 210, 168),
+	Pink = rgb(198, 188, 239), Apricot = rgb(179, 199, 232), Butter = rgb(229, 220, 188),
+	Rose = rgb(198, 187, 232), Blush = rgb(211, 198, 239), Terra = rgb(183, 190, 208),
+	Coral = rgb(176, 199, 245), Good = CLASSIC_PALETTE.Good, Warn = CLASSIC_PALETTE.Warn,
+}
+local THEME_PALETTES = { classic = CLASSIC_PALETTE, charcoal = CHARCOAL_PALETTE, glass = LIQUID_PALETTE }
+if not THEME_PALETTES[Prefs.theme] then Prefs.theme = "classic" end
+local INITIAL_THEME = Prefs.theme
 local CURRENT_THEME = INITIAL_THEME
+for key, value in pairs(THEME_PALETTES[INITIAL_THEME]) do C[key] = value end
 G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
 G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
 
@@ -1548,15 +1557,108 @@ G.InputShield = make("TextButton", {
 -- Registro leve dos elementos que realmente participam da troca de tema.
 -- A tabela usa chaves fracas para não reter objetos de UI já destruídos.
 G.ThemeRegistry = setmetatable({}, { __mode = "k" })
+G.GlassOriginalTransparency = setmetatable({}, { __mode = "k" })
+G.GlassOriginalStrokeTransparency = setmetatable({}, { __mode = "k" })
+
+local function glassRoleTransparency(color)
+	if typeof(color) ~= "Color3" then return nil end
+	local roles = {
+		{ color = C.Bg, alpha = 0.18 },
+		{ color = C.Side, alpha = 0.24 },
+		{ color = C.Surface, alpha = 0.30 },
+		{ color = C.Surface2, alpha = 0.39 },
+	}
+	local best, alpha = math.huge, nil
+	for _, role in ipairs(roles) do
+		local r, g, b = color.R - role.color.R, color.G - role.color.G, color.B - role.color.B
+		local distance = math.sqrt(r * r + g * g + b * b)
+		if distance < best then best, alpha = distance, role.alpha end
+	end
+	return best <= 0.13 and alpha or nil
+end
+
+local function applyGlassAppearance(instance)
+	if Prefs.theme ~= "glass" then return end
+	if instance:IsA("GuiObject") and instance.BackgroundTransparency < 0.99 then
+		local alpha = glassRoleTransparency(instance.BackgroundColor3)
+		if alpha then
+			if G.GlassOriginalTransparency[instance] == nil then
+				G.GlassOriginalTransparency[instance] = instance.BackgroundTransparency
+			end
+			instance.BackgroundTransparency = alpha
+		end
+	elseif instance:IsA("UIStroke") then
+		if G.GlassOriginalStrokeTransparency[instance] == nil then
+			G.GlassOriginalStrokeTransparency[instance] = instance.Transparency
+		end
+		instance.Transparency = math.max(instance.Transparency, 0.32)
+	end
+end
+
+local function restoreGlassAppearance()
+	for instance, transparency in pairs(G.GlassOriginalTransparency) do
+		if instance.Parent then pcall(function() instance.BackgroundTransparency = transparency end) end
+	end
+	for instance, transparency in pairs(G.GlassOriginalStrokeTransparency) do
+		if instance.Parent then pcall(function() instance.Transparency = transparency end) end
+	end
+	table.clear(G.GlassOriginalTransparency)
+	table.clear(G.GlassOriginalStrokeTransparency)
+end
+
 local function registerThemeObject(instance)
 	if instance:IsA("GuiObject") or instance:IsA("UIStroke") or instance:IsA("UIGradient") then
 		G.ThemeRegistry[instance] = true
+		applyGlassAppearance(instance)
 	end
 end
 for _, descendant in ipairs(Gui:GetDescendants()) do
 	registerThemeObject(descendant)
 end
 track(Gui.DescendantAdded:Connect(registerThemeObject))
+
+-- BlurEffect nativo do Roblox: existe apenas no tema Liquid Glass e enquanto a janela está aberta.
+local function syncLiquidBlur(shouldBeActive)
+	local active = Prefs.theme == "glass" and shouldBeActive == true and not Destroyed
+	G.LiquidBlurSerial = (G.LiquidBlurSerial or 0) + 1
+	local serial = G.LiquidBlurSerial
+	if G.LiquidBlurTween then
+		pcall(function() G.LiquidBlurTween:Cancel() end)
+		G.LiquidBlurTween = nil
+	end
+	if active then
+		if not G.LiquidBlur or not G.LiquidBlur.Parent then
+			local ok, effect = pcall(function()
+				local blur = Instance.new("BlurEffect")
+				blur.Name = "SillyOptimizerLiquidGlassBlur"
+				blur.Size = 0
+				blur.Enabled = true
+				blur.Parent = Lighting
+				return blur
+			end)
+			if ok then G.LiquidBlur = effect end
+		end
+		if G.LiquidBlur and G.LiquidBlur.Parent then
+			G.LiquidBlur.Enabled = true
+			local target = Env.lite and 4 or 7
+			pcall(function()
+				G.LiquidBlurTween = TweenService:Create(G.LiquidBlur, TweenInfo.new(0.2, EASE.Quad, DIR.Out), { Size = target })
+				G.LiquidBlurTween:Play()
+			end)
+		end
+	elseif G.LiquidBlur and G.LiquidBlur.Parent then
+		local effect = G.LiquidBlur
+		pcall(function()
+			G.LiquidBlurTween = TweenService:Create(effect, TweenInfo.new(0.18, EASE.Quad, DIR.Out), { Size = 0 })
+			G.LiquidBlurTween:Play()
+		end)
+		task.delay(0.2, function()
+			if G.LiquidBlurSerial == serial and effect.Parent and (Prefs.theme ~= "glass" or not G.isOpen or Destroyed) then
+				effect.Enabled = false
+			end
+		end)
+	end
+end
 -- se o lugar escolhido não desenha a interface, usa o PlayerGui
 RunService.Heartbeat:Wait()
 if Gui.AbsoluteSize.X < 2 and Gui.Parent ~= LocalPlayer:FindFirstChildOfClass("PlayerGui") then
@@ -6637,6 +6739,7 @@ function Ext.subBar(cfg)
 	function api.Set(i, instant)
 		i = math.clamp(tonumber(i) or 1, 1, n)
 		api.index = i
+		pill.Visible = true
 		local d = instant and 0 or 0.42
 		local xPos = 0
 		for k, it in ipairs(items) do
@@ -6662,6 +6765,22 @@ function Ext.subBar(cfg)
 			xPos += w
 		end
 	end
+	function api.Clear(instant)
+		api.index = 0
+		pill.Visible = false
+		local d = instant and 0 or 0.28
+		local xPos = 0
+		for _, it in ipairs(items) do
+			local color = navIconColor(it.accent, false)
+			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(compactW, h), BackgroundTransparency = 1 }, EASE.Quint, DIR.Out)
+			tween(it.iconHolder, d, { Position = UDim2.fromOffset(compactW / 2, h / 2) }, EASE.Quint, DIR.Out)
+			tween(it.label, d, { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 1, 0), TextTransparency = 1, TextColor3 = color }, EASE.Quint, DIR.Out)
+			if it.img then tween(it.img, d, { ImageColor3 = color }) end
+			for _, part in ipairs(it.fg) do tween(part, d, { BackgroundColor3 = color }) end
+			for _, part in ipairs(it.holes) do tween(part, d, { BackgroundColor3 = C.Surface2 }) end
+			xPos += compactW
+		end
+	end
 	function api.RefreshTheme()
 		local xPos = 0
 		for k, it in ipairs(items) do
@@ -6672,10 +6791,13 @@ function Ext.subBar(cfg)
 			for _, p in ipairs(it.fg) do p.BackgroundColor3 = color end
 			for _, p in ipairs(it.holes) do p.BackgroundColor3 = C.Surface2 end
 			it.label.TextColor3 = color
-			if selected then
+			if selected and api.index > 0 then
+				pill.Visible = true
 				pill.BackgroundColor3 = Prefs.theme == "charcoal" and C.Surface2 or it.accent:Lerp(C.Surface, 0.78)
 				pill.Position = UDim2.fromOffset(xPos + 3, 3)
 				pill.Size = UDim2.fromOffset(w - 6, h - 6)
+			elseif api.index == 0 then
+				pill.Visible = false
 			end
 			xPos += w
 		end
@@ -6705,7 +6827,6 @@ G.HomeNav = Ext.subBar({
 		{ name = "Home", glyph = "home", pic = PIC.home, accent = TABS[G.TI.home].accent },
 		{ name = "Players", glyph = "players", pic = PIC.players, accent = TABS[G.TI.players].accent },
 		{ name = "Temas", glyph = "brush", pic = PIC.themes, accent = TABS[G.TI.themes].accent },
-		{ name = "Configurações", glyph = "gear", pic = PIC.config, accent = TABS[G.TI.config].accent },
 	},
 	activeWidth = Env.touch and 198 or 184,
 	compactWidth = Env.touch and 76 or 68,
@@ -6713,10 +6834,50 @@ G.HomeNav = Ext.subBar({
 	parent = Window,
 	visible = false,
 	onChange = function(k)
-		local targets = { G.TI.home, G.TI.players, G.TI.themes, G.TI.config }
+		local targets = { G.TI.home, G.TI.players, G.TI.themes }
 		selectTab(targets[k], false)
 	end,
 })
+
+-- Configurações ficam em um botão próprio, isolado no canto superior direito da área principal.
+local homeSettingsButton = make("TextButton", {
+	Name = "HomeSettingsButton", Text = "", AutoButtonColor = false,
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 12),
+	Size = UDim2.fromOffset(Env.touch and 54 or 142, 56),
+	BackgroundColor3 = C.Surface, BorderSizePixel = 0, Visible = false, ZIndex = 8,
+	Parent = Window,
+}, { corner(14), stroke(C.Stroke, 1, 0.12) })
+local homeSettingsIconHolder = make("Frame", {
+	AnchorPoint = Vector2.new(Env.touch and 0.5 or 0, 0.5),
+	Position = Env.touch and UDim2.fromScale(0.5, 0.5) or UDim2.new(0, 15, 0.5, 0),
+	Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, ZIndex = 9, Parent = homeSettingsButton,
+})
+local homeSettingsIcon = Ext.icon(homeSettingsIconHolder, "gear", 21, C.Sub)
+local homeSettingsIconParts, homeSettingsIconHoles = {}, {}
+if not homeSettingsIcon then
+	local _, fg, holes = Ext.drawIcon(homeSettingsIconHolder, "gear", 21)
+	homeSettingsIconParts, homeSettingsIconHoles = fg, holes
+	for _, part in ipairs(fg) do part.BackgroundColor3 = C.Sub end
+	for _, part in ipairs(holes) do part.BackgroundColor3 = C.Surface2 end
+end
+local homeSettingsLabel
+if not Env.touch then
+	homeSettingsLabel = text({ Text = "Configurações", Font = F.Semi, TextSize = 12, TextColor3 = C.Sub,
+		Position = UDim2.fromOffset(47, 0), Size = UDim2.new(1, -54, 1, 0), ZIndex = 9, Parent = homeSettingsButton })
+end
+G.HomeSettingsButton = { frame = homeSettingsButton, icon = homeSettingsIcon, iconParts = homeSettingsIconParts, iconHoles = homeSettingsIconHoles, label = homeSettingsLabel, stroke = homeSettingsButton:FindFirstChildOfClass("UIStroke") }
+homeSettingsButton.Activated:Connect(function()
+	selectTab(G.TI.config, false)
+end)
+homeSettingsButton.MouseEnter:Connect(function()
+	if not homeSettingsButton:GetAttribute("Selected") then
+		tween(homeSettingsButton, 0.15, { BackgroundColor3 = C.Surface2 })
+	end
+end)
+homeSettingsButton.MouseLeave:Connect(function()
+	local selected = homeSettingsButton:GetAttribute("Selected") == true
+	tween(homeSettingsButton, 0.18, { BackgroundColor3 = selected and C.Surface2 or C.Surface })
+end)
 
 G.SettingsNav = Ext.subBar({
 	items = {
@@ -6743,42 +6904,6 @@ G.DragStrip = make("Frame", {
 	Active = true,
 	Parent = Window,
 })
-
-local CloseBtn = make("TextButton", {
-	Text = "",
-	AutoButtonColor = false,
-	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -18, 0, 18),
-	Size = UDim2.fromOffset(32, 32),
-	BackgroundColor3 = C.Surface2,
-	BorderSizePixel = 0,
-	Visible = true, -- botão X adicional; FAB e tecla continuam funcionando
-	Parent = Window,
-}, { corner("full") })
-G.CloseBars = {}
-for _, rot in ipairs({ 45, -45 }) do
-	G.CloseBars[#G.CloseBars + 1] = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(12, 2),
-		Rotation = rot,
-		BackgroundColor3 = C.Sub,
-		BorderSizePixel = 0,
-		Parent = CloseBtn,
-	}, { corner("full") })
-end
-CloseBtn.MouseEnter:Connect(function()
-	tween(CloseBtn, 0.15, { BackgroundColor3 = C.Surface:Lerp(C.Warn, 0.3) })
-	for _, b in ipairs(G.CloseBars) do
-		tween(b, 0.15, { BackgroundColor3 = C.Text })
-	end
-end)
-CloseBtn.MouseLeave:Connect(function()
-	tween(CloseBtn, 0.2, { BackgroundColor3 = C.Surface2 })
-	for _, b in ipairs(G.CloseBars) do
-		tween(b, 0.2, { BackgroundColor3 = C.Sub })
-	end
-end)
 
 selectTab = function(i, instant)
 	if G.CurrentTab == i then
@@ -6828,12 +6953,30 @@ selectTab = function(i, instant)
 		G.HomeNav.frame.Visible = inHome
 		local navIndex = ({
 			[G.TI.home] = 1, [G.TI.players] = 2, [G.TI.themes] = 3,
-			[G.TI.config] = 4, [G.TI.profiles] = 4, [G.TI.fab] = 4,
 		})[i]
-		if navIndex then G.HomeNav.Set(navIndex, instant == true) end
 		local settingsIndex = ({ [G.TI.config] = 1, [G.TI.profiles] = 2, [G.TI.fab] = 3 })[i]
+		if navIndex then
+			G.HomeNav.Set(navIndex, instant == true)
+		elseif settingsIndex then
+			G.HomeNav.Clear(instant == true)
+		end
 		G.SettingsNav.frame.Visible = settingsIndex ~= nil
 		if settingsIndex then G.SettingsNav.Set(settingsIndex, instant == true) end
+		if G.HomeSettingsButton then
+			local button = G.HomeSettingsButton
+			local selected = settingsIndex ~= nil
+			button.frame.Visible = inHome
+			button.frame:SetAttribute("Selected", selected)
+			tween(button.frame, instant and 0 or 0.18, { BackgroundColor3 = selected and C.Surface2 or C.Surface })
+			if button.stroke then
+				tween(button.stroke, instant and 0 or 0.18, { Color = selected and C.Salmon or C.Stroke, Transparency = selected and 0.04 or 0.12, Thickness = selected and 1.5 or 1 })
+			end
+			local iconColor = selected and C.Salmon or C.Sub
+			if button.icon then tween(button.icon, instant and 0 or 0.18, { ImageColor3 = iconColor }) end
+			for _, part in ipairs(button.iconParts) do tween(part, instant and 0 or 0.18, { BackgroundColor3 = iconColor }) end
+			for _, part in ipairs(button.iconHoles) do tween(part, instant and 0 or 0.18, { BackgroundColor3 = C.Surface2 }) end
+			if button.label then tween(button.label, instant and 0 or 0.18, { TextColor3 = selected and C.Text or C.Sub }) end
+		end
 	end
 	local d = instant and 0 or 0.4
 	tween(G.Indicator, d, { Position = UDim2.fromOffset(0, (g - 1) * (G.TAB_H + G.TAB_GAP)), BackgroundColor3 = GROUPS[g].accent })
@@ -9031,7 +9174,7 @@ Ext.run(function()
 end)
 
 --------------------------------------------------------------------------
--- ABA · TEMAS: identidade pastel original ou carvão monocromático
+-- ABA · TEMAS: Clássico, Carvão ou Liquid Glass escuro
 Ext.run(function()
 	local body = G.Bodies[G.TI.themes]
 	local wrap = make("Frame", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, { list(Enum.FillDirection.Vertical, 12) })
@@ -9040,8 +9183,9 @@ Ext.run(function()
 	local cards = {}
 	local themeSwitching = false
 	local function applyThemeRuntime(id)
-		if id ~= "classic" and id ~= "charcoal" then return false end
-		if CURRENT_THEME == id then return true end
+		if not THEME_PALETTES[id] then return false end
+		if CURRENT_THEME == id then syncLiquidBlur(G.isOpen) return true end
+		if CURRENT_THEME == "glass" and id ~= "glass" then restoreGlassAppearance() end
 		local fromPalette, toPalette = THEME_PALETTES[CURRENT_THEME], THEME_PALETTES[id]
 		-- Pré-calcula as relações entre cores uma única vez por troca. O código antigo
 		-- reconstruía vetores e pares para cada cor e varria Gui:GetDescendants() inteiro.
@@ -9131,6 +9275,15 @@ Ext.run(function()
 		for _, group in ipairs(GROUPS) do group.accent = paletteColor(group.accent, fromPalette, toPalette) end
 		for _, tabInfo in ipairs(TABS) do tabInfo.accent = paletteColor(tabInfo.accent, fromPalette, toPalette) end
 		CURRENT_THEME, Prefs.theme = id, id
+		if id == "glass" then
+			local glassProcessed = 0
+			for object in pairs(G.ThemeRegistry) do
+				if object.Parent then applyGlassAppearance(object) end
+				glassProcessed += 1
+				if glassProcessed % 64 == 0 then RunService.Heartbeat:Wait() end
+			end
+		end
+		syncLiquidBlur(G.isOpen)
 		G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
 		G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
 		for gi, ui in ipairs(G.MainUI) do
@@ -9188,6 +9341,7 @@ Ext.run(function()
 	end
 	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo carvão arroxeado e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
 	option("charcoal", "Carvão · monocromático", "Cinza neutro inspirado no painel de referência, com acentos discretos e sem azul dominante.", { rgb(12,13,14), rgb(23,24,26), rgb(47,49,53), rgb(190,194,199), rgb(240,241,243) })
+	option("glass", "Liquid Glass · escuro", "Vidro escuro translúcido, contornos suaves e blur nativo enquanto o painel estiver aberto.", { rgb(8,10,17), rgb(22,27,40), rgb(34,41,58), rgb(96,111,140), rgb(198,188,239) })
 	for key, item in pairs(cards) do
 		local active = key == Prefs.theme
 		item.edge.Color = active and C.Coral or C.Stroke
@@ -11789,6 +11943,7 @@ setOpen = function(v)
 		return
 	end
 	G.isOpen = v
+	syncLiquidBlur(v)
 	if G.InputShield then G.InputShield.Visible = v end
 	if G.SpectateOverlay then G.SpectateOverlay.Visible = G.SpectateActive == true and not v end
 	G.openSerial += 1
@@ -11840,10 +11995,6 @@ setOpen = function(v)
 	end
 end
 G.SetOpen = setOpen
-
-CloseBtn.Activated:Connect(function()
-	setOpen(false)
-end)
 
 local function snapFab(instant)
 	local vp = viewportSize()
@@ -12632,6 +12783,12 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "8.5", items = {
+			"Configurações agora têm um botão próprio no canto superior direito da navegação Home, separado de Home, Players e Temas",
+			"Botão X da janela removido; o botão flutuante continua sendo o controle principal para abrir e fechar o painel",
+			"Novo tema Liquid Glass escuro com superfícies translúcidas, contornos suaves e BlurEffect nativo ativado apenas enquanto a janela está aberta",
+			"Transparências do tema Liquid Glass são restauradas ao trocar para Clássico ou Carvão, sem acumular alterações entre temas",
+		} },
 		{ v = "8.4", items = {
 			"A aba Players usa um viewport fixo sem ScrollingFrame externo: somente a lista recebe gestos de rolagem",
 			"Canvas da lista recalculado a partir da borda real do último cartão, com margem inferior e sincronização após o layout do Roblox",
@@ -13182,6 +13339,10 @@ destroyAll = function()
 	if G.BlackGui then
 		G.BlackGui:Destroy()
 		G.BlackGui = nil
+	end
+	if G.LiquidBlur then
+		pcall(function() G.LiquidBlur:Destroy() end)
+		G.LiquidBlur = nil
 	end
 	Gui:Destroy()
 	if type(_G.__SillyOptimizer) == "table" and _G.__SillyOptimizer.owner == Gui then
