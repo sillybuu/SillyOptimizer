@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v7.8
+	Silly Optimizer  ·  v7.9
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "7.8"
+local VERSION = "7.9"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -121,35 +121,33 @@ local function rgb(r, g, b)
 end
 
 local C = {
-	Bg = rgb(12, 13, 14), -- carvão neutro, sem subtom azul/violeta
-	Side = rgb(16, 17, 19),
-	Surface = rgb(23, 24, 26),
-	Surface2 = rgb(31, 33, 36),
-	Stroke = rgb(47, 49, 53),
-	Text = rgb(240, 241, 243),
-	Sub = rgb(177, 180, 185),
-	Dim = rgb(126, 130, 136),
-	Off = rgb(70, 73, 78),
-	Ink = rgb(18, 19, 21),
+	Bg = rgb(13, 13, 19),
+	Side = rgb(19, 19, 28),
+	Surface = rgb(27, 27, 39),
+	Surface2 = rgb(39, 39, 54),
+	Stroke = rgb(57, 55, 75),
+	Text = rgb(246, 244, 249),
+	Sub = rgb(190, 187, 202),
+	Dim = rgb(139, 136, 154),
+	Off = rgb(67, 65, 82),
+	Ink = rgb(45, 24, 35),
 	White = rgb(255, 255, 255),
 	Black = rgb(0, 0, 0),
 
-	-- Acentos desaturados e próximos entre si; verde/vermelho permanecem semânticos.
-	Salmon = rgb(190, 194, 199),
-	Peach = rgb(178, 183, 189),
-	Gold = rgb(198, 198, 190),
-	Pink = rgb(193, 190, 196),
-	Apricot = rgb(186, 189, 193),
-	Butter = rgb(194, 192, 184),
-	Rose = rgb(190, 187, 193),
-	Blush = rgb(202, 198, 200),
-	Terra = rgb(185, 181, 178),
-	Coral = rgb(211, 190, 185),
+	Salmon = rgb(255, 166, 154),
+	Peach = rgb(255, 190, 148),
+	Gold = rgb(240, 198, 116),
+	Pink = rgb(255, 178, 210),
+	Apricot = rgb(246, 210, 182),
+	Butter = rgb(250, 220, 146),
+	Rose = rgb(246, 164, 192),
+	Blush = rgb(255, 200, 214),
+	Terra = rgb(236, 166, 136),
+	Coral = rgb(255, 178, 168),
 
-	Good = rgb(127, 207, 160),
-	Warn = rgb(224, 132, 121),
+	Good = rgb(156, 226, 180),
+	Warn = rgb(255, 150, 128),
 }
-
 local CSK, NSK = ColorSequenceKeypoint.new, NumberSequenceKeypoint.new
 local EASE, DIR = Enum.EasingStyle, Enum.EasingDirection
 G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
@@ -191,6 +189,7 @@ local Prefs = {
 	hiddenPresets = {},
 	lastVersion = "",
 	keyOk = "",
+	theme = "classic", -- "classic" = paleta pastel original; "charcoal" = cinza monocromático
 }
 
 -- leitura antecipada do arquivo salvo (idioma e preferências valem já na montagem)
@@ -218,6 +217,22 @@ end
 if G.SaveData and G.SaveData.remember == true then
 	Prefs.remember = true -- compatível com o arquivo da v4
 end
+
+-- A paleta escolhida é aplicada antes de montar a interface para manter todas as páginas consistentes.
+if Prefs.theme == "charcoal" then
+	local charcoal = {
+		Bg = rgb(12, 13, 14), Side = rgb(16, 17, 19), Surface = rgb(23, 24, 26),
+		Surface2 = rgb(31, 33, 36), Stroke = rgb(47, 49, 53), Text = rgb(240, 241, 243),
+		Sub = rgb(177, 180, 185), Dim = rgb(126, 130, 136), Off = rgb(70, 73, 78), Ink = rgb(18, 19, 21),
+		Salmon = rgb(190, 194, 199), Peach = rgb(178, 183, 189), Gold = rgb(198, 198, 190),
+		Pink = rgb(193, 190, 196), Apricot = rgb(186, 189, 193), Butter = rgb(194, 192, 184),
+		Rose = rgb(190, 187, 193), Blush = rgb(202, 198, 200), Terra = rgb(185, 181, 178),
+		Coral = rgb(211, 190, 185), Good = rgb(127, 207, 160), Warn = rgb(224, 132, 121),
+	}
+	for key, value in pairs(charcoal) do C[key] = value end
+end
+G.BRAND = ColorSequence.new({ CSK(0, C.Gold), CSK(0.5, C.Salmon), CSK(1, C.Pink) })
+G.PASTELS = { C.Salmon, C.Peach, C.Gold, C.Pink, C.Apricot }
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
@@ -5738,6 +5753,8 @@ local TABS = {
 	  title = "Olá!", sub = Env.touch and "Seu celular, a conta e o que está ligado" or "Seu PC, a conta e o que está ligado" },
 	{ id = "players", name = "Players", kicker = "PLAYERS", accent = C.Salmon,
 	  title = "Jogadores no servidor", sub = "Veja quem está nesta sessão e acesse ações rápidas" },
+	{ id = "themes", name = "Temas", kicker = "APARÊNCIA", accent = C.Pink,
+	  title = "Escolha seu tema", sub = "Duas identidades visuais para o Silly Optimizer" },
 	{ id = "presets", name = "Presets", kicker = "PRESETS", accent = C.Salmon,
 	  title = "Desempenho em um toque", sub = "Escolha um nível ou deixe o benchmark decidir" },
 	{ id = "tweaks", name = "Ajustes", kicker = "AJUSTES", accent = C.Gold,
@@ -6060,14 +6077,13 @@ end
 
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
 local GROUPS = {
-	{ id = "home", name = "Home", icon = "home", accent = C.Coral, subs = { "home", "players" } },
+	{ id = "home", name = "Home", icon = "home", accent = C.Coral, subs = { "home", "players", "themes", "config", "profiles", "fab" } },
 	{ id = "optimize", name = "Desempenho", icon = "pulse", accent = C.Salmon, subs = { "presets", "tweaks", "network", "farm" } },
 	{ id = "visual", name = "Visual", icon = "eye", accent = C.Pink, subs = { "visual", "hud" } },
 	{ id = "audio", name = "Áudio", icon = "headset", accent = C.Rose, subs = { "audio" } },
 	{ id = "server", name = "Servidor", icon = "server", accent = C.Butter, subs = { "server", "friends" } },
 	{ id = "protect", name = "Proteção", icon = "lock", accent = C.Terra, subs = { "protect" } },
 	{ id = "custom", name = "Scripts", icon = "code", accent = C.Peach, subs = { "universal", "murder" } },
-	{ id = "settings", name = "Configurações", icon = "gear", accent = C.Apricot, subs = { "config", "profiles", "fab" } },
 }
 G.groupOf, G.subPos, G.groupSub, G.pageY, G.SubBars, G.MainUI = {}, {}, {}, {}, {}, {}
 for gi, grp in ipairs(GROUPS) do
@@ -6081,7 +6097,7 @@ G.TabHolder.CanvasSize = UDim2.fromOffset(0, #GROUPS * (G.TAB_H + G.TAB_GAP))
 
 -- ícones lineares monocromáticos, com fallback vetorial para ambientes sem assets locais
 local PIC = {
-	home = "home", players = "players", network = "wifi", visual = "eye", audio = "headset", server = "server",
+	home = "home", players = "players", themes = "sparkle", network = "wifi", visual = "eye", audio = "headset", server = "server",
 	protect = "shield", presets = "layers", tweaks = "sliders", farm = "moon", hud = "layout",
 	friends = "users", config = "toggle", profiles = "bookmark", fab = "sparkle", universal = "globe", murder = "knife",
 }
@@ -6089,10 +6105,10 @@ Ext.PIC = PIC
 -- A mesma família de ícones lineares é usada no menu lateral, cabeçalhos e sub-abas.
 local SIDE_PIC = {
 	home = "home", optimize = "pulse", visual = "eye", audio = "headset",
-	server = "server", protect = "shield", custom = "code", settings = "gear",
+	server = "server", protect = "shield", custom = "code",
 }
 local GLYPH = {
-	home = "home", players = "players", optimize = "pulse", presets = "spark", tweaks = "sliders", farm = "battery", network = "wifi",
+	home = "home", players = "players", themes = "spark", optimize = "pulse", presets = "spark", tweaks = "sliders", farm = "battery", network = "wifi",
 	visual = "eye", hud = "panel", audio = "headset", server = "server",
 	friends = "people", protect = "lock", config = "gear", profiles = "card", fab = "target",
 	universal = "spark", murder = "knife", camera = "camera",
@@ -6328,7 +6344,7 @@ for gi, grp in ipairs(GROUPS) do
 		end
 	end)
 	b.Activated:Connect(function()
-		selectTab(G.groupSub[gi], false)
+		selectTab(grp.id == "home" and G.TI.home or G.groupSub[gi], false)
 	end)
 	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
 end
@@ -6337,8 +6353,9 @@ end
 for i, tab in ipairs(TABS) do
 	local grp = GROUPS[G.groupOf[i]]
 	local grouped = #grp.subs > 1
-	local isHome = tab.id == "home" or tab.id == "players"
-	G.pageY[i] = grp.id == "home" and 0 or (grouped and G.SUB_Y or 0)
+	local isHomeGroup = grp.id == "home"
+	local isSettingsPage = tab.id == "config" or tab.id == "profiles" or tab.id == "fab"
+	G.pageY[i] = isHomeGroup and 0 or (grouped and G.SUB_Y or 0)
 	G.TabUI[i] = {}
 	local page = make("CanvasGroup", {
 		Name = tab.id,
@@ -6350,22 +6367,21 @@ for i, tab in ipairs(TABS) do
 		Visible = false,
 		Parent = Window,
 	})
-	if isHome then
-		-- A Home tem navegação superior própria e não recebe cabeçalho repetido.
-		local bodyY = 64
+	if isHomeGroup then
+		-- Home, Players, Temas e as páginas de Configurações compartilham as barras superiores.
+		local bodyY = isSettingsPage and (Env.touch and 118 or 112) or (Env.touch and 70 or 64)
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
 			Size = UDim2.new(1, 0, 1, -bodyY),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			ScrollBarThickness = 3,
-			ScrollBarImageColor3 = tab.accent,
-			ScrollBarImageTransparency = 0.55,
+			ScrollBarThickness = 0,
 			CanvasSize = UDim2.new(),
 			AutomaticCanvasSize = Enum.AutomaticSize.Y,
 			ScrollingDirection = Enum.ScrollingDirection.Y,
+			Active = true,
 			Parent = page,
-		}, { pad(18, 6, 18, 24), list(Enum.FillDirection.Vertical, 10) })
+		}, { pad(18, 6, 18, 20), list(Enum.FillDirection.Vertical, 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 	else
 		local banner = make("Frame", {
@@ -6427,67 +6443,61 @@ for i, tab in ipairs(TABS) do
 	end
 end
 
--- barra de sub-abas (horizontal) com ícone + nome e pílula deslizante
+-- Barra horizontal: item ativo expande com animação; os demais recolhem sem perder área de toque.
 function Ext.subBar(cfg)
-	local accent = cfg.accent or C.Salmon
 	local n = #cfg.items
-	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 116 or 108)
-	local compactW = cfg.compactWidth or (Env.touch and 46 or 42)
-	local h = Env.touch and 46 or 40
+	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 164 or 154)
+	local compactW = cfg.compactWidth or (Env.touch and 58 or 54)
+	local h = Env.touch and 54 or 48
 	local totalW = activeW + math.max(0, n - 1) * compactW
 	local f = make("Frame", {
-		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, 14),
+		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, 12),
 		Size = UDim2.fromOffset(totalW, h),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
+		ClipsDescendants = false,
 		Visible = cfg.visible == true,
 		Parent = cfg.parent or Window,
-	}, { corner(12), stroke(C.Stroke, 1, 0.12) })
+	}, { corner(14), stroke(C.Stroke, 1, 0.08) })
 	local pill = make("Frame", {
-		Size = UDim2.fromOffset(activeW, h - 6),
+		Size = UDim2.fromOffset(activeW - 6, h - 6),
 		Position = UDim2.fromOffset(3, 3),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Parent = f,
-	}, { corner(9), stroke(C.Stroke, 1, 0.24) })
+	}, { corner(11), stroke(C.Stroke, 1, 0.16) })
 	local items = {}
 	local api = { frame = f, index = 1 }
 	local x = 0
 	for i, it in ipairs(cfg.items) do
 		local w = i == 1 and activeW or compactW
 		local b = make("TextButton", {
-			Text = "",
-			AutoButtonColor = false,
-			BackgroundTransparency = 1,
-			BackgroundColor3 = C.Surface2,
-			Position = UDim2.fromOffset(x, 0),
-			Size = UDim2.fromOffset(w, h),
-			Parent = f,
+			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+			BackgroundColor3 = C.Surface2, Position = UDim2.fromOffset(x, 0),
+			Size = UDim2.fromOffset(w, h), ZIndex = 2, Parent = f,
 		})
+		local holderSize = Env.touch and 26 or 24
 		local iconHolder = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(i == 1 and 24 or w / 2, h / 2),
-			Size = Env.touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(22, 22),
-			BackgroundTransparency = 1,
-			Parent = b,
+			Position = UDim2.fromOffset(i == 1 and 28 or w / 2, h / 2),
+			Size = UDim2.fromOffset(holderSize, holderSize),
+			BackgroundTransparency = 1, ZIndex = 3, Parent = b,
 		})
 		local ifg, iholes = {}, {}
-		local iconSize = Env.touch and 23 or 21
-		local iimg = Ext.icon(iconHolder, it.pic, iconSize, C.Text)
+		local iconSize = Env.touch and 25 or 23
+		local iconColor = i == 1 and C.Text or C.Dim
+		local iimg = Ext.icon(iconHolder, it.pic, iconSize, iconColor)
 		if not iimg then
 			local _
 			_, ifg, iholes = Ext.drawIcon(iconHolder, it.glyph, iconSize)
+			for _, part in ipairs(ifg) do part.BackgroundColor3 = iconColor end
+			for _, part in ipairs(iholes) do part.BackgroundColor3 = C.Surface2 end
 		end
 		local label = text({
-			Text = it.name,
-			Font = F.Semi,
-			TextSize = 12,
-			TextColor3 = C.Text,
-			TextTransparency = i == 1 and 0 or 1,
-			Position = UDim2.fromOffset(44, 0),
-			Size = UDim2.new(1, -50, 1, 0),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = b,
+			Text = it.name, Font = F.Semi, TextSize = Env.touch and 13 or 12,
+			TextColor3 = iconColor, TextTransparency = i == 1 and 0 or 1,
+			Position = UDim2.fromOffset(52, 0), Size = UDim2.new(1, -58, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = b,
 		})
 		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label }
 		b.Activated:Connect(function()
@@ -6495,38 +6505,38 @@ function Ext.subBar(cfg)
 		end)
 		x += w
 	end
-	function api.Set(i, silent)
+	function api.Set(i, instant)
 		i = math.clamp(tonumber(i) or 1, 1, n)
+		if api.index == i then return end
 		api.index = i
-		local d = silent and 0 or 0.28
+		local d = instant and 0 or 0.40
 		local xPos = 0
 		for k, it in ipairs(items) do
 			local selected = k == i
 			local w = selected and activeW or compactW
+			local style, direction = EASE.Back, DIR.Out
 			tween(it.button, d, {
 				Position = UDim2.fromOffset(xPos, 0),
 				Size = UDim2.fromOffset(w, h),
-				BackgroundTransparency = selected and 0 or 1,
-				BackgroundColor3 = C.Surface2,
-			})
-			tween(it.iconHolder, d, { Position = UDim2.fromOffset(selected and 24 or w / 2, h / 2) })
-			tween(it.label, d, {
-				Position = UDim2.fromOffset(selected and 44 or 0, 0),
-				Size = UDim2.new(1, selected and -50 or 0, 1, 0),
+				BackgroundTransparency = 1,
+			}, style, direction)
+			tween(it.iconHolder, d, { Position = UDim2.fromOffset(selected and 28 or w / 2, h / 2) }, style, direction)
+			tween(it.label, d * 0.88, {
+				Position = UDim2.fromOffset(selected and 52 or 0, 0),
+				Size = UDim2.new(1, selected and -58 or 0, 1, 0),
 				TextTransparency = selected and 0 or 1,
 				TextColor3 = selected and C.Text or C.Dim,
-			})
-			if it.img then
-				tween(it.img, d, { ImageColor3 = selected and C.Text or C.Dim })
-			end
+			}, EASE.Quint, DIR.Out)
+			if it.img then tween(it.img, d, { ImageColor3 = selected and C.Text or C.Dim }) end
 			for _, p in ipairs(it.fg) do tween(p, d, { BackgroundColor3 = selected and C.Text or C.Dim }) end
 			for _, p in ipairs(it.holes) do p.BackgroundColor3 = C.Surface2 end
 			if selected then
-				tween(pill, d, { Position = UDim2.fromOffset(xPos + 3, 3), Size = UDim2.fromOffset(w - 6, h - 6) })
+				tween(pill, d, { Position = UDim2.fromOffset(xPos + 3, 3), Size = UDim2.fromOffset(w - 6, h - 6) }, style, direction)
 			end
 			xPos += w
 		end
 	end
+	-- A primeira seleção é desenhada imediatamente; as próximas sempre animam.
 	api.Set(1, true)
 	return api
 end
@@ -6549,20 +6559,35 @@ end
 
 G.HomeNav = Ext.subBar({
 	items = {
-		{ name = "Resumo", glyph = "home", pic = PIC.home },
-		{ name = "Presets", glyph = "spark", pic = PIC.presets },
-		{ name = "Ajustes", glyph = "sliders", pic = PIC.tweaks },
-		{ name = "Rede", glyph = "wifi", pic = PIC.network },
+		{ name = "Home", glyph = "home", pic = PIC.home },
 		{ name = "Players", glyph = "players", pic = PIC.players },
+		{ name = "Temas", glyph = "spark", pic = PIC.themes },
+		{ name = "Configurações", glyph = "gear", pic = PIC.config },
 	},
-	activeWidth = Env.touch and 116 or 108,
-	compactWidth = Env.touch and 46 or 42,
+	activeWidth = Env.touch and 170 or 160,
+	compactWidth = Env.touch and 58 or 54,
 	position = UDim2.fromOffset(G.SIDE_W + 20, 12),
 	parent = Window,
 	visible = false,
-	accent = C.Coral,
 	onChange = function(k)
-		local targets = { G.TI.home, G.TI.presets, G.TI.tweaks, G.TI.network, G.TI.players }
+		local targets = { G.TI.home, G.TI.players, G.TI.themes, G.TI.config }
+		selectTab(targets[k], false)
+	end,
+})
+
+G.SettingsNav = Ext.subBar({
+	items = {
+		{ name = "Geral", glyph = "gear", pic = PIC.config },
+		{ name = "Perfis", glyph = "card", pic = PIC.profiles },
+		{ name = "Botão", glyph = "spark", pic = PIC.fab },
+	},
+	activeWidth = Env.touch and 146 or 136,
+	compactWidth = Env.touch and 58 or 54,
+	position = UDim2.fromOffset(G.SIDE_W + 20, 62),
+	parent = Window,
+	visible = false,
+	onChange = function(k)
+		local targets = { G.TI.config, G.TI.profiles, G.TI.fab }
 		selectTab(targets[k], false)
 	end,
 })
@@ -6653,12 +6678,19 @@ selectTab = function(i, instant)
 		seg.frame.Visible = gi == g
 	end
 	if G.SubBars[g] then
-		G.SubBars[g].Set(G.subPos[i], true)
+		G.SubBars[g].Set(G.subPos[i], instant == true)
 	end
 	if G.HomeNav then
-		G.HomeNav.frame.Visible = g == G.groupOf[G.TI.home]
-		local navIndex = ({ [G.TI.home] = 1, [G.TI.presets] = 2, [G.TI.tweaks] = 3, [G.TI.network] = 4, [G.TI.players] = 5 })[i]
-		if navIndex then G.HomeNav.Set(navIndex, true) end
+		local inHome = g == G.groupOf[G.TI.home]
+		G.HomeNav.frame.Visible = inHome
+		local navIndex = ({
+			[G.TI.home] = 1, [G.TI.players] = 2, [G.TI.themes] = 3,
+			[G.TI.config] = 4, [G.TI.profiles] = 4, [G.TI.fab] = 4,
+		})[i]
+		if navIndex then G.HomeNav.Set(navIndex, instant == true) end
+		local settingsIndex = ({ [G.TI.config] = 1, [G.TI.profiles] = 2, [G.TI.fab] = 3 })[i]
+		G.SettingsNav.frame.Visible = settingsIndex ~= nil
+		if settingsIndex then G.SettingsNav.Set(settingsIndex, instant == true) end
 	end
 	local d = instant and 0 or 0.4
 	tween(G.Indicator, d, { Position = UDim2.fromOffset(0, (g - 1) * (G.TAB_H + G.TAB_GAP)), BackgroundColor3 = GROUPS[g].accent })
@@ -8647,24 +8679,25 @@ Ext.run(function()
 	local premium = false
 	pcall(function() premium = LocalPlayer.MembershipType == Enum.MembershipType.Premium end)
 
-	-- A Home usa duas colunas e não mostra dados redundantes sobre plataforma, toque ou resolução.
+	-- Duas colunas fixas também no toque: perfil, status e avisos permanecem visíveis ao lado das métricas.
 	for _, child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
-	body.ScrollBarThickness = 3
+	body.ScrollBarThickness = 0
+	body.ScrollingEnabled = false
 	local dashboard = make("Frame", {
 		Position = UDim2.fromOffset(18, 6),
-		Size = UDim2.new(1, -36, 0, Env.touch and 812 or 552),
+		Size = UDim2.new(1, -36, 0, Env.touch and 484 or 540),
 		BackgroundTransparency = 1,
 		Parent = body,
-	}, { list(Env.touch and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal, 12, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top) })
+	}, { list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top) })
 	local left = make("Frame", {
-		Size = Env.touch and UDim2.new(1, 0, 0, 348) or UDim2.new(0.70, -6, 1, 0),
+		Size = UDim2.new(Env.touch and 0.62 or 0.67, -5, 1, 0),
 		BackgroundTransparency = 1,
 		Parent = dashboard,
 	}, { list(Enum.FillDirection.Vertical, 10) })
 	local right = make("Frame", {
-		Size = Env.touch and UDim2.new(1, 0, 0, 440) or UDim2.new(0.30, -6, 1, 0),
+		Size = UDim2.new(Env.touch and 0.38 or 0.33, -5, 1, 0),
 		BackgroundTransparency = 1,
 		Parent = dashboard,
 	}, { list(Enum.FillDirection.Vertical, 10) })
@@ -8841,10 +8874,56 @@ Ext.run(function()
 end)
 
 --------------------------------------------------------------------------
--- ABA · PLAYERS: todos os participantes do servidor atual
+-- ABA · TEMAS: identidade pastel original ou carvão monocromático
+Ext.run(function()
+	local body = G.Bodies[G.TI.themes]
+	local wrap = make("Frame", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, { list(Enum.FillDirection.Vertical, 12) })
+	text({ LayoutOrder = 1, Text = "APARÊNCIA DO PAINEL", Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Size = UDim2.new(1, 0, 0, 20), Parent = wrap })
+	text({ LayoutOrder = 2, Text = "Escolha uma identidade visual. A mudança é aplicada ao iniciar o Silly Optimizer novamente, mantendo todas as páginas com a mesma paleta.", TextSize = 12, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 34), Parent = wrap })
+	local cards = {}
+	local function option(id, title, desc, colors)
+		local f = make("Frame", { LayoutOrder = #cards + 3, Size = UDim2.new(1, 0, 0, Env.touch and 124 or 116), BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = wrap }, { corner(16), stroke(C.Stroke, 1, 0.08) })
+		local edge = f:FindFirstChildOfClass("UIStroke")
+		local name = text({ Text = title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(16, 13), Size = UDim2.new(1, -180, 0, 20), Parent = f })
+		text({ Text = desc, Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(16, 37), Size = UDim2.new(1, -190, 0, 34), Parent = f })
+		local swatches = make("Frame", { Position = UDim2.fromOffset(16, 78), Size = UDim2.fromOffset(164, 22), BackgroundTransparency = 1, Parent = f }, { list(Enum.FillDirection.Horizontal, 7) })
+		for _, col in ipairs(colors) do
+			make("Frame", { Size = UDim2.fromOffset(22, 22), BackgroundColor3 = col, BorderSizePixel = 0, Parent = swatches }, { corner(7), stroke(C.White, 1, 0.78) })
+		end
+		local choose = Button(f, { text = "Selecionar", style = "ghost", accent = C.Coral, size = UDim2.fromOffset(128, 36), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -14, 0.5, 0), textSize = 12 })
+		cards[id] = { frame = f, edge = edge, choose = choose }
+		choose.Activated:Connect(function()
+			Prefs.theme = id
+			scheduleSave()
+			for key, item in pairs(cards) do
+				local active = key == id
+				item.edge.Color = active and C.Coral or C.Stroke
+				item.edge.Thickness = active and 2 or 1
+				item.edge.Transparency = active and 0.05 or 0.08
+				item.choose.SetStyle(active and "filled" or "ghost", active and "Tema selecionado" or "Selecionar", C.Coral)
+			end
+			if Env.canSave then
+				toast("Tema salvo · será aplicado na próxima execução", C.Coral)
+			else
+				toast("Tema escolhido nesta sessão; salvamento não disponível neste ambiente", C.Warn)
+			end
+		end)
+	end
+	option("classic", "Clássico · salmão, rosa e dourado", "A identidade original do Silly Optimizer, com fundo carvão arroxeado e acentos pastel.", { rgb(255,166,154), rgb(255,178,210), rgb(240,198,116), rgb(27,27,39), rgb(39,39,54) })
+	option("charcoal", "Carvão · monocromático", "Cinza neutro inspirado no painel de referência, com acentos discretos e sem azul dominante.", { rgb(12,13,14), rgb(23,24,26), rgb(47,49,53), rgb(190,194,199), rgb(240,241,243) })
+	for key, item in pairs(cards) do
+		local active = key == Prefs.theme
+		item.edge.Color = active and C.Coral or C.Stroke
+		item.edge.Thickness = active and 2 or 1
+		item.edge.Transparency = active and 0.05 or 0.08
+		item.choose.SetStyle(active and "filled" or "ghost", active and "Tema selecionado" or "Selecionar", C.Coral)
+	end
+end)
+
+--------------------------------------------------------------------------
+-- ABA · PLAYERS: lista compacta à esquerda e ações sempre visíveis à direita
 Ext.run(function()
 	local body = G.Bodies[G.TI.players]
-	local A = C.Salmon
 	local selectedPlayer = nil
 	local avatarCache, avatarPending, avatarTargets = {}, {}, {}
 	local spectateTarget, savedCameraSubject, savedCameraType, spectateConn = nil, nil, nil, nil
@@ -8852,128 +8931,95 @@ Ext.run(function()
 	for _, child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
-	body.ScrollBarThickness = 3
+	body.ScrollBarThickness = 0
+	body.ScrollingEnabled = false
 	local root = make("Frame", {
 		Position = UDim2.fromOffset(18, 6),
-		Size = UDim2.new(1, -36, 0, Env.touch and 750 or 520),
+		Size = UDim2.new(1, -36, 0, Env.touch and 470 or 520),
 		BackgroundTransparency = 1,
 		Parent = body,
 	}, { list(Enum.FillDirection.Vertical, 10) })
 
 	local top = make("Frame", {
 		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, Env.touch and 58 or 52),
+		Size = UDim2.new(1, 0, 0, Env.touch and 52 or 50),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = root,
-	}, { corner(14), stroke(C.Stroke, 1, 0.12) })
-	text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(0, 190, 0, 16), Parent = top })
-	local countLabel = text({ Text = "0 presentes", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 27), Size = UDim2.new(0, 180, 0, 15), Parent = top })
+	}, { corner(14), stroke(C.Stroke, 1, 0.1) })
+		text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(14, 7), Size = UDim2.new(0, 190, 0, 17), Parent = top })
+	local countLabel = text({ Text = "0 presentes", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 28), Size = UDim2.new(0, 180, 0, 15), Parent = top })
 	local searchBox = make("TextBox", {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -12, 0.5, 0),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
 		Size = UDim2.new(0, Env.touch and 190 or 250, 0, Env.touch and 38 or 34),
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		ClearTextOnFocus = false,
-		Font = F.Reg,
-		TextSize = 12,
-		TextColor3 = C.Text,
-		PlaceholderText = "Pesquisar jogador...",
-		PlaceholderColor3 = C.Dim,
-		Text = "",
-		Parent = top,
-	}, { corner(9), stroke(C.Stroke, 1, 0.14), pad(10, 0, 10, 0) })
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, ClearTextOnFocus = false,
+		Font = F.Reg, TextSize = 12, TextColor3 = C.Text,
+		PlaceholderText = "Pesquisar jogador...", PlaceholderColor3 = C.Dim, Text = "", Parent = top,
+	}, { corner(10), stroke(C.Stroke, 1, 0.12), pad(10, 0, 10, 0) })
 
 	local main = make("Frame", {
 		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 0, Env.touch and 680 or 458),
+		Size = UDim2.new(1, 0, 0, Env.touch and 408 or 458),
 		BackgroundTransparency = 1,
 		Parent = root,
 	})
 	local listPanel = make("Frame", {
-		Size = Env.touch and UDim2.new(1, 0, 0, 230) or UDim2.new(0.59, -6, 1, 0),
-		BackgroundColor3 = C.Surface,
-		BorderSizePixel = 0,
-		Parent = main,
-	}, { corner(15), stroke(C.Stroke, 1, 0.12) })
+		Size = UDim2.new(0.43, -5, 1, 0),
+		BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = main,
+	}, { corner(15), stroke(C.Stroke, 1, 0.1) })
 	local detailPanel = make("Frame", {
-		Position = Env.touch and UDim2.fromOffset(0, 240) or UDim2.new(0.59, 6, 0, 0),
-		Size = Env.touch and UDim2.new(1, 0, 0, 420) or UDim2.new(0.41, -6, 1, 0),
-		BackgroundColor3 = C.Surface,
-		BorderSizePixel = 0,
-		Parent = main,
-	}, { corner(15), stroke(C.Stroke, 1, 0.12) })
+		Position = UDim2.new(0.43, 5, 0, 0),
+		Size = UDim2.new(0.57, -5, 1, 0),
+		BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = main,
+	}, { corner(15), stroke(C.Stroke, 1, 0.1) })
 
-	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -28, 0, 16), Parent = listPanel })
+	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(13, 12), Size = UDim2.new(1, -26, 0, 16), Parent = listPanel })
 	local listScroll = make("ScrollingFrame", {
 		Position = UDim2.fromOffset(8, 38),
 		Size = UDim2.new(1, -16, 1, -46),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = C.Dim,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = Env.touch and 7 or 4, ScrollBarImageColor3 = C.Dim,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		Parent = listPanel,
-	}, { list(Enum.FillDirection.Vertical, 5) })
+		ScrollingEnabled = true, Active = true, Selectable = false,
+		ElasticBehavior = Enum.ElasticBehavior.Never,
+		ClipsDescendants = true, Parent = listPanel,
+	}, { list(Enum.FillDirection.Vertical, 6) })
 
 	local selectedAvatar = make("ImageLabel", {
-		Position = UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(64, 64),
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		Image = "",
-		ScaleType = Enum.ScaleType.Crop,
-		Parent = detailPanel,
-	}, { corner(14) })
-	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(92, 22), Size = UDim2.new(1, -108, 0, 22), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
-	local detailUser = text({ Text = "Os detalhes aparecerão aqui", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(92, 47), Size = UDim2.new(1, -108, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
+		Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(Env.touch and 58 or 56, Env.touch and 58 or 56),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = detailPanel,
+	}, { corner(14), stroke(C.Stroke, 1, 0.12) })
+	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(82, 20), Size = UDim2.new(1, -96, 0, 22), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
+	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(82, 45), Size = UDim2.new(1, -96, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailPanel })
 	local infoCard = make("Frame", {
-		Position = UDim2.fromOffset(12, 92),
-		Size = UDim2.new(1, -24, 0, 88),
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		Parent = detailPanel,
+		Position = UDim2.fromOffset(12, 82), Size = UDim2.new(1, -24, 0, 54),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = detailPanel,
 	}, { corner(11) })
-	local idLabel = text({ Text = "USER ID  —", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 10), Size = UDim2.new(1, -24, 0, 16), Parent = infoCard })
-	local pingLabel = text({ Text = "PING  —", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 34), Size = UDim2.new(1, -24, 0, 16), Parent = infoCard })
-	local platformLabel = text({ Text = "PLATAFORMA  Não informada", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 58), Size = UDim2.new(1, -24, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = infoCard })
-	text({ Text = "AÇÕES", Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 194), Size = UDim2.new(1, -28, 0, 14), Parent = detailPanel })
+	local idLabel = text({ Text = "USER ID  —", Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Parent = infoCard })
+	text({ Text = "AÇÕES", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 148), Size = UDim2.new(1, -28, 0, 16), Parent = detailPanel })
 
-	local function actionButton(y, textLabel, style, callback, side)
-		local height = Env.touch and 36 or 31
-		local position, size
+	local function actionButton(y, label, style, callback, side)
+		local height = Env.touch and 36 or 34
+		local pos, size
 		if side == "left" then
-			position = UDim2.new(0, 12, 0, y)
-			size = UDim2.new(0.5, -18, 0, height)
+			pos, size = UDim2.new(0, 12, 0, y), UDim2.new(0.5, -18, 0, height)
 		elseif side == "right" then
-			position = UDim2.new(0.5, 6, 0, y)
-			size = UDim2.new(0.5, -18, 0, height)
+			pos, size = UDim2.new(0.5, 6, 0, y), UDim2.new(0.5, -18, 0, height)
 		else
-			position = UDim2.fromOffset(12, y)
-			size = UDim2.new(1, -24, 0, height)
+			pos, size = UDim2.fromOffset(12, y), UDim2.new(1, -24, 0, height)
 		end
-		local b = Button(detailPanel, {
-			text = textLabel,
-			style = style or "ghost",
-			accent = A,
-			size = size,
-			position = position,
-			textSize = 11,
-			radius = 9,
-		})
-		b.Activated:Connect(callback)
-		return b
+		local button = Button(detailPanel, { text = label, style = style or "ghost", accent = C.Coral, size = size, position = pos, textSize = Env.touch and 12 or 11, radius = 10 })
+		button.Activated:Connect(callback)
+		return button
 	end
-	local copyNameButton = actionButton(215, "Copiar usuário", "ghost", function() end, "left")
-	local copyIdButton = actionButton(215, "Copiar UserId", "ghost", function() end, "right")
-	local inspectButton = actionButton(255, "Inspecionar avatar", "ghost", function() end)
-	local friendButton = actionButton(295, "Adicionar amizade", "tinted", function() end, "left")
-	local blockButton = actionButton(295, "Bloquear", "danger", function() end, "right")
-	local spectateButton = actionButton(335, "Espectar jogador", "ghost", function() end)
-	text({ Text = "Amizade e bloqueio usam a confirmação oficial do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 376), Size = UDim2.new(1, -28, 0, 34), Parent = detailPanel })
+	local copyNameButton = actionButton(172, "Copiar usuário", "ghost", function() end, "left")
+	local copyIdButton = actionButton(172, "Copiar UserId", "ghost", function() end, "right")
+	local inspectButton = actionButton(212, "Inspecionar avatar", "ghost", function() end)
+	local friendButton = actionButton(252, "Adicionar amizade", "tinted", function() end, "left")
+	local blockButton = actionButton(252, "Bloquear", "danger", function() end, "right")
+	local spectateButton = actionButton(292, "Espectar jogador", "ghost", function() end)
+	text({ Text = "As confirmações de amizade e bloqueio continuam sob controle do Roblox.", Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, TextWrapped = true, Position = UDim2.fromOffset(14, 338), Size = UDim2.new(1, -28, 0, 34), Parent = detailPanel })
 
 	local function requestAvatar(player, imageLabel, thumbSize, isCurrent)
 		local userId = player.UserId
@@ -8993,23 +9039,13 @@ Ext.run(function()
 			if ok and image then
 				avatarCache[cacheKey] = image
 				for _, target in ipairs(avatarTargets[cacheKey] or {}) do
-					if target and target.Parent and (target ~= imageLabel or not isCurrent or isCurrent()) then
-						target.Image = image
-					end
+					if target and target.Parent and (target ~= imageLabel or not isCurrent or isCurrent()) then target.Image = image end
 				end
 			end
-			avatarTargets[cacheKey] = nil
-			avatarPending[cacheKey] = nil
+			avatarTargets[cacheKey], avatarPending[cacheKey] = nil, nil
 		end)
 	end
-	local function getPlatform(player)
-		if player == LocalPlayer then return Env.touch and "Este dispositivo · Mobile" or "Este dispositivo · PC" end
-		for _, key in ipairs({ "Platform", "DevicePlatform", "Device" }) do
-			local ok, value = pcall(function() return player:GetAttribute(key) end)
-			if ok and type(value) == "string" and value ~= "" then return value end
-		end
-		return "Não informada"
-	end
+
 	local function setClipboard(value)
 		if not Env.setclipboard then toast("Clipboard indisponível neste executor", C.Warn); return end
 		local ok = pcall(Env.setclipboard, tostring(value))
@@ -9032,24 +9068,18 @@ Ext.run(function()
 		if notify then toast("Espectador encerrado", C.Sub) end
 	end
 	local function startSpectate(player)
-		if player == LocalPlayer then toast("Você já está acompanhando seu personagem", C.Warn); return end
 		local character = player and player.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 		local cam = Workspace.CurrentCamera
-		if not humanoid or not cam then toast("Personagem indisponível para espectar", C.Warn); return end
-		if not spectateTarget then
-			savedCameraSubject, savedCameraType = cam.CameraSubject, cam.CameraType
-		end
+		if player == LocalPlayer or not humanoid or not cam then toast("Personagem indisponível para espectar", C.Warn); return end
+		if not spectateTarget then savedCameraSubject, savedCameraType = cam.CameraSubject, cam.CameraType end
 		if spectateConn then spectateConn:Disconnect(); spectateConn = nil end
 		spectateTarget = player
-		cam.CameraType = Enum.CameraType.Custom
-		cam.CameraSubject = humanoid
+		cam.CameraType, cam.CameraSubject = Enum.CameraType.Custom, humanoid
 		spectateConn = track(player.CharacterAdded:Connect(function(newCharacter)
 			task.spawn(function()
 				local newHumanoid = newCharacter:WaitForChild("Humanoid", 8)
-				if spectateTarget == player and newHumanoid and Workspace.CurrentCamera then
-					Workspace.CurrentCamera.CameraSubject = newHumanoid
-				end
+				if spectateTarget == player and newHumanoid and Workspace.CurrentCamera then Workspace.CurrentCamera.CameraSubject = newHumanoid end
 			end)
 		end))
 		spectateButton.inst.Text = "Parar de espectar"
@@ -9064,47 +9094,41 @@ Ext.run(function()
 	local function showPlayer(player)
 		selectedPlayer = player
 		if not player then
-			detailName.Text = "Selecione um jogador"
-			detailUser.Text = "Os detalhes aparecerão aqui"
+			detailName.Text, detailUser.Text = "Selecione um jogador", "Escolha alguém da lista"
 			selectedAvatar.Image = ""
-			idLabel.Text, pingLabel.Text, platformLabel.Text = "USER ID  —", "PING  —", "PLATAFORMA  Não informada"
+			idLabel.Text = "USER ID  —"
 			copyNameButton.SetStyle("ghost", "Copiar usuário")
 			copyIdButton.SetStyle("ghost", "Copiar UserId")
 			friendButton.SetStyle("tinted", "Adicionar amizade")
 			blockButton.SetStyle("danger", "Bloquear")
+			spectateButton.inst.Text = "Espectar jogador"
 			return
 		end
-		detailName.Text = player.DisplayName
-		detailUser.Text = "@" .. player.Name
+		detailName.Text, detailUser.Text = player.DisplayName, "@" .. player.Name
 		selectedAvatar.Image = ""
 		idLabel.Text = "USER ID  " .. tostring(player.UserId)
-		if player == LocalPlayer then
-			local ping = getPing()
-			pingLabel.Text = "PING  " .. (ping and (tostring(math.floor(ping + 0.5)) .. " ms · você") or "Aguardando leitura")
-		else
-			pingLabel.Text = "PING  Não exposto para outros clientes"
-		end
-		platformLabel.Text = "PLATAFORMA  " .. getPlatform(player)
 		requestAvatar(player, selectedAvatar, Enum.ThumbnailSize.Size150x150, function() return selectedPlayer == player end)
-		friendButton.SetStyle("tinted", player == LocalPlayer and "Seu jogador" or "Enviar pedido de amizade")
-		blockButton.SetStyle("danger", player == LocalPlayer and "Não disponível" or "Bloquear jogador")
-		if spectateTarget == player then spectateButton.inst.Text = "Parar de espectar" else spectateButton.inst.Text = "Espectar jogador" end
+		friendButton.SetStyle("tinted", "Enviar pedido de amizade")
+		blockButton.SetStyle("danger", "Bloquear jogador")
+		spectateButton.inst.Text = spectateTarget == player and "Parar de espectar" or "Espectar jogador"
 	end
 	local function clearRows()
 		for _, child in ipairs(listScroll:GetChildren()) do
 			if child:IsA("TextButton") and child:GetAttribute("PlayerRow") then child:Destroy() end
+			if child:IsA("TextLabel") and child:GetAttribute("PlayerEmpty") then child:Destroy() end
 		end
 	end
+	local rowHeight = Env.touch and 76 or 64
+	local rowGap = 6
 	local function refreshRows()
 		if not body.Parent then return end
+		local previousY = listScroll.CanvasPosition.Y
 		local query = string.lower(searchBox.Text or "")
-		local roster = Players:GetPlayers()
-		table.sort(roster, function(a,b)
-			if a == b then return false end
-			if a == LocalPlayer then return true end
-			if b == LocalPlayer then return false end
-			return string.lower(a.DisplayName) < string.lower(b.DisplayName)
-		end)
+		local roster = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer then roster[#roster + 1] = player end
+		end
+		table.sort(roster, function(a, b) return string.lower(a.DisplayName) < string.lower(b.DisplayName) end)
 		clearRows()
 		local visibleCount = 0
 		for _, player in ipairs(roster) do
@@ -9113,19 +9137,21 @@ Ext.run(function()
 				visibleCount += 1
 				local selected = selectedPlayer == player
 				local row = make("TextButton", {
-					Text = "", AutoButtonColor = false,
-					Size = UDim2.new(1, -2, 0, Env.touch and 64 or 56),
+					Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
+					Size = UDim2.new(1, -2, 0, rowHeight),
 					BackgroundColor3 = selected and C.Surface2 or C.Surface,
-					BorderSizePixel = 0,
+					BorderSizePixel = 0, LayoutOrder = visibleCount, Active = true, Selectable = false,
 					Parent = listScroll,
-				}, { corner(10), stroke(selected and C.Sub or C.Stroke, 1, selected and 0.2 or 0.62) })
+				}, { corner(12), stroke(selected and C.Coral or C.Stroke, 1, selected and 0.12 or 0.55) })
 				row:SetAttribute("PlayerRow", true)
+				local avSize = Env.touch and 54 or 46
 				local av = make("ImageLabel", {
-					Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(40, 40),
-					BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = row,
-				}, { corner("full") })
-				text({ Text = player.DisplayName, Font = F.Semi, TextSize = 12, Position = UDim2.fromOffset(59, 10), Size = UDim2.new(1, -75, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
-				text({ Text = "@" .. player.Name .. (player == LocalPlayer and "  ·  Você" or ""), Font = F.Reg, TextSize = 10, TextColor3 = C.Dim, Position = UDim2.fromOffset(59, 30), Size = UDim2.new(1, -75, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+					Position = UDim2.fromOffset(9, math.floor((rowHeight - avSize) / 2)),
+					Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
+					BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Crop, Parent = row,
+				}, { corner("full"), stroke(C.Stroke, 1, 0.18) })
+				text({ Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 15 or 13, Position = UDim2.fromOffset(avSize + 18, 12), Size = UDim2.new(1, -(avSize + 28), 0, 19), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+				text({ Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 13 or 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(avSize + 18, 35), Size = UDim2.new(1, -(avSize + 28), 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
 				row.Activated:Connect(function()
 					showPlayer(player)
 					refreshRows()
@@ -9133,9 +9159,18 @@ Ext.run(function()
 				requestAvatar(player, av, Enum.ThumbnailSize.Size48x48)
 			end
 		end
+		if visibleCount == 0 then
+			local empty = text({ Text = #roster == 0 and "Nenhum outro jogador neste servidor" or "Nenhum resultado encontrado", TextSize = 12, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, -16, 0, 42), Position = UDim2.fromOffset(8, 10), Parent = listScroll })
+			empty:SetAttribute("PlayerEmpty", true)
+		end
 		countLabel.Text = tostring(visibleCount) .. " de " .. tostring(#roster) .. " jogadores"
+		local contentHeight = visibleCount > 0 and (visibleCount * rowHeight + (visibleCount - 1) * rowGap) or 52
+		listScroll.CanvasSize = UDim2.fromOffset(0, contentHeight)
+		local maxY = math.max(0, contentHeight - listScroll.AbsoluteSize.Y)
+		listScroll.CanvasPosition = Vector2.new(0, math.clamp(previousY, 0, maxY))
 		if selectedPlayer and selectedPlayer.Parent ~= Players then showPlayer(nil) end
 	end
+
 	copyNameButton.Activated:Connect(function() if selectedPlayer then setClipboard(selectedPlayer.Name) end end)
 	copyIdButton.Activated:Connect(function() if selectedPlayer then setClipboard(selectedPlayer.UserId) end end)
 	inspectButton.Activated:Connect(function()
@@ -9143,28 +9178,25 @@ Ext.run(function()
 		local ok, err = pcall(function() GuiService:InspectPlayerFromUserId(selectedPlayer.UserId) end)
 		if not ok then toast("Não foi possível abrir o avatar: " .. tostring(err), C.Warn) end
 	end)
-	friendButton.Activated:Connect(function()
-		corePrompt("PromptSendFriendRequest", selectedPlayer, "Confirmação de amizade aberta pelo Roblox")
-	end)
-	blockButton.Activated:Connect(function()
-		corePrompt("PromptBlockPlayer", selectedPlayer, "Confirmação de bloqueio aberta pelo Roblox")
-	end)
+	friendButton.Activated:Connect(function() corePrompt("PromptSendFriendRequest", selectedPlayer, "Confirmação de amizade aberta pelo Roblox") end)
+	blockButton.Activated:Connect(function() corePrompt("PromptBlockPlayer", selectedPlayer, "Confirmação de bloqueio aberta pelo Roblox") end)
 	spectateButton.Activated:Connect(function()
-		if not selectedPlayer then
-			toast("Selecione um jogador primeiro", C.Warn)
-		elseif spectateTarget == selectedPlayer then
-			stopSpectate(true)
-		else
-			startSpectate(selectedPlayer)
-		end
+		if not selectedPlayer then toast("Selecione um jogador primeiro", C.Warn)
+		elseif spectateTarget == selectedPlayer then stopSpectate(true)
+		else startSpectate(selectedPlayer) end
 	end)
-	track(searchBox:GetPropertyChangedSignal("Text"):Connect(refreshRows))
+	track(searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		listScroll.CanvasPosition = Vector2.zero
+		refreshRows()
+	end))
 	track(Players.PlayerAdded:Connect(refreshRows))
 	track(Players.PlayerRemoving:Connect(function(player)
 		if spectateTarget == player then stopSpectate(true) end
 		if selectedPlayer == player then selectedPlayer = nil; showPlayer(nil) end
 		refreshRows()
 	end))
+
+	-- O ScrollingFrame ativo consome o gesto iniciado dentro da lista; nenhum bind global interfere na câmera do jogo.
 	Ext.OnShow = Ext.OnShow or {}
 	Ext.OnShow[G.TI.players] = refreshRows
 	refreshRows()
@@ -9181,13 +9213,15 @@ Ext.run(function()
 	}
 
 	-- resumo + convidar
-	local top = Ext.card(body, 1, 96)
-	top.BackgroundColor3 = C.Surface:Lerp(A, 0.05)
-	text({ Text = "AGORA", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(200, 14), Parent = top })
-	local countL = text({ Text = "…", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -200, 0, 26), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
-	local subL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 62), Size = UDim2.new(1, -200, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
-	local invite = Button(top, { text = "Convidar amigos", style = "filled", accent = A, size = UDim2.fromOffset(160, 34), anchor = Vector2.new(1, 0), position = UDim2.new(1, -16, 0, 14) })
-	local refresh = Button(top, { text = "Atualizar", style = "ghost", size = UDim2.fromOffset(160, 30), anchor = Vector2.new(1, 1), position = UDim2.new(1, -16, 1, -14), textSize = 12 })
+	local top = Ext.card(body, 1, 108)
+	top.BackgroundColor3 = C.Surface:Lerp(A, 0.07)
+	make("UIGradient", { Rotation = 0, Color = ColorSequence.new(C.Surface:Lerp(A, 0.16), C.Surface:Lerp(C.Bg, 0.04)), Transparency = NumberSequence.new(0.08, 0.24), Parent = top })
+	make("Frame", { Position = UDim2.fromOffset(0, 18), Size = UDim2.fromOffset(3, 72), BackgroundColor3 = A, BorderSizePixel = 0, Parent = top }, { corner("full") })
+	text({ Text = "AMIGOS E CONEXÕES", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 14), Size = UDim2.fromOffset(220, 14), Parent = top })
+	local countL = text({ Text = "…", Font = F.Heavy, TextSize = 24, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -220, 0, 28), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
+	local subL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 66), Size = UDim2.new(1, -220, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
+	local invite = Button(top, { text = "Convidar amigos", style = "filled", accent = A, size = UDim2.fromOffset(160, 36), anchor = Vector2.new(1, 0), position = UDim2.new(1, -16, 0, 14) })
+	local refresh = Button(top, { text = "Atualizar", style = "ghost", size = UDim2.fromOffset(160, 32), anchor = Vector2.new(1, 1), position = UDim2.new(1, -16, 1, -14), textSize = 12 })
 	-- convite: o Roblox sempre mostra a própria confirmação (não existe convite silencioso);
 	-- com um amigo escolhido vai direto para ele, sem lista para procurar
 	local function inviteUser(userId)
@@ -9225,20 +9259,22 @@ Ext.run(function()
 		text({ Text = msg, TextSize = 12, TextColor3 = C.Dim, Size = UDim2.new(1, 0, 0, 22), Parent = f })
 	end
 	local function friendRow(parent, k, f, inGame)
-		local row = make("Frame", { LayoutOrder = k, Size = UDim2.new(1, 0, 0, 58), BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = parent }, { corner(14), stroke(C.Stroke, 1, 0) })
+		local row = make("Frame", { LayoutOrder = k, Size = UDim2.new(1, 0, 0, Env.touch and 72 or 66), BackgroundColor3 = C.Surface:Lerp(A, 0.035), BorderSizePixel = 0, Parent = parent }, { corner(15), stroke(C.Stroke, 1, 0.08) })
 		local sc = make("UIScale", { Scale = 0.94, Parent = row })
 		task.delay(math.min(k, 8) * 0.04, function()
 			tween(sc, 0.4, { Scale = 1 }, EASE.Back)
 		end)
-		local av = make("ImageLabel", { Position = UDim2.fromOffset(12, 11), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = row }, { corner("full") })
-		make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromOffset(48, 47), Size = UDim2.fromOffset(11, 11), BackgroundColor3 = inGame and C.Good or C.Butter, BorderSizePixel = 0, Parent = row }, { corner("full"), stroke(C.Surface, 2, 0) })
+		local avSize = Env.touch and 50 or 44
+		local avY = math.floor(((Env.touch and 72 or 66) - avSize) / 2)
+		local av = make("ImageLabel", { Position = UDim2.fromOffset(12, avY), Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = row }, { corner("full"), stroke(C.Stroke, 1, 0.12) })
+		make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromOffset(12 + avSize, avY + avSize), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = inGame and C.Good or C.Butter, BorderSizePixel = 0, Parent = row }, { corner("full"), stroke(C.Surface, 2, 0) })
 		local display = Ext.streamer and T("Amigo") or (f.DisplayName or f.UserName or "?")
-		text({ Text = display, Font = F.Bold, TextSize = 14, Position = UDim2.fromOffset(60, 10), Size = UDim2.new(1, -180, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+		text({ Text = display, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(avSize + 24, 12), Size = UDim2.new(1, -(avSize + 154), 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
 		local where = T(STATUS[f.LocationType] or "Online")
 		if inGame and f.LastLocation and f.LastLocation ~= "" then
 			where = where .. " · " .. tostring(f.LastLocation)
 		end
-		text({ Text = where, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(60, 30), Size = UDim2.new(1, -180, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
+		text({ Text = where, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(avSize + 24, 35), Size = UDim2.new(1, -(avSize + 154), 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = row })
 		if inGame then
 			local here = f.GameId ~= nil and f.GameId == game.JobId
 			local canJoin = f.GameId ~= nil and f.PlaceId ~= nil and not here
@@ -9246,7 +9282,7 @@ Ext.run(function()
 				text = here and "Aqui" or (canJoin and "Entrar" or "Privado"),
 				style = canJoin and "filled" or "ghost",
 				accent = A,
-				size = UDim2.fromOffset(100, 34),
+				size = UDim2.fromOffset(104, 36),
 				anchor = Vector2.new(1, 0.5),
 				position = UDim2.new(1, -12, 0.5, 0),
 				textSize = 12,
@@ -9266,7 +9302,7 @@ Ext.run(function()
 				text = "Convidar",
 				style = "tinted",
 				accent = A,
-				size = UDim2.fromOffset(100, 34),
+				size = UDim2.fromOffset(104, 36),
 				anchor = Vector2.new(1, 0.5),
 				position = UDim2.new(1, -12, 0.5, 0),
 				textSize = 12,
@@ -11883,6 +11919,16 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "7.9", items = {
+			"Home voltou a manter perfil, status do sistema e avisos em uma coluna fixa à direita, inclusive no layout de toque",
+			"HomeNav ficou apenas com Home, Players, Temas e Configurações; Geral, Perfis e Botão passaram para a navegação interna de Configurações",
+			"Tema Clássico restaura a paleta salmão/rosa/dourado; tema Carvão mantém a opção monocromática e é salvo para a próxima execução",
+			"Sub-abas horizontais ganharam áreas maiores, cantos arredondados e expansão/recolhimento animados",
+			"Players não lista mais o próprio usuário; ping/plataforma foram removidos e o painel de ações permanece à direita",
+			"Lista Players ganhou linhas maiores e canvas calculado; a própria ScrollingFrame recebe gestos sem bind global de toque que interfira na câmera",
+			"Aba Amigos recebeu cartões, avatares, estados e botões com melhor hierarquia visual",
+			"Removida a captura global de toque do ContextActionService; gestos de jogo fora da lista permanecem sem interceptação",
+		} },
 		{ v = "7.8", items = {
 			"Interface atualizada para tema carvão/cinza inspirado em painéis Discord, sem azul dominante",
 			"Gotham passou a ser a família tipográfica principal em toda a interface",
