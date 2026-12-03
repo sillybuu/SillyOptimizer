@@ -384,6 +384,7 @@ local EN = { -- EN_DICT
 	["Indisponível: precisa de executor (sethiddenproperty)"] = "Unavailable: needs an executor (sethiddenproperty)",
 	["Indisponível: precisa de executor (setfflag)"] = "Unavailable: needs an executor (setfflag)",
 	["AVANÇADO · EXECUTOR"] = "ADVANCED · EXECUTOR",
+	["EXPERIMENTAL · FFLAGS NÃO OFICIAIS"] = "EXPERIMENTAL · UNOFFICIAL FFLAGS",
 	["AJUSTES DE REDE · FFLAG"] = "NETWORK TWEAKS · FFLAG",
 	["ALIVIAR O APARELHO"] = "LIGHTEN THE DEVICE",
 	["AO VIVO"] = "LIVE",
@@ -1947,75 +1948,160 @@ function Ext.inCharacter(inst)
 	return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
 end
 
--- FFlags (só executor): guarda o valor original e devolve ao desligar
-Ext.FF = { orig = {}, owners = {}, ok = {} }
--- a FFlag existe nesta versão do Roblox? (o executor recusa as que não existem)
+-- FFlags (executor): aplicação por flag, restauração real e relatório de compatibilidade.
+-- Não presume que false seja ausência de valor. Sem leitura do valor original,
+-- a flag pode ser aplicada, mas a restauração exata só é possível reiniciando o cliente.
+Ext.FF = {
+    orig = {}, owners = {}, ok = {},
+    unknownOriginal = {}, lastReport = nil,
+}
+local function ffRead(name)
+    if not Env.getfflag then
+        return false, nil, "getfflag indisponível"
+    end
+    local ok, value = pcall(Env.getfflag, name)
+    if not ok or value == nil then
+        return false, nil, tostring(value or "leitura recusada")
+    end
+    return true, tostring(value), nil
+end
+local function ffSame(a, b)
+    return tostring(a):lower() == tostring(b):lower()
+end
 function Ext.FF.valid(name)
-	if not Env.setfflag then
-		return false
-	end
-	local c = Ext.FF.ok[name]
-	if c ~= nil then
-		return c
-	end
-	if Env.getfflag then
-		local ok, v = pcall(Env.getfflag, name)
-		c = ok and v ~= nil and tostring(v) ~= ""
-	else
-		c = true -- sem getfflag: descobre na hora de aplicar
-	end
-	Ext.FF.ok[name] = c
-	return c
+    if not Env.setfflag then
+        return false
+    end
+    -- A leitura serve para verificar, não para impedir a tentativa.
+    -- Alguns executores permitem setfflag mesmo sem getfflag confiável.
+    return Ext.FF.ok[name] ~= false
 end
 function Ext.FF.count(flags)
-	local n = 0
-	for name in pairs(flags) do
-		if Ext.FF.valid(name) then
-			n += 1
-		end
-	end
-	return n
+    local n = 0
+    for name in pairs(flags) do
+        if Ext.FF.valid(name) then n += 1 end
+    end
+    return n
 end
 function Ext.FF.set(owner, flags)
-	if not Env.setfflag then
-		return false
-	end
-	local any = false
-	for name, value in pairs(flags) do
-		if not Ext.FF.valid(name) then
-			continue
-		end
-		if Ext.FF.orig[name] == nil then
-			local okG, v = false, nil
-			if Env.getfflag then
-				okG, v = pcall(Env.getfflag, name)
-			end
-			Ext.FF.orig[name] = (okG and v ~= nil) and tostring(v) or false
-		end
-		Ext.FF.owners[name] = owner
-		local ok, e = pcall(Env.setfflag, name, tostring(value))
-		if ok then
-			any = true
-		else
-			Ext.FF.lastErr = tostring(e)
-			Ext.FF.ok[name] = false
-		end
-	end
-	return any, (not any) and ("setfflag: " .. tostring(Ext.FF.lastErr or "recusado")) or nil
+    if not Env.setfflag then
+        Ext.FF.lastReport = { applied = 0, failed = 0, unverified = 0, message = "Executor sem setfflag" }
+        return false, Ext.FF.lastReport.message
+    end
+    local report = { applied = 0, failed = 0, unverified = 0, unavailable = {}, errors = {} }
+    for name, value in pairs(flags) do
+        if not Ext.FF.valid(name) then
+            report.failed += 1
+            report.unavailable[#report.unavailable + 1] = name
+            continue
+        end
+        if Ext.FF.orig[name] == nil and not Ext.FF.unknownOriginal[name] then
+            local readable, original = ffRead(name)
+            if readable then
+                Ext.FF.orig[name] = original -- string "false" é um valor válido
+            else
+                Ext.FF.unknownOriginal[name] = true
+            end
+        end
+        local okCall, result = pcall(Env.setfflag, name, tostring(value))
+        local accepted = okCall and result ~= false
+        if accepted and Env.getfflag then
+            local readable, current = ffRead(name)
+            if readable then
+                accepted = ffSame(current, value)
+                if not accepted then
+                    report.errors[#report.errors + 1] = name .. ": valor não confirmado"
+                end
+            else
+                report.unverified += 1
+            end
+        elseif accepted then
+            report.unverified += 1
+        end
+        if accepted then
+            report.applied += 1
+            Ext.FF.owners[name] = owner
+            Ext.FF.ok[name] = true
+        else
+            report.failed += 1
+            Ext.FF.ok[name] = false
+            if not okCall then
+                report.errors[#report.errors + 1] = name .. ": " .. tostring(result)
+            end
+        end
+    end
+    local total = report.applied + report.failed
+    report.partial = report.applied > 0 and report.failed > 0
+    if report.applied == 0 then
+        report.message = "Nenhuma flag pôde ser ativada"
+    elseif report.partial then
+        report.message = "Aplicação parcial: " .. report.applied .. "/" .. total .. " flags"
+    elseif report.unverified > 0 then
+        report.message = "Aplicadas, mas sem confirmação de leitura"
+    else
+        report.message = "Todas as flags foram aplicadas e verificadas"
+    end
+    Ext.FF.lastReport = report
+    if (report.partial or report.unverified > 0 or report.applied == 0) and Hooks.toast then
+        task.defer(function()
+            if not Destroyed and Hooks.toast then Hooks.toast(report.message, C.Warn) end
+        end)
+    end
+    return report.applied > 0, report.message
 end
 function Ext.FF.reset(owner, flags)
-	if not Env.setfflag then
-		return
-	end
-	for name in pairs(flags) do
-		if Ext.FF.owners[name] == owner then
-			Ext.FF.owners[name] = nil
-			local o = Ext.FF.orig[name]
-			if o then
-				pcall(Env.setfflag, name, o)
-			end
-		end
-	end
+    local report = { restored = 0, restart = 0, failed = 0, skipped = 0, errors = {} }
+    if not Env.setfflag then
+        report.failed = 1
+        report.message = "Executor sem setfflag; não foi possível restaurar"
+        Ext.FF.lastReport = report
+        return false, report.message
+    end
+    for name in pairs(flags) do
+        if Ext.FF.owners[name] ~= owner then
+            report.skipped += 1
+            continue
+        end
+        local original = Ext.FF.orig[name]
+        if original == nil then
+            -- Não inventa valor padrão: a flag pode permanecer até reiniciar o cliente.
+            report.restart += 1
+            Ext.FF.owners[name] = nil
+            Ext.FF.unknownOriginal[name] = nil
+            continue
+        end
+        local okCall, result = pcall(Env.setfflag, name, original)
+        local restored = okCall and result ~= false
+        if restored and Env.getfflag then
+            local readable, current = ffRead(name)
+            restored = readable and ffSame(current, original)
+        elseif restored then
+            -- Sem getter, só sabemos que o executor aceitou o pedido.
+            report.restart += 1
+        end
+        if restored then
+            report.restored += 1
+            Ext.FF.owners[name] = nil
+            Ext.FF.orig[name] = nil
+            Ext.FF.unknownOriginal[name] = nil
+        else
+            report.failed += 1
+            report.errors[#report.errors + 1] = name .. ": restauração não confirmada"
+        end
+    end
+    if report.restart > 0 or report.failed > 0 then
+        report.message = "Restauração incompleta: " .. report.restored .. " restauradas; " .. report.restart .. " exigem reiniciar o Roblox"
+        if report.failed > 0 then report.message ..= "; " .. report.failed .. " falharam" end
+    else
+        report.message = report.restored > 0 and (report.restored .. " flags restauradas") or "Nenhuma flag precisava ser restaurada"
+    end
+    Ext.FF.lastReport = report
+    if (report.restart > 0 or report.failed > 0) and Hooks.toast then
+        task.defer(function()
+            if not Destroyed and Hooks.toast then Hooks.toast(report.message, C.Warn) end
+        end)
+    end
+    return report.failed == 0 and report.restart == 0, report.message
 end
 
 -- limite de FPS central: o "Limitar FPS" do Farm tem prioridade sobre o "FPS desbloqueado"
@@ -2398,10 +2484,10 @@ Ext.run(function()
 		  } },
 	}
 	-- AVANÇADO · EXECUTOR: coisas que o Roblox não deixa mudar por script comum
-	local function ffOption(id, title, desc, flags)
+	local function ffOption(id, title, desc, flags, category, noPreset)
 		return {
-			id = id, cat = "AVANÇADO · EXECUTOR", title = title, exec = true,
-			desc = desc, ffFlags = flags,
+			id = id, cat = category or "AVANÇADO · EXECUTOR", title = title, exec = true,
+			desc = desc, ffFlags = flags, noPreset = noPreset == true,
 			locked = Ext.FF.count(flags) == 0,
 			custom = {
 				on = function()
@@ -2440,17 +2526,28 @@ Ext.run(function()
 		{ DFIntCSGLevelOfDetailSwitchingDistance = 0, DFIntCSGLevelOfDetailSwitchingDistanceL12 = 0,
 		  DFIntCSGLevelOfDetailSwitchingDistanceL23 = 0, DFIntCSGLevelOfDetailSwitchingDistanceL34 = 0 }))
 	table.insert(extra, ffOption("ff_grass", "Sem grama (forçado)", "Desliga a grama até em jogos que travam essa opção",
-		{ FIntFRMMinGrassDistance = 0, FIntFRMMaxGrassDistance = 0, FIntRenderGrassDetailStrands = 0 }))
+		{ FIntFRMMinGrassDistance = 0, FIntFRMMaxGrassDistance = 0, FIntRenderGrassDetailStrands = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
 	table.insert(extra, ffOption("ff_shadows", "Sem sombras (forçado)", "Zera a intensidade de todas as sombras",
-		{ FIntRenderShadowIntensity = 0 }))
+		{ FIntRenderShadowIntensity = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
 	table.insert(extra, ffOption("ff_voxel", "Congelar luz de voxel", "Para de recalcular a iluminação do mapa",
 		{ DFFlagDebugPauseVoxelizer = "true" }))
 	table.insert(extra, ffOption("ff_postfx", "Sem pós-processamento (forçado)", "Desliga bloom, blur e cor no motor",
-		{ FFlagDisablePostFx = "true" }))
+		{ FFlagDisablePostFx = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
 	table.insert(extra, ffOption("ff_lights", "Atualizar menos as luzes", "Luzes locais atualizam bem menos vezes",
-		{ FIntRenderLocalLightUpdatesMax = 1, FIntRenderLocalLightUpdatesMin = 1, FIntRenderLocalLightFadeInMs = 0 }))
+		{ FIntRenderLocalLightUpdatesMax = 1, FIntRenderLocalLightUpdatesMin = 1, FIntRenderLocalLightFadeInMs = 0 }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS"))
 	table.insert(extra, ffOption("ff_msaa", "Sem antisserrilhado", "Bordas um pouco serrilhadas, mais FPS",
 		{ FIntDebugForceMSAASamples = 1 }))
+	-- Flags experimentais fora da lista oficial publicada. Não entram em presets.
+	-- O efeito depende da versão do cliente; nomes aceitos pelo executor não garantem suporte do Roblox.
+	table.insert(extra, ffOption("ff_exp_prerender", "Pipeline de pré-renderização (teste)",
+		"Experimental: testa a mudança do agendamento de pré-renderização. Pode não ter efeito ou causar instabilidade.",
+		{ FFlagMovePrerender = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
+	table.insert(extra, ffOption("ff_exp_gpu_culling", "Culling de luz pela GPU (teste)",
+		"Experimental: tenta transferir parte da seleção de luzes para a GPU. Pode causar artefatos ou piorar o desempenho.",
+		{ FFlagFastGPULightCulling3 = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
+	table.insert(extra, ffOption("ff_exp_lowmem_mips", "Texturas reduzidas em pouca memória (teste)",
+		"Experimental: tenta evitar mipmaps de alta resolução em dispositivos com pouca memória. O ganho em PC não é garantido.",
+		{ DFFlagSkipHighResolutiontextureMipsOnLowMemoryDevices = "true" }, "EXPERIMENTAL · FFLAGS NÃO OFICIAIS", true))
 	for _, opt in ipairs(extra) do
 		table.insert(OPTIONS, opt)
 	end
@@ -13952,4 +14049,3 @@ if not okMain then
 		end
 	end)
 end
-
