@@ -1,6 +1,6 @@
 --[[
-	Silly Optimizer  ·  v1.1
-	Edição 1.1: cabeçalhos e motivos originais restaurados; Home nova preservada.
+	Silly Optimizer  ·  v1.2
+	Edição 1.2: espaçamento das sub-abas corrigido e tema Clássico levemente escurecido.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -34,7 +34,7 @@ if type(restartEnvelope) == "table" then
 end
 local requestThemeReload
 
-local VERSION = "1.1"
+local VERSION = "1.2"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -133,11 +133,11 @@ local function rgb(r, g, b)
 end
 
 local C = {
-	Bg = rgb(32, 33, 36),       -- Discord neutral charcoal, slightly deeper
-	Side = rgb(40, 41, 45),     -- neutral sidebar
-	Surface = rgb(47, 49, 54),  -- neutral main surface
-	Surface2 = rgb(63, 66, 72), -- brighter raised surface for stronger contrast
-	Stroke = rgb(86, 89, 97),   -- visible neutral outline
+	Bg = rgb(27, 28, 31),       -- grafite mais escuro, sem perder o neutro
+	Side = rgb(34, 35, 39),     -- lateral um pouco mais profunda
+	Surface = rgb(41, 43, 48),  -- superfície principal escurecida
+	Surface2 = rgb(56, 58, 64), -- cartões elevados com contraste controlado
+	Stroke = rgb(75, 78, 85),   -- contorno discreto, ainda legível
 	Text = rgb(246, 244, 249),
 	Sub = rgb(197, 199, 206),
 	Dim = rgb(151, 154, 163),
@@ -5951,7 +5951,13 @@ Hooks.toast = toast
 G.WIN_W, G.WIN_H = 1060, (Env.touch and 580 or 640)
 G.SIDE_W, G.HEAD_H = 246, 100
 G.TAB_H, G.TAB_GAP = (Env.touch and 54 or 50), (Env.touch and 4 or 5)
-G.SUB_Y = Env.touch and 66 or 60
+-- Medidas compartilhadas da navegação horizontal.
+-- O topo das páginas começa depois da barra + respiro, evitando que a faixa
+-- do cabeçalho fique por baixo dos botões animados.
+G.SUBBAR_TOP = 12
+G.SUBBAR_H = Env.touch and 62 or 56
+G.SUBBAR_GAP = 8
+G.SUB_Y = G.SUBBAR_TOP + G.SUBBAR_H + G.SUBBAR_GAP
 
 -- ABA PERSONALIZADA: edite aqui o nome da aba, os textos e o link do script
 G.Custom = {
@@ -6709,8 +6715,8 @@ for i, tab in ipairs(TABS) do
 		G.Pages[i], G.Bodies[i] = page, body
 	else
 		-- Players/Temas ficam abaixo da barra Home; Configurações fica abaixo das duas barras.
-		local headerTop = isSettingsPage and (Env.touch and 152 or 140)
-			or (isHomeGroup and (Env.touch and 82 or 76)) or 0
+		local headerTop = isSettingsPage and (G.SUB_Y + G.SUBBAR_H + G.SUBBAR_GAP)
+			or (isHomeGroup and G.SUB_Y) or 0
 		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, grouped, headerTop)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
@@ -6765,10 +6771,10 @@ function Ext.subBar(cfg)
 	local n = #cfg.items
 	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 194 or 178)
 	local compactW = cfg.compactWidth or (Env.touch and 76 or 68)
-	local h = Env.touch and 62 or 56
+	local h = G.SUBBAR_H
 	local totalW = activeW + math.max(0, n - 1) * compactW
 	local f = make("Frame", {
-		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, 12),
+		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 20, G.SUBBAR_TOP),
 		Size = UDim2.fromOffset(totalW, h),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
@@ -6918,7 +6924,7 @@ G.HomeNav = Ext.subBar({
 	},
 	activeWidth = Env.touch and 198 or 184,
 	compactWidth = Env.touch and 76 or 68,
-	position = UDim2.fromOffset(G.SIDE_W + 20, 12),
+	position = UDim2.fromOffset(G.SIDE_W + 20, G.SUBBAR_TOP),
 	parent = Window,
 	visible = false,
 	onChange = function(k)
@@ -6935,7 +6941,7 @@ G.SettingsNav = Ext.subBar({
 	},
 	activeWidth = Env.touch and 176 or 164,
 	compactWidth = Env.touch and 76 or 68,
-	position = UDim2.fromOffset(G.SIDE_W + 20, Env.touch and 82 or 76),
+	position = UDim2.fromOffset(G.SIDE_W + 20, G.SUB_Y),
 	parent = Window,
 	visible = false,
 	onChange = function(k)
@@ -13011,6 +13017,12 @@ Ext.run(function()
 		Parent = scroll,
 	})
 	local CHANGELOG = {
+		{ v = "1.2", items = {
+			"Sub-abas horizontais agora reservam a altura real dos botões mais uma margem inferior, sem encobrir a faixa colorida dos títulos",
+			"Cabeçalhos e conteúdo das páginas com sub-abas começam alinhados abaixo da navegação, tanto no PC quanto no celular",
+			"Altura, posição e espaçamento das barras horizontais passaram a usar medidas compartilhadas para evitar divergência entre páginas",
+			"Tema Clássico ficou um pouco mais escuro: fundo, lateral, superfícies, cartões e contornos ajustados sem alterar Carvão ou Liquid Glass",
+		} },
 		{ v = "1.1", items = {
 			"Cabeçalhos de todas as páginas, exceto Home, voltaram à faixa colorida original em largura total, sem cartão separado",
 			"Motivos decorativos originais restaurados; a aba Murder voltou a exibir a faca no título",
