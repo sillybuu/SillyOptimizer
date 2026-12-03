@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v8.3
+	Silly Optimizer  ·  v8.4
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
 	Como usar
@@ -22,7 +22,7 @@ local function SillyMain()
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
 local G = {}
 
-local VERSION = "8.3"
+local VERSION = "8.4"
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9202,6 +9202,23 @@ end)
 -- ABA · PLAYERS: lista incremental, rolagem independente e ações locais
 Ext.run(function()
 	local body = G.Bodies[G.TI.players]
+	-- Players não precisa de um ScrollingFrame externo. Substituímos o corpo
+	-- genérico da Home por um Frame fixo para impedir que gestos na lista
+	-- movimentem a página inteira ou deixem o conteúdo preso fora da tela.
+	if body and body:IsA("ScrollingFrame") then
+		local oldBody = body
+		body = make("Frame", {
+			Name = "PlayersViewport",
+			Position = oldBody.Position,
+			Size = oldBody.Size,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+			Parent = oldBody.Parent,
+		})
+		oldBody:Destroy()
+		G.Bodies[G.TI.players] = body
+	end
 	local selectedPlayer = nil
 	local avatarCache, avatarPending, avatarTargets = {}, {}, {}
 	local rowByUserId, friendStatus, friendChecking, friendQueue = {}, {}, {}, {}
@@ -9213,22 +9230,17 @@ Ext.run(function()
 	local spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
 	local spectateGeneration = 0
 
-	-- A página Home tem um contêiner rolável próprio. Nesta sub-aba, a lista
-	-- interna é a única área que recebe rolagem; o contêiner externo fica fixo.
+	-- O viewport agora é um Frame comum, sem canvas externo. A rolagem fica
+	-- exclusivamente na ScrollingFrame da lista de jogadores.
 	for _, child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
-	body.ScrollBarThickness = 0
-	body.ScrollingEnabled = false
-	body.Active = false
-	body.AutomaticCanvasSize = Enum.AutomaticSize.None
-	body.CanvasSize = UDim2.new(0, 0, 1, 0)
 
 	local root = make("Frame", {
 		Position = UDim2.fromOffset(18, 6),
 		Size = UDim2.new(1, -36, 1, -12),
 		BackgroundTransparency = 1,
-		ClipsDescendants = false,
+		ClipsDescendants = true,
 		Parent = body,
 	}, { list(Enum.FillDirection.Vertical, 10) })
 
@@ -9257,7 +9269,8 @@ Ext.run(function()
 	})
 	local listPanel = make("Frame", {
 		Size = UDim2.new(0.51, -5, 1, 0),
-		BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = main,
+		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
+		ClipsDescendants = true, Parent = main,
 	}, { corner(15), stroke(C.Stroke, 1, 0.1) })
 	local detailPanel = make("Frame", {
 		Position = UDim2.new(0.51, 5, 0, 0),
@@ -9270,7 +9283,9 @@ Ext.run(function()
 		Position = UDim2.fromOffset(8, 38),
 		Size = UDim2.new(1, -16, 1, -46),
 		BackgroundTransparency = 1, BorderSizePixel = 0,
-		ScrollBarThickness = Env.touch and 8 or 5, ScrollBarImageColor3 = C.Dim,
+		ScrollBarThickness = Env.touch and 7 or 5, ScrollBarImageColor3 = C.Dim,
+		ScrollBarImageTransparency = 0.35,
+		VerticalScrollBarInset = Enum.ScrollBarInset.Always,
 		CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.None,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollingEnabled = true, Active = true, Selectable = false,
@@ -9546,7 +9561,7 @@ Ext.run(function()
 		local edge = stroke(C.Stroke, 1, 0.55)
 		local row = make("TextButton", {
 			Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
-			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -12, 0, rowHeight),
+			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -22, 0, rowHeight),
 			BackgroundColor3 = C.Surface, BackgroundTransparency = animated and 1 or 0,
 			BorderSizePixel = 0, Active = true, Selectable = false, Parent = listScroll,
 		}, { corner(12), edge })
@@ -9735,7 +9750,6 @@ Ext.run(function()
 		if not body.Parent or not listScroll.Parent then return end
 		listScroll.Active = true
 		listScroll.ScrollingEnabled = true
-		local previousY = listScroll.CanvasPosition.Y
 		local query = string.lower(searchBox.Text or "")
 		local roster, currentIds = {}, {}
 		for _, player in ipairs(Players:GetPlayers()) do
@@ -9814,15 +9828,23 @@ Ext.run(function()
 		if visibleCount == 0 then
 			emptyLabel.Text = #roster == 0 and "Nenhum outro jogador neste servidor" or "Nenhum resultado encontrado"
 		end
-		local contentHeight = visibleCount > 0 and (16 + visibleCount * rowHeight + math.max(0, visibleCount - 1) * rowGap) or 72
+		-- Calcula o fim real do último cartão + uma margem inferior ampla. Isso
+		-- evita que o último item fique parcialmente escondido após entradas,
+		-- saídas ou reordenações rápidas do servidor.
+		local bottomPadding = 28
+		local contentHeight = 72
+		if visibleCount > 0 then
+			local lastRowBottom = 8 + (visibleCount - 1) * (rowHeight + rowGap) + rowHeight
+			contentHeight = lastRowBottom + bottomPadding
+		end
 		listScroll.CanvasSize = UDim2.fromOffset(0, math.ceil(contentHeight))
-		local maxY = math.max(0, contentHeight - listScroll.AbsoluteSize.Y)
-		local restoredY = math.clamp(previousY, 0, maxY)
-		listScroll.CanvasPosition = Vector2.new(0, restoredY)
-		-- Revalida depois que o ScrollingFrame recalcula o canvas e o viewport.
-		task.defer(function()
+		-- Não usar o AbsoluteCanvasSize no mesmo frame da mudança de CanvasSize:
+		-- o Roblox atualiza a geometria após o ciclo de layout. Revalidamos depois
+		-- de dois Heartbeats e preservamos o scroll mais recente do usuário.
+		task.spawn(function()
+			RunService.Heartbeat:Wait()
+			RunService.Heartbeat:Wait()
 			if listScroll.Parent then
-				-- Usa a posição atual para não interromper um gesto de rolagem iniciado no mesmo frame.
 				local currentY = listScroll.CanvasPosition.Y
 				local actualMaxY = math.max(0, listScroll.AbsoluteCanvasSize.Y - listScroll.AbsoluteSize.Y)
 				listScroll.CanvasPosition = Vector2.new(0, math.clamp(currentY, 0, actualMaxY))
@@ -9867,9 +9889,6 @@ Ext.run(function()
 	-- A ScrollingFrame interna continua ativa ao alternar abas ou mudar opções.
 	Ext.OnShow = Ext.OnShow or {}
 	Ext.OnShow[G.TI.players] = function()
-		body.ScrollingEnabled = false
-		body.Active = false
-		body.AutomaticCanvasSize = Enum.AutomaticSize.None
 		listScroll.ScrollingEnabled = true
 		listScroll.Active = true
 		listScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
@@ -12613,6 +12632,12 @@ end
 -- NOVIDADES -------------------------------------------------------------------
 Ext.run(function()
 	local CHANGELOG = {
+		{ v = "8.4", items = {
+			"A aba Players usa um viewport fixo sem ScrollingFrame externo: somente a lista recebe gestos de rolagem",
+			"Canvas da lista recalculado a partir da borda real do último cartão, com margem inferior e sincronização após o layout do Roblox",
+			"Barra vertical reservada fora da área dos cartões, evitando que o indicador de scroll fique sobre os jogadores",
+			"Painel da lista recortado dentro dos limites para impedir conteúdo vazando ou ficando parcialmente fora da caixa",
+		} },
 		{ v = "8.3", items = {
 			"Lista Players reconstruída como lista incremental: cartões existentes são preservados, sem apagar e recriar tudo a cada entrada/saída",
 			"Rolagem da lista independente e responsiva à altura real do painel, com canvas calculado pelo total de cartões e acesso à última linha",
