@@ -21,7 +21,7 @@ local SillyAbort -- limpa esta execução se o carregamento falhar
 local function SillyMain()
 
 -- estado e peças da interface ficam em G (poupa variáveis locais: alguns executores têm limite baixo)
-local G = {}
+local G = { ThemeSwitching = false }
 -- A troca de tema pode reiniciar a interface sem consultar URL externa. O snapshot
 -- temporário preserva configurações e efeitos ativos durante a reconstrução.
 local restartEnvelope = rawget(_G, "__SillyOptimizerRestartEnvelope")
@@ -1882,6 +1882,15 @@ end
 --------------------------------------------------------------------------
 local Splash = {}
 Ext.run(function()
+	if G.IsThemeRestart then
+		function Splash.step(_, progress)
+			local transition = G.RestartEnvelope.transition
+			if Destroyed or not transition or not transition.layer.Parent then return end
+			tween(transition.fill, 0.16, { Size = UDim2.fromScale(progress, 1) })
+			RunService.Heartbeat:Wait()
+		end
+		return
+	end
 	local overlay = make("Frame", {
 		Name = "Splash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.White,
 		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 50, Parent = Gui,
@@ -2000,7 +2009,7 @@ Ext.run(function()
 	end
 end)
 
-Splash.start()
+if not G.IsThemeRestart then Splash.start() end
 Splash.step("Carregando tema e fontes", 0.12)
 do
 	local n = Ext.loadIcons()
@@ -9749,9 +9758,8 @@ Ext.run(function()
 		component(row, UDim2.fromOffset(26,9), UDim2.new(0.35,0,0,6), "Stroke", 3)
 		component(row, UDim2.new(1,-44,0,6), UDim2.fromOffset(35,12), index == 0 and "Salmon" or "Off", 6)
 	end
-	local switching = false
 	local function preview(id)
-		if switching or previewId == id then return end
+		if G.ThemeSwitching or previewId == id then return end
 		local previous = cards[previewId]
 		tween(previous.edge, 0.18, { Color = C.Stroke, Thickness = 1 })
 		previewId = id
@@ -9819,9 +9827,7 @@ Ext.run(function()
 			choose.Activated:Connect(function() preview(id) end)
 		else
 			choose.Activated:Connect(function()
-				if switching or type(requestThemeReload) ~= "function" then return end
-				switching = true
-				requestThemeReload(id)
+				if requestThemeReload then requestThemeReload(id) end
 			end)
 		end
 	end
@@ -13605,6 +13611,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Troca de tema com transição própria na paleta de destino e retorno à aba Temas após a restauração da interface.",
 			"Temas recebeu uma grade 2×2 com as quatro paletas reais, destaque do tema ativo e miniatura da interface.",
 			"Presets volta a atualizar as métricas no ciclo do painel. O HUD e as abas compartilham a leitura de ping, e o gráfico e os controles evitam redesenhos repetidos.",
 			"Patch visual: página Players reorganizada com cartões mais espaçados, painéis internos com margens de segurança e contornos sem cortes; sete ações receberam ícones próprios e botões coloridos por função, adaptados às quatro paletas",
@@ -14269,28 +14276,134 @@ _G.__SillyOptimizer = { Destroy = destroyAll, owner = Gui }
 
 -- Reinicialização local e determinística: preserva efeitos/opções ativos,
 -- preferências, aba atual e estado aberto/fechado. Não baixa outra versão.
-requestThemeReload = function(themeId)
-	if not THEME_PALETTES[themeId] or Destroyed then return end
-	Prefs.theme = themeId
-	Prefs.lastVersion = VERSION -- a reinicialização de tema não reabre o changelog
-	local snapshot = writeSave(true, true)
-	_G.__SillyOptimizerRestartEnvelope = {
-		data = snapshot,
-		ui = {
-			currentTab = TABS[G.CurrentTab] and TABS[G.CurrentTab].id or "themes",
-			wasOpen = G.isOpen == true,
-		},
+function Ext.buildThemeTransition(layer, id)
+	local palette = THEME_PALETTES[id]
+	local colors = {
+		classic = {palette.Salmon, palette.Peach, palette.Gold, palette.Surface2},
+		charcoal = {palette.Sub, palette.Text, palette.Off, palette.Surface2},
+		glass = {palette.Gold, palette.Coral, palette.Stroke, palette.Surface2},
+		rose = {palette.Pink, palette.Peach, palette.Rose, palette.Surface2},
 	}
-	destroyAll()
-	task.defer(function()
-		local ok, err = xpcall(SillyMain, function(e)
-			return debug.traceback(tostring(e), 2)
-		end)
-		if not ok then
-			warn("[Silly Optimizer] Falha ao reiniciar após trocar o tema: " .. tostring(err))
-			if SillyAbort then pcall(SillyAbort) end
+	local chips = colors[id]
+	local accent = chips[1]
+	local shade = make("TextButton", {
+		Name = "ThemeTransitionShield", Size = UDim2.fromScale(1, 1), Text = "",
+		Active = true, Modal = true, AutoButtonColor = false, Selectable = false,
+		BackgroundColor3 = palette.Bg, BackgroundTransparency = 1, BorderSizePixel = 0, Parent = layer,
+	})
+	local card = make("Frame", {
+		AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromOffset(460,314),
+		BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0, Parent = shade,
+	}, { corner(32), stroke(accent:Lerp(palette.Text,0.32), 1.3, 0.18),
+		make("UIGradient", { Rotation = 36, Color = ColorSequence.new({
+			CSK(0,palette.Surface2:Lerp(accent,0.38)), CSK(0.32,palette.Surface), CSK(0.68,palette.Bg),
+			CSK(1,palette.Surface2:Lerp(accent,0.32)),
+		}) }) })
+	local fit = make("UIScale", { Parent = card })
+	local function resize()
+		local size = shade.AbsoluteSize
+		if size.X > 0 and size.Y > 0 then fit.Scale = math.min(1,(size.X-20)/460,(size.Y-20)/314) end
+	end
+	shade:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+	resize()
+	-- O cartão acompanha a área útil mesmo se o aparelho mudar de orientação.
+	local function wash(parent, position, size, rotation)
+		if not Ext.iconIds.theme_waves then return end
+		make("ImageLabel", { Image = Ext.iconIds.theme_waves, ImageColor3 = accent,
+			BackgroundTransparency = 1, Position = position, Size = size,
+			Rotation = rotation, Parent = parent })
+	end
+	wash(card, UDim2.fromOffset(14,8), UDim2.new(1,-28,1,-16), 180)
+	wash(card, UDim2.fromScale(0.18,0.42), UDim2.fromScale(0.79,0.54), 0)
+	local tile = make("Frame", {
+		AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,28), Size = UDim2.fromOffset(86,86),
+		BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0, Parent = card,
+	}, {corner(25),stroke(accent,1.2,0.18),make("UIGradient",{Rotation=55,
+		Color=ColorSequence.new(palette.Surface2:Lerp(accent,0.52),palette.Surface2)})})
+	if not Ext.icon(tile, "brush", 53, accent:Lerp(palette.Text,0.53)) then
+		local _, parts = Ext.drawIcon(tile, "brush", 48)
+		for _, part in ipairs(parts) do part.BackgroundColor3 = accent:Lerp(palette.Text,0.53) end
+	end
+	text({ Text = "Aplicando tema", Font = F.Heavy, TextSize = 29, TextColor3 = palette.Text,
+		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(12,126),
+		Size = UDim2.new(1,-24,0,41), Parent = card })
+	text({ Text = "Atualizando cores, botões e superfícies...", TextSize = 15, TextColor3 = palette.Sub,
+		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(12,165),
+		Size = UDim2.new(1,-24,0,29), Parent = card })
+	local rail = make("Frame",{Position=UDim2.fromOffset(52,212), Size=UDim2.new(1,-104,0,12),
+		BackgroundColor3=palette.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=card},
+		{corner("full"),stroke(palette.Stroke,1,0.10)})
+	local fill = make("Frame",{Size=UDim2.fromScale(0,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Parent=rail},
+		{corner("full"),make("UIGradient",{Color=ColorSequence.new(accent,chips[2])})})
+	for index, color in ipairs(chips) do
+		make("Frame",{Position=UDim2.new(0.5,-64+(index-1)*35,0,255),Size=UDim2.fromOffset(24,24),
+			BackgroundColor3=color,BorderSizePixel=0,Parent=card},{corner(8),stroke(color:Lerp(palette.Text,0.50),1,0.18)})
+	end
+	local duration = 0.18
+	tween(shade,duration,{BackgroundTransparency=0.42})
+	card.Size = UDim2.fromOffset(448,306)
+	tween(card,duration,{Size=UDim2.fromOffset(460,314)})
+	for _, part in ipairs(shade:GetDescendants()) do
+		local prop = part:IsA("TextLabel") and "TextTransparency" or part:IsA("UIStroke") and "Transparency"
+			or part:IsA("ImageLabel") and "ImageTransparency" or part:IsA("Frame") and "BackgroundTransparency"
+		if prop and part[prop] < 1 then
+			local target = part[prop]
+			part[prop] = 1
+			tween(part,duration,{[prop]=target})
 		end
-	end)
+	end
+	return {layer=layer, card=card, fill=fill}
+end
+
+function Ext.finishThemeTransition()
+	local transition = G.RestartEnvelope.transition
+	if not transition then return end
+	G.RestartEnvelope.transition = nil
+	local layer = transition.layer
+	if not layer.Parent then return end
+	tween(transition.fill, 0.12, {Size=UDim2.fromScale(1,1)})
+	if Prefs.reduceMotion then layer:Destroy(); return end
+	tween(transition.card,0.22,{Size=UDim2.fromOffset(448,306)})
+	for _, part in ipairs(layer:GetDescendants()) do
+		if part:IsA("TextLabel") then tween(part,0.22,{TextTransparency=1})
+		elseif part:IsA("ImageLabel") then tween(part,0.22,{ImageTransparency=1})
+		elseif part:IsA("UIStroke") then tween(part,0.22,{Transparency=1})
+		elseif part:IsA("GuiObject") then tween(part,0.22,{BackgroundTransparency=1}) end
+	end
+	task.delay(0.22,function() layer:Destroy() end)
+end
+
+requestThemeReload = function(themeId)
+	if G.ThemeSwitching or Destroyed or themeId == Prefs.theme or not THEME_PALETTES[themeId] then return end
+	G.ThemeSwitching = true
+	local previousTheme = Prefs.theme
+	local layer, envelope
+	local ok, err = xpcall(function()
+		layer = make("ScreenGui", { Name = "SillyThemeTransition", ResetOnSpawn = false, IgnoreGuiInset = true,
+			ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = Gui.DisplayOrder + 1, Parent = Gui.Parent })
+		local transition = Ext.buildThemeTransition(layer, themeId)
+		RunService.Heartbeat:Wait()
+		if Destroyed then layer:Destroy(); return end
+		Prefs.theme = themeId
+		Prefs.lastVersion = VERSION
+		envelope = { data = writeSave(true,true), ui = {currentTab = "themes", wasOpen = true}, transition = transition }
+		destroyAll()
+		_G.__SillyOptimizerRestartEnvelope = envelope
+		SillyMain()
+		-- Uma execução externa pode interromper a reconstrução antes da entrada da janela.
+		if envelope.transition then layer:Destroy() end
+	end, function(e) return debug.traceback(tostring(e),2) end)
+	if not ok then
+		if layer then layer:Destroy() end
+		if _G.__SillyOptimizerRestartEnvelope == envelope then _G.__SillyOptimizerRestartEnvelope = nil end
+		if Destroyed then
+			if SillyAbort then pcall(SillyAbort) end
+		else
+			Prefs.theme = previousTheme
+			G.ThemeSwitching = false
+		end
+		warn("[Silly Optimizer] Falha ao aplicar tema: " .. tostring(err))
+	end
 end
 
 --------------------------------------------------------------------------
@@ -14326,7 +14439,7 @@ updateHud()
 if Ext.refreshGameCard then
 	Ext.refreshGameCard()
 end
-Splash.finish()
+if not G.IsThemeRestart then Splash.finish() end
 
 -- KEY ------------------------------------------------------------------------
 Ext.run(function()
@@ -14334,6 +14447,7 @@ Ext.run(function()
 	if Destroyed or Prefs.keyOk == KEY then
 		return
 	end
+	if G.IsThemeRestart then Ext.finishThemeTransition() end
 	local done = false
 	local overlay = make("Frame", { Name = "KeyGate", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Black, BackgroundTransparency = 0.35, BorderSizePixel = 0, Active = true, ZIndex = 60, Parent = Gui })
 	local card = make("Frame", {
@@ -14408,15 +14522,13 @@ Ext.run(function()
 end)
 
 if not Destroyed then
-	task.wait(0.15)
+	if not G.IsThemeRestart then task.wait(0.15) end
 	fitWindow()
 	TweenService:Create(G.FabPop, TweenInfo.new(0.55, EASE.Back), { Scale = 1 }):Play()
 	task.delay(0.3, fabRipple)
 	if G.RestartUiState then
-		local reopen = G.RestartUiState.wasOpen ~= false
-		task.delay(0.15, function()
-			if not Destroyed then setOpen(reopen) end
-		end)
+		setOpen(G.RestartUiState.wasOpen ~= false)
+		Ext.finishThemeTransition()
 	elseif Prefs.openOnStart then
 		task.delay(0.1, function()
 			setOpen(true)
