@@ -6093,7 +6093,10 @@ local function SwitchRow(parent, order, cfg)
 		end
 	end
 	function r.SetLocked(locked)
-		cfg.locked = locked == true
+		locked = locked == true
+		if r.appliedLock == locked then return end
+		r.appliedLock = locked
+		cfg.locked = locked
 		sw.SetLocked(cfg.locked)
 		if r.stepper and r.stepper.SetLocked then r.stepper.SetLocked(cfg.locked) end
 		r.title.TextColor3 = cfg.locked and C.Sub or C.Text
@@ -7650,18 +7653,22 @@ end)
 -- ABA 1 · PRESETS
 --------------------------------------------------------------------------
 G.fpsValue, G.frameMs = 60, 16.7
+G.pingSampleAt, G.pingSample = -math.huge, nil
 
-local function getPing()
+local function getPing(forceSample)
+	local now = os.clock()
+	if not forceSample and now - G.pingSampleAt < 0.5 then
+		return G.pingSample
+	end
 	-- GetNetworkPing é a API pública de latência RTT do LocalPlayer.
 	-- Evita depender de StatsItem:GetValue(), que tem segurança Plugin e pode
 	-- retornar outra métrica (Data Ping), misturando medidas diferentes no histórico.
 	local ok, ping = pcall(function()
 		return LocalPlayer:GetNetworkPing() * 1000
 	end)
-	if ok and type(ping) == "number" and ping == ping and ping > 0 and ping < math.huge then
-		return ping
-	end
-	return nil
+	G.pingSampleAt = now
+	G.pingSample = ok and type(ping) == "number" and ping > 0 and ping < math.huge and ping or nil
+	return G.pingSample
 end
 
 local function fpsColor(fps)
@@ -7686,6 +7693,7 @@ end
 Ext.run(function()
 	local tab, body = TABS[G.TI.presets], G.Bodies[G.TI.presets]
 	local A = tab.accent
+	local refreshMetricLabels
 
 	-- cartão "feito para este jogo": benchmark + preset salvo por jogo
 	do
@@ -7761,6 +7769,7 @@ Ext.run(function()
 			Parent = plot,
 		})
 		local fpsBars = {}
+		local displayedSamples = {}
 		for i = 1, BAR_COUNT do
 			local bar = make("Frame", {
 				Name = "FPSHistoryBar" .. i,
@@ -7780,6 +7789,9 @@ Ext.run(function()
 			local offset = BAR_COUNT - count
 			for i = 1, BAR_COUNT do
 				local value = liveSamples[i - offset]
+				-- false distingue uma barra vazia de uma barra ainda sem pintura.
+				if displayedSamples[i] == (value or false) then continue end
+				displayedSamples[i] = value or false
 				local bar = fpsBars[i]
 				local height = value and math.clamp(value / maxFps, 0.12, 1) or 0.07
 				local color = value and graphFpsColor(value) or C.Surface2
@@ -7787,7 +7799,7 @@ Ext.run(function()
 				bar.BackgroundTransparency = value and (i == BAR_COUNT and 0 or 0.28) or 0.55
 				local targetSize = UDim2.new(1 / BAR_COUNT, -2, height, 0)
 				if value then
-					tween(bar, 0.58, { Size = targetSize, BackgroundColor3 = color })
+					tween(bar, 0.58, { Size = targetSize })
 				else
 					bar.Size = targetSize
 				end
@@ -7796,7 +7808,7 @@ Ext.run(function()
 		plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			task.defer(updateFpsBars)
 		end)
-		local function refreshMetricLabels()
+		refreshMetricLabels = function()
 			local e = Ext.Games[GKEY]
 			local fps = e and type(e.fps) == "table" and e.fps or {}
 			local baseline = tonumber(fps.base)
@@ -7834,17 +7846,16 @@ Ext.run(function()
 				local alpha = 1 - math.exp(-frameDt / 0.70)
 				smoothedFrameTime += (frameDt - smoothedFrameTime) * alpha
 			end
-			local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
-			liveFps = math.floor(liveFps / 2 + 0.5) * 2
 			sampleAccumulator += dt
 			if sampleAccumulator >= GRAPH_SAMPLE_INTERVAL then
 				sampleAccumulator %= GRAPH_SAMPLE_INTERVAL
+				local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
+				liveFps = math.floor(liveFps / 2 + 0.5) * 2
 				table.insert(liveSamples, liveFps)
 				if #liveSamples > BAR_COUNT then table.remove(liveSamples, 1) end
 				updateFpsBars()
 			end
 		end))
-		G.TabTick[G.TI.presets] = refreshMetricLabels
 		table.insert(G.Refreshers, refreshMetricLabels)
 		refreshMetricLabels()
 
@@ -13199,7 +13210,7 @@ local function Tick()
 		return
 	end
 	-- amostras de ping para a estabilidade do servidor
-	local ping = getPing()
+	local ping = getPing(true)
 	if ping then
 		Ext.sessionPingSum = (Ext.sessionPingSum or 0) + ping
 		Ext.sessionPingN = (Ext.sessionPingN or 0) + 1
@@ -13370,6 +13381,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Presets volta a atualizar as métricas no ciclo do painel. O HUD e as abas compartilham a leitura de ping, e o gráfico e os controles evitam redesenhos repetidos.",
 			"Patch visual: página Players reorganizada com cartões mais espaçados, painéis internos com margens de segurança e contornos sem cortes; sete ações receberam ícones próprios e botões coloridos por função, adaptados às quatro paletas",
 			"Patch visual: Universal recebe o novo globo sólido arredondado e Murder recebe a faca aprovada, ambos no atlas compartilhado e adaptáveis aos temas",
 			"Sub-aba Servidor reutiliza exatamente o mesmo pictograma da categoria Servidor na barra lateral, sem duplicar o desenho",
