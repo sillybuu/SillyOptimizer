@@ -309,6 +309,7 @@ local EN = { -- EN_DICT
 	["O botão no tamanho e na opacidade escolhidos."] = "The button at your selected size and opacity.",
 	["Pré-visualização"] = "Preview",
 	["Prévia estática"] = "Static preview",
+	["Skins clonadas preservadas após respawn; previews com idle isolado e sem plataforma."] = "Cloned skins retained after respawn; isolated idle previews without a platform.",
 	["Incluir configurações de"] = "Include settings from",
 	["Nome do perfil"] = "Profile name",
 	["Perfis salvos"] = "Saved profiles",
@@ -12109,6 +12110,46 @@ end)
 --------------------------------------------------------------------------
 -- ABA EXPLOITS · UNIVERSAL (sub-abas Visual, Movement e Câmera)
 --------------------------------------------------------------------------
+function Ext.avatarIdleIds(hum)
+	local ids, seen = {}, {}
+	local function add(value)
+		local str = tostring(value or "")
+		local id = str:match("^%d+$") or str:match("^rbxassetid://(%d+)$") or str:match("[?&]id=(%d+)")
+		if id and tonumber(id)>0 and not seen[id] then
+			seen[id]=true; ids[#ids+1]=id
+		end
+	end
+	local char=hum and hum.Parent
+	local animate=char and char:FindFirstChild("Animate")
+	local idle=animate and animate:FindFirstChild("idle")
+	if idle then
+		for _,anim in ipairs(idle:GetDescendants()) do
+			if anim:IsA("Animation") then add(anim.AnimationId) end
+		end
+	end
+	if hum then
+		local ok,desc=pcall(function() return hum:GetAppliedDescription() end)
+		if ok and desc then add(desc.IdleAnimation); desc:Destroy() end
+		-- Prefere a variante de idle já em uso, apenas se o ID pertence ao slot idle.
+		local animator=hum:FindFirstChildOfClass("Animator")
+		if animator then
+			local read,tracks=pcall(function() return animator:GetPlayingAnimationTracks() end)
+			if read then
+				for _,playing in ipairs(tracks) do
+					local anim=playing.Animation
+					local id=anim and (anim.AnimationId:match("^rbxassetid://(%d+)$") or anim.AnimationId:match("[?&]id=(%d+)"))
+					if id and seen[id] then
+						local index=table.find(ids,id)
+						if index then table.remove(ids,index); table.insert(ids,1,id) end
+						break
+					end
+				end
+			end
+		end
+	end
+	return ids
+end
+
 -- Uma câmera e um modelo por vez, compartilhados por Skin Changer e Skin Cloner.
 function Ext.avatarStage(accent)
 	local frame = make("Frame",{Name="AvatarStage", BackgroundColor3=C.White, BackgroundTransparency=Prefs.theme=="glass" and 0.14 or 0,
@@ -12132,9 +12173,9 @@ function Ext.avatarStage(accent)
 		AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-9,0,8),Size=UDim2.fromOffset(104,22),
 		TextXAlignment=Enum.TextXAlignment.Center,BackgroundColor3=C.Surface,BackgroundTransparency=0.18,Visible=false,Parent=frame})
 	corner("full").Parent=staticNotice
-	local model, platform, center, bounds
+	local model, center, bounds
 	local angle, pitch, zoom, version, worker = 0, 0.055, 1, 0, false
-	local wanted, key, poseConnection
+	local wanted, key, poseConnection, idleTrack, idleAsset
 	local mouseDrag, mouseLast = false, nil
 	local touches = {}
 	local function aim()
@@ -12210,10 +12251,11 @@ function Ext.avatarStage(accent)
 		mouseDrag,mouseLast=false,nil
 		table.clear(touches)
 		if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
+		if idleTrack then pcall(function() idleTrack:Stop(0); idleTrack:Destroy() end); idleTrack=nil end
+		if idleAsset then idleAsset:Destroy(); idleAsset=nil end
 		staticNotice.Visible=false
 		controls.Visible=false
 		if model then model:Destroy(); model=nil end
-		if platform then platform:Destroy(); platform=nil end
 	end
 	-- O rig isolado conserva a aparência local, mas não executa scripts do jogo.
 	local function sanitize(rig)
@@ -12248,30 +12290,25 @@ function Ext.avatarStage(accent)
 				local i=(indices[k] or 0)+1; indices[k]=i
 				local match=groups[k] and groups[k][i]
 				if match then
-					if d:IsA("BasePart") or d:IsA("Bone") or (request.catalog and (d:IsA("Decal") or d:IsA("Texture"))) then
+					if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
 						pairsToMap[#pairsToMap+1]={source=match,preview=d}
 					end
 					pairChildren(match,d)
 				end
 			end
 		end
-		pairChildren(source,rig)
 		if request.catalog then
+			pairChildren(source,rig)
 			local patched,err=pcall(Ext.previewCatalog,rig,pairsToMap,request.head,request.leg)
 			if not patched then rig:Destroy(); error(err,0) end
 		end
-		return rig,{source=source,root=source:FindFirstChild("HumanoidRootPart"),pairs=pairsToMap}
+		return rig
 	end
-	-- Reconstitui a pose neutra pelas juntas. A plataforma nunca depende do
-	-- frame em que o jogador estava ao ser selecionado (salto, queda, corrida).
+	-- Reconstrói a pose neutra e mantém as juntas para animar apenas o modelo isolado.
 	local function normalize(rig)
 		local root=rig:FindFirstChild("HumanoidRootPart")
 		local hum=rig:FindFirstChildOfClass("Humanoid")
 		assert(root and hum,"Rig de preview sem raiz ou Humanoid")
-		hum.RequiresNeck=false
-		hum.BreakJointsOnDeath=false
-		hum.AutoRotate=false
-		pcall(function() hum.EvaluateStateMachine=false end)
 		local parts,links={},{}
 		local function connect(a,b,offset)
 			if not a or not b or not a:IsDescendantOf(rig) or not b:IsDescendantOf(rig) then return false end
@@ -12312,109 +12349,140 @@ function Ext.avatarStage(accent)
 			end
 		end
 		rig.PrimaryPart=root
-		-- A pose será escrita diretamente nas peças ancoradas. Não deixar juntas
-		-- físicas disputar CFrame com o espelhamento do palco.
-		for _,d in ipairs(rig:GetDescendants()) do
-			if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("RigidConstraint") then d:Destroy() end
-		end
-		return root
+		hum.RequiresNeck=false
+		hum.BreakJointsOnDeath=false
+		hum.AutoRotate=false
+		pcall(function() hum.EvaluateStateMachine=false end)
+		-- Só a raiz e eventuais peças desconectadas ficam ancoradas; os Motor6D
+		-- e os acessórios soldados continuam livres para a animação do viewport.
+		for _,part in ipairs(parts) do part.Anchored=(part==root or not seen[part]) end
+		return root,hum
 	end
-	local bodyNames={Head=true,Torso=true,UpperTorso=true,LowerTorso=true,
-		["Left Arm"]=true,["Right Arm"]=true,["Left Leg"]=true,["Right Leg"]=true,
-		LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,
-		LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true,RightUpperLeg=true,RightLowerLeg=true,RightFoot=true}
-	local function bottomOf(cf,size)
-		return cf.Position.Y-(math.abs(cf.RightVector.Y)*size.X+math.abs(cf.UpVector.Y)*size.Y+math.abs(cf.LookVector.Y)*size.Z)*0.5
-	end
-	local function groundLevel(rig,fallback)
-		local floor
-		for _,part in ipairs(rig:GetChildren()) do
-			if part:IsA("BasePart") and bodyNames[part.Name] then
-				local y=bottomOf(part.CFrame,part.Size)
-				floor=floor and math.min(floor,y) or y
+	-- Fallback somente para idle real. Nunca espelha deslocamento, corrida ou salto.
+	local function idleFallback(rig,request,ticket,ids)
+		local source=request.hum
+		local src=source and source.Parent
+		if not src then staticNotice.Visible=true; return end
+		local wantedIds={}
+		for _,id in ipairs(ids) do wantedIds[id]=true end
+		local byName={}
+		for _,joint in ipairs(src:GetDescendants()) do
+			if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
+				byName[joint.Name..":"..joint.Part0.Name..":"..joint.Part1.Name]=joint
 			end
 		end
-		return floor or fallback
-	end
-	local function mirrorPose(rig,live,root,floor,ticket)
-		if not live or not live.root then return false end
-		local parts,bones,followers,mapped={},{},{},{}
-		for _,pair in ipairs(live.pairs) do
-			local from,to=pair.source,pair.preview
-			if from:IsDescendantOf(live.source) and to:IsDescendantOf(rig) then
-				if to:IsA("BasePart") then
-					local entry={source=from,preview=to,ground=to.Parent==rig and bodyNames[to.Name]==true}
-					parts[#parts+1]=entry; mapped[to]=entry
-				elseif to:IsA("Bone") then bones[#bones+1]=pair end
+		local pairs={}
+		for _,joint in ipairs(rig:GetDescendants()) do
+			if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
+				local from=byName[joint.Name..":"..joint.Part0.Name..":"..joint.Part1.Name]
+				if from then pairs[#pairs+1]={from=from,to=joint} end
 			end
 		end
-		-- Korblox selecionado na prévia não existe necessariamente no avatar vivo.
-		-- Sua geometria segue a peça correspondente do rig, não um CFrame congelado.
-		for _,part in ipairs(rig:GetChildren()) do
-			if part:IsA("BasePart") and not mapped[part] then
-				local name=part.Name:match("^Korblox_(.+)$")
-				local base=name and rig:FindFirstChild(name)
-				if base and mapped[base] then
-					followers[#followers+1]={part=part,base=base,offset=base.CFrame:ToObjectSpace(part.CFrame)}
-				end
-			end
-		end
-		if #parts==0 then return false end
-		local fixed=root.CFrame
-		local elapsed=0
-		local function current()
-			return not Destroyed and version==ticket and model==rig and rig.Parent==world
-				and live.source.Parent~=nil and live.root.Parent==live.source
-		end
-		local function update()
-			if not current() then return end
-			local origin=live.root.CFrame
-			local lowest
-			-- Primeira passagem: pose local à raiz e limite inferior real do corpo.
-			-- Não usa posição mundial, velocidade, altura de salto nem o frame anterior.
-			for _,entry in ipairs(parts) do
-				local from,to=entry.source,entry.preview
-				entry.pose=nil
-				if from:IsDescendantOf(live.source) and to:IsDescendantOf(rig) then
-					local pose=fixed*origin:ToObjectSpace(from.CFrame)
-					entry.pose=pose
-					if entry.ground then
-						local y=bottomOf(pose,to.Size)
-						lowest=lowest and math.min(lowest,y) or y
-					end
-				end
-			end
-			if not lowest then return end
-			-- Segunda passagem: recoloca a pose inteira sobre o topo fixo do palco.
-			-- Cada frame parte da fonte original, portanto não acumula deslocamento.
-			local lift=Vector3.new(0,floor-lowest,0)
-			for _,entry in ipairs(parts) do
-				if entry.pose then entry.preview.CFrame=entry.pose+lift end
-			end
-			for _,entry in ipairs(followers) do
-				if entry.part.Parent and entry.base.Parent then entry.part.CFrame=entry.base.CFrame*entry.offset end
-			end
-			for _,pair in ipairs(bones) do
-				if pair.source:IsDescendantOf(live.source) and pair.preview:IsDescendantOf(rig) then pair.preview.Transform=pair.source.Transform end
-			end
-		end
-		update()
-		poseConnection=RunService.RenderStepped:Connect(function(dt)
-			if not current() then
+		if #pairs==0 then staticNotice.Visible=true; return end
+		local elapsed,allowed=0,false
+		staticNotice.Visible=true
+		poseConnection=RunService.PreSimulation:Connect(function(dt)
+			if Destroyed or version~=ticket or model~=rig or not source.Parent then
 				if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
-				if not Destroyed and model==rig then staticNotice.Visible=true end
 				return
 			end
 			elapsed+=dt
-			if elapsed<1/30 then return end
-			elapsed=elapsed%(1/30)
-			update()
+			if elapsed>=0.15 then
+				elapsed=0
+				local root=src:FindFirstChild("HumanoidRootPart")
+				local velocity=root and root.AssemblyLinearVelocity
+				local state=source:GetState()
+				allowed=velocity~=nil and velocity.Magnitude<0.75 and source.MoveDirection.Magnitude<0.05
+					and (state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.Landed)
+				if allowed then
+					local animator=source:FindFirstChildOfClass("Animator")
+					local found,other=false,false
+					if animator then
+						for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
+							if playing.WeightCurrent>0.05 then
+								local id=playing.Animation and playing.Animation.AnimationId:match("%d+$")
+								if id and wantedIds[id] then found=true else other=true end
+							end
+						end
+					end
+					allowed=found and not other
+				end
+				staticNotice.Visible=not allowed
+			end
+			-- Interrompe imediatamente ao sair do chão; mantém a última pose idle.
+			local root=src:FindFirstChild("HumanoidRootPart")
+			local state=source:GetState()
+			if not allowed or not root or root.AssemblyLinearVelocity.Magnitude>=0.75 or source.MoveDirection.Magnitude>=0.05
+				or (state~=Enum.HumanoidStateType.Running and state~=Enum.HumanoidStateType.Landed) then return end
+			for _,pair in ipairs(pairs) do
+				if pair.from.Parent and pair.to.Parent then
+					pair.to.Transform=pair.from.Transform
+				end
+			end
 		end)
-		return true
+	end
+	local function playIdle(rig,hum,request,ticket)
+		local ids=table.clone(request.idleIds or Ext.avatarIdleIds(request.hum))
+		staticNotice.Visible=true
+		local default=hum.RigType==Enum.HumanoidRigType.R6 and "180435571" or "507766666"
+		if not table.find(ids,default) then ids[#ids+1]=default end
+		local animator=Instance.new("Animator")
+		animator.Parent=hum
+		local function current() return not Destroyed and version==ticket and model==rig and rig.Parent==world end
+		task.spawn(function()
+			for _,id in ipairs(ids) do
+				if not current() then return end
+				local asset=Instance.new("Animation")
+				asset.AnimationId="rbxassetid://"..id
+				asset.Parent=rig
+				local ok,clip=pcall(function() return animator:LoadAnimation(asset) end)
+				if not current() then
+					if ok and clip then pcall(function() clip:Destroy() end) end
+					asset:Destroy(); return
+				end
+				if ok and clip then
+					idleTrack,idleAsset=clip,asset
+					local played=pcall(function()
+						clip.Looped=true; clip.Priority=Enum.AnimationPriority.Idle; clip:Play(0.15)
+					end)
+					local deadline=os.clock()+2
+					while played and current() and clip.Length==0 and os.clock()<deadline do task.wait(0.1) end
+					if not current() then return end
+					if played and clip.Length>0 and clip.IsPlaying then
+						local initial={}
+						for _,joint in ipairs(rig:GetDescendants()) do
+							if joint:IsA("Motor6D") and joint.Part1 then initial[joint]=joint.Part1.CFrame end
+						end
+						local changed=false
+						local motionDeadline=os.clock()+1.5
+						while current() and not changed and os.clock()<motionDeadline do
+							task.wait(0.10)
+							for joint,cf in pairs(initial) do
+								if joint.Parent and joint.Part1 then
+									local delta=cf:ToObjectSpace(joint.Part1.CFrame)
+									local _,angle=delta:ToAxisAngle()
+									if delta.Position.Magnitude>0.001 or math.abs(angle)>0.001 then changed=true; break end
+								end
+							end
+						end
+						if not current() then return end
+						if changed then staticNotice.Visible=false; return end
+					end
+					pcall(function() clip:Stop(0); clip:Destroy() end)
+					idleTrack,idleAsset=nil,nil
+				end
+				asset:Destroy()
+			end
+			if current() then
+				animator:Destroy()
+				for _,id in ipairs(Ext.avatarIdleIds(request.hum)) do if not table.find(ids,id) then ids[#ids+1]=id end end
+				idleFallback(rig,request,ticket,ids)
+			end
+		end)
 	end
 	local function load(request)
-		local rig,live=snapshot(request)
-		if rig or request.catalog then return rig,live end
+		local rig=snapshot(request)
+		if rig or request.catalog then return rig end
 		local hum=request.hum
 		local okDesc,desc=pcall(function() return hum:GetAppliedDescription() end)
 		if not okDesc or not desc then desc=Players:GetHumanoidDescriptionFromUserIdAsync(request.id) end
@@ -12428,7 +12496,7 @@ function Ext.avatarStage(accent)
 		return created
 	end
 	local api={frame=frame,caption=caption}
-	function api.set(player,head,leg,revision)
+	function api.set(player,head,leg,revision,idleIds)
 		local char=player and player.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg)},":")
@@ -12439,7 +12507,7 @@ function Ext.avatarStage(accent)
 		end
 		version+=1
 		key=nextKey
-		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,catalog=revision~=nil}
+		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,catalog=revision~=nil,idleIds=idleIds}
 		clear()
 		empty.Visible=true
 		empty.Text=T(wanted and "Carregando avatar..." or (player and "Avatar indisponível neste executor" or "Selecione um jogador"))
@@ -12448,23 +12516,17 @@ function Ext.avatarStage(accent)
 		task.spawn(function()
 			while wanted and not Destroyed do
 				local ticket,request=version,wanted
-				local ok,rig,live=pcall(load,request)
+				local ok,rig=pcall(load,request)
 				if ok and rig then
 					if ticket~=version or Destroyed then rig:Destroy()
 					else
 						local ready,reason=pcall(function()
-							local root=normalize(rig)
+							local root,hum=normalize(rig)
 							rig.Parent=world
 							local box,size=rig:GetBoundingBox()
 							model,center,bounds=rig,box.Position,size
 							angle,pitch,zoom=0,0.055,1
-							local floor=groundLevel(rig,box.Position.Y-size.Y/2)
-							local diameter=math.max(size.X,size.Z,size.Y*0.8)*1.40
-							platform=make("Part",{Shape=Enum.PartType.Cylinder,Anchored=true,CanCollide=false,
-								Color=C.Surface2:Lerp(accent,0.26),Material=Enum.Material.SmoothPlastic,
-								Size=Vector3.new(0.18,diameter,diameter),
-								CFrame=CFrame.new(root.Position.X,floor-0.09,root.Position.Z)*CFrame.Angles(0,0,math.pi/2),Parent=world})
-							staticNotice.Visible=not mirrorPose(rig,live,root,floor,ticket)
+							playIdle(rig,hum,request,ticket)
 							aim()
 							controls.Visible=true
 							empty.Visible=false
@@ -12645,7 +12707,23 @@ Ext.run(function()
 	local portraits={}
 	local skinAccent=Prefs.theme=="classic" and C.Coral or C.Pink
 	local stage=Ext.avatarStage(skinAccent)
-	local original=G.RestartEnvelope and G.RestartEnvelope.skinOriginal
+	local transferred=G.RestartEnvelope and G.RestartEnvelope.skinOriginal
+	local original=transferred and transferred.original
+	local cloneSource=transferred and transferred.source
+	local cloneIdleIds=transferred and transferred.idleIds
+	if G.RestartEnvelope then G.RestartEnvelope.skinOriginal=nil end
+	local reapplyTicket=0
+	local appearanceConnections={}
+	local function clearAppearanceWatch()
+		reapplyTicket+=1
+		for _,c in ipairs(appearanceConnections) do c:Disconnect() end
+		table.clear(appearanceConnections)
+	end
+	local function forgetClone()
+		clearAppearanceWatch()
+		if cloneSource then cloneSource:Destroy(); cloneSource=nil end
+		cloneIdleIds=nil
+	end
 	local appearanceRevision=0
 	local busy,idle=false,make("BindableEvent",{Parent=Gui})
 	local paint, roster, run
@@ -12867,10 +12945,23 @@ Ext.run(function()
 		end
 		return true,reason
 	end
-	local function applyClone(target)
+	local function captureClone(target)
+		local source=target and target.Parent==Players and target.Character
+		local hum=source and source:FindFirstChildOfClass("Humanoid")
+		if not hum then return nil end
+		local ids=Ext.avatarIdleIds(hum)
+		local archivable=source.Archivable
+		local ok,snapshot=pcall(function() source.Archivable=true; return source:Clone() end)
+		pcall(function() source.Archivable=archivable end)
+		if not ok or not snapshot then return nil end
+		for _,d in ipairs(snapshot:GetDescendants()) do
+			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then d:Destroy() end
+		end
+		return snapshot,ids
+	end
+	local function applyClone(source)
 		local hum=localHum()
 		local char=LocalPlayer.Character
-		local source=target and target.Parent==Players and target.Character
 		if not hum or not char or not source or not source:FindFirstChildOfClass("Humanoid") then
 			return false,"Avatar indisponível neste executor"
 		end
@@ -12971,7 +13062,7 @@ Ext.run(function()
 			end
 		end)
 		if not ok then cleanPrepared(); return false,tostring(err) end
-		if Destroyed or hum~=localHum() or target.Character~=source then cleanPrepared(); return false,"Avatar indisponível neste executor" end
+		if Destroyed or hum~=localHum() then cleanPrepared(); return false,"Avatar indisponível neste executor" end
 		-- Não anuncie sucesso se nenhum elemento do avatar pôde ser preparado.
 		if #prepared==0 and skipped>0 then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
 		ok,err=pcall(restoreClone)
@@ -13019,13 +13110,27 @@ Ext.run(function()
 		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) incompatível(is)." end
 		return true
 	end
+	local watchAppearance, scheduleReapply
 	run=function(op)
 		if busy then return end
 		busy=true
 		paint()
 		local ok,success,why=pcall(function()
-			if op=="clone" then return changeBase(function() return applyClone(selected) end) end
+			if op=="clone" then
+				local snapshot,ids=captureClone(selected)
+				if not snapshot then return false,"Avatar indisponível neste executor" end
+				local didApply=false
+				local success,why=changeBase(function()
+					local ok,reason=applyClone(snapshot); didApply=ok; return ok,reason
+				end)
+				if didApply then
+					forgetClone(); cloneSource,cloneIdleIds=snapshot,ids
+					watchAppearance(LocalPlayer.Character)
+				else snapshot:Destroy() end
+				return success,why
+			end
 			if op=="cloneReset" then
+				forgetClone()
 				return changeBase(function() restoreClone(); return true end)
 			end
 			if op=="catalogReset" then
@@ -13086,7 +13191,7 @@ Ext.run(function()
 		enabled(catalogApply,not busy and dirty)
 		enabled(catalogReset,not busy and (count>0 or any))
 		enabled(cloneApply,not busy and selected~=nil)
-		enabled(cloneReset,not busy and original~=nil)
+		enabled(cloneReset,not busy and (original~=nil or cloneSource~=nil))
 		catalogApply.label.Text=T(busy and "Aplicando..." or "Aplicar Skin")
 		cloneApply.label.Text=T(busy and "Aplicando..." or "Clonar Skin")
 		nameLabel.Text=selected and selected.DisplayName or T("Selecione um jogador")
@@ -13096,7 +13201,7 @@ Ext.run(function()
 		stage.frame.Size=UDim2.fromScale(1,1)
 		if busy then return end
 		if mode==4 then
-			stage.set(LocalPlayer,pending.sk_headless==true,pending.sk_korblox==true,appearanceRevision)
+			stage.set(LocalPlayer,pending.sk_headless==true,pending.sk_korblox==true,appearanceRevision,cloneIdleIds)
 		else stage.set(selected) end
 	end
 	local thumbnailsQueued=false
@@ -13179,19 +13284,83 @@ Ext.run(function()
 	end
 	page:GetPropertyChangedSignal("Visible"):Connect(sync)
 	Ext.skinMenuChanged=sync
+	-- A fonte clonada sobrevive ao respawn; o backup original pertence só ao rig atual.
+	local function cosmetic(inst)
+		return inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors") or inst:IsA("Accessory") or inst:IsA("Decal") or inst:IsA("Texture")
+	end
+	local function needsReapply(char)
+		if not original or original.hum.Parent~=char then return true end
+		local owned={}
+		for _,inst in ipairs(original.added) do
+			if not inst:IsDescendantOf(char) then return true end
+			owned[inst]=true
+		end
+		for _,inst in ipairs(char:GetChildren()) do if cosmetic(inst) and not owned[inst] then return true end end
+		local head=char:FindFirstChild("Head")
+		if head then
+			for _,inst in ipairs(head:GetChildren()) do if cosmetic(inst) and not owned[inst] then return true end end
+		end
+		return false
+	end
+	scheduleReapply=function(char,delay,force)
+		if Destroyed or not cloneSource or not char then return end
+		reapplyTicket+=1
+		local ticket,source=reapplyTicket,cloneSource
+		task.delay(delay or 0.35,function()
+			if Destroyed or ticket~=reapplyTicket or cloneSource~=source or LocalPlayer.Character~=char then return end
+			if busy then scheduleReapply(char,0.35,force); return end
+			local hum=char:FindFirstChildOfClass("Humanoid")
+			if not hum or not char:FindFirstChild("Head") or not char:FindFirstChild("HumanoidRootPart") or hum.Health<=0 then return end
+			if not force and not needsReapply(char) then return end
+			busy=true
+			local ok,success,why=pcall(function() return changeBase(function() return applyClone(source) end) end)
+			busy=false; appearanceRevision+=1; idle:Fire()
+			if not Destroyed then paint() end
+			if not ok or not success then warn("[Silly Hub / Skin respawn] "..tostring(ok and why or success)) end
+		end)
+	end
+	watchAppearance=function(char)
+		clearAppearanceWatch()
+		if not char or not cloneSource or Destroyed then return end
+		local function changed(inst)
+			if busy or Destroyed then return end
+			if inst:IsA("Humanoid") or inst.Name=="Head" or inst.Name=="HumanoidRootPart" then
+				task.defer(function()
+					if not Destroyed and LocalPlayer.Character==char and cloneSource then
+						watchAppearance(char); scheduleReapply(char,0.5,false)
+					end
+				end)
+			elseif cosmetic(inst) then scheduleReapply(char,0.35,false) end
+		end
+		appearanceConnections[#appearanceConnections+1]=char.ChildAdded:Connect(changed)
+		appearanceConnections[#appearanceConnections+1]=char.ChildRemoved:Connect(changed)
+		local head=char:FindFirstChild("Head")
+		if head then
+			appearanceConnections[#appearanceConnections+1]=head.ChildAdded:Connect(changed)
+			appearanceConnections[#appearanceConnections+1]=head.ChildRemoved:Connect(changed)
+		end
+	end
 	track(LocalPlayer.CharacterAdded:Connect(function(char)
+		clearAppearanceWatch()
 		if original and original.hum.Parent~=char then discardOriginal() end
 		task.spawn(function()
 			char:WaitForChild("Humanoid",8)
 			char:WaitForChild("HumanoidRootPart",8)
-			if not Destroyed and LocalPlayer.Character==char then paint() end
+			char:WaitForChild("Head",8)
+			if Destroyed or LocalPlayer.Character~=char then return end
+			appearanceRevision+=1; paint()
+			watchAppearance(char)
+			-- CharacterAppearanceLoaded é exclusivo do servidor; o cliente observa a chegada de cosméticos.
+			if cloneSource then scheduleReapply(char,1.0,false) end
 		end)
 	end))
+	if cloneSource then watchAppearance(LocalPlayer.Character); scheduleReapply(LocalPlayer.Character,0.5,false) end
 	function Ext.waitSkin()
 		while busy do idle.Event:Wait() end
 	end
 	function Ext.resetAvatarClone()
 		Ext.waitSkin()
+		forgetClone()
 		if not original then return end
 		busy=true
 		local ok,why=pcall(function() clearCatalog(); restoreClone() end)
@@ -13207,8 +13376,9 @@ Ext.run(function()
 		stage.set(nil)
 	end
 	function Ext.takeSkinState()
-		local state=original
-		original=nil
+		local state={original=original,source=cloneSource,idleIds=cloneIdleIds}
+		clearAppearanceWatch()
+		original,cloneSource,cloneIdleIds=nil,nil,nil
 		return state
 	end
 	pending=applied()
@@ -14995,6 +15165,7 @@ Ext.run(function()
 		{ v = "1.2", items = {
 			"Inicialização em fatias cooperativas, diagnóstico de tempo no console e abertura única com expansão a partir da logo e revelação de textos.",
 			"Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado.",
+			"Skins clonadas preservadas após respawn; previews com idle isolado e sem plataforma.",
 			"Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria.",
 			"Cabeçalhos: ícones da navegação reaproveitados e cinco subabas Universal com altura compacta fixa no PC e celular.",
 			"Skin Changer: miniatura oficial do Headless Horseman; preview com rotação, zoom e poses ao vivo no Skin Cloner.",
