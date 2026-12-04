@@ -4170,7 +4170,7 @@ Ext.run(function()
 		rec = { headless = {}, korblox = {} },
 		conns = { headless = {}, korblox = {} },
 		hooked = setmetatable({}, { __mode = "k" }),
-		charConn = nil, kmesh = nil, measuring = false, clones = {},
+		charConn = nil, kmesh = nil, measuring = false, clones = {}, headWatch = nil, headQueued = false,
 	}
 
 	local function skWrite(inst, prop, value)
@@ -4198,6 +4198,7 @@ Ext.run(function()
 		table.clear(SK.rec[feature])
 		if feature == "headless" then
 			table.clear(SK.hooked)
+			SK.headWatch = nil; SK.headQueued = false
 		end
 		if feature == "korblox" then
 			for _, c in pairs(SK.clones) do
@@ -4293,17 +4294,91 @@ Ext.run(function()
 		return data
 	end
 
-	local function headlessApply(char)
-		local head = char:FindFirstChild("Head")
-		if not (head and head:IsA("BasePart")) then
-			return false, "cabeça não encontrada"
-		end
-		local targets = { head }
-		for _, d in ipairs(head:GetChildren()) do
-			if d:IsA("Decal") or d:IsA("Texture") then
-				table.insert(targets, d)
+	-- Copia a aparência observada sem perder descendentes marcados Archivable=false.
+	function Ext.copyAvatarSnapshot(source)
+		local changed = {}
+		local ok, result = pcall(function()
+			if not source.Archivable then source.Archivable = true; changed[#changed+1] = source end
+			for _, inst in ipairs(source:GetDescendants()) do
+				if not inst.Archivable then
+					local writable = pcall(function() inst.Archivable = true end)
+					if writable then changed[#changed+1] = inst end
+				end
+			end
+			return source:Clone()
+		end)
+		for i = #changed, 1, -1 do pcall(function() changed[i].Archivable = false end) end
+		return ok and result or nil
+	end
+
+	-- A categoria HeadReplacement nem sempre está disponível na instância: use a
+	-- fixação e o volume ocupado pela peça, não nomes arbitrários de UGC.
+	local function headReplacement(accessory, head)
+		local handle = accessory:FindFirstChild("Handle")
+		if not handle or not handle:IsA("BasePart") then return false end
+		if SK.hooked[handle] then return true end
+		local kind = accessory:IsA("Accessory") and accessory.AccessoryType.Name or "Hat"
+		if kind == "Hair" or kind == "Eyebrow" or kind == "Eyelash" then return false end
+		local attached = false
+		for _, child in ipairs(handle:GetChildren()) do
+			if child:IsA("Attachment") then
+				local match = head:FindFirstChild(child.Name)
+				if match and match:IsA("Attachment") then attached = true; break end
+			elseif child:IsA("JointInstance") then
+				if child.Part0 == head or child.Part1 == head then attached = true; break end
 			end
 		end
+		if not attached then return false end
+		local size = head.Size
+		local function covers(part)
+			if part.Transparency >= 0.99 then return false end
+			local half = part.Size * 0.5
+			-- SpecialMesh de acessórios legados pode ter uma escala maior que o Handle.
+			local mesh = part:FindFirstChildOfClass("SpecialMesh")
+			local offset = Vector3.zero
+			if mesh then
+				offset = mesh.Offset
+				if mesh.MeshType ~= Enum.MeshType.FileMesh then
+					half = Vector3.new(half.X * math.abs(mesh.Scale.X), half.Y * math.abs(mesh.Scale.Y), half.Z * math.abs(mesh.Scale.Z))
+				end
+			end
+			local function inside(x,y,z)
+				local v = part.CFrame:PointToObjectSpace(head.CFrame:PointToWorldSpace(Vector3.new(size.X*x,size.Y*y,size.Z*z))) - offset
+				return math.abs(v.X)<=half.X and math.abs(v.Y)<=half.Y and math.abs(v.Z)<=half.Z
+			end
+			-- Exige cobertura do centro, face e da região inferior; evita chapéus acima da cabeça.
+			return inside(0,0,0) and inside(0,-0.28,0) and inside(0,0.12,-0.32)
+				and (inside(-0.24,0,0) or inside(0.24,0,0))
+		end
+		for _, part in ipairs(accessory:GetDescendants()) do
+			if part:IsA("BasePart") and covers(part) then return true end
+		end
+		return false
+	end
+	local function headlessTargets(char)
+		local head = char:FindFirstChild("Head")
+		if not head or not head:IsA("BasePart") then return nil end
+		local targets = {}
+		local function addVisual(inst)
+			if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then targets[#targets+1]=inst end
+		end
+		local visualHead = char:FindFirstChild("SillyCloneHead")
+		addVisual(head)
+		for _, d in ipairs(head:GetDescendants()) do addVisual(d) end
+		if visualHead and visualHead:IsA("BasePart") and visualHead:GetAttribute("SillyCosmeticHead") then
+			addVisual(visualHead)
+			for _, d in ipairs(visualHead:GetDescendants()) do addVisual(d) end
+		else visualHead = head end
+		for _, inst in ipairs(char:GetChildren()) do
+			if inst:IsA("Accoutrement") and (headReplacement(inst,head) or (visualHead~=head and headReplacement(inst,visualHead))) then
+				for _, d in ipairs(inst:GetDescendants()) do addVisual(d) end
+			end
+		end
+		return targets
+	end
+	local function headlessApply(char)
+		local targets = headlessTargets(char)
+		if not targets then return false, "cabeça não encontrada" end
 		for _, t in ipairs(targets) do
 			skRemember("headless", t, "Transparency")
 			skWrite(t, "Transparency", 1)
@@ -4315,6 +4390,23 @@ Ext.run(function()
 					end
 				end))
 			end
+		end
+		-- Acessórios e rostos podem chegar depois do spawn; uma única conexão,
+		-- agrupando inserções da mesma atualização. O reset desconecta a conexão.
+		if not SK.headWatch then
+			local conn
+			conn = char.DescendantAdded:Connect(function(inst)
+				if Destroyed or not Active.sk_headless or SK.headQueued then return end
+				if not (inst:IsA("Accoutrement") or inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("JointInstance") or inst:IsA("Attachment")) then return end
+				SK.headQueued = true
+				task.defer(function()
+					if SK.headWatch ~= conn then return end
+					SK.headQueued = false
+					if not Destroyed and Active.sk_headless and LocalPlayer.Character == char then headlessApply(char) end
+				end)
+			end)
+			SK.headWatch = conn
+			table.insert(SK.conns.headless, conn)
 		end
 		return true
 	end
@@ -4423,13 +4515,7 @@ Ext.run(function()
 			if part then part:Destroy() end
 		end
 		if headless then
-			local head = rig:FindFirstChild("Head")
-			if head then
-				head.Transparency = 1
-				for _, d in ipairs(head:GetChildren()) do
-					if d:IsA("Decal") or d:IsA("Texture") then d.Transparency = 1 end
-				end
-			end
+			for _, part in ipairs(headlessTargets(rig) or {}) do part.Transparency = 1 end
 		end
 		if korblox then
 			local hum = rig:FindFirstChildOfClass("Humanoid")
@@ -12268,13 +12354,8 @@ function Ext.avatarStage(accent)
 	local function snapshot(request)
 		local source=request.hum.Parent
 		if not source or not source:FindFirstChild("HumanoidRootPart") then return nil end
-		local old=source.Archivable
-		local ok,rig=pcall(function()
-			source.Archivable=true
-			return source:Clone()
-		end)
-		pcall(function() source.Archivable=old end)
-		if not ok or not rig then return nil end
+		local rig=Ext.copyAvatarSnapshot(source)
+		if not rig then return nil end
 		if not rig:FindFirstChild("HumanoidRootPart") or not rig:FindFirstChildOfClass("Humanoid") then rig:Destroy(); return nil end
 		sanitize(rig)
 		local pairsToMap={}
@@ -12917,6 +12998,9 @@ Ext.run(function()
 		for _,saved in ipairs(state.colors) do
 			if saved.inst.Parent then attempt(function() saved.inst.Color=saved.color end) end
 		end
+		for _,saved in ipairs(state.hidden or {}) do
+			if saved.inst.Parent then attempt(function() saved.inst.Transparency=saved.transparency end) end
+		end
 		if #failures>0 then error(table.concat(failures,"; "),0) end
 		original=nil
 	end
@@ -12950,14 +13034,19 @@ Ext.run(function()
 		local hum=source and source:FindFirstChildOfClass("Humanoid")
 		if not hum then return nil end
 		local ids=Ext.avatarIdleIds(hum)
-		local archivable=source.Archivable
-		local ok,snapshot=pcall(function() source.Archivable=true; return source:Clone() end)
-		pcall(function() source.Archivable=archivable end)
-		if not ok or not snapshot then return nil end
+		local snapshot=Ext.copyAvatarSnapshot(source)
+		if not snapshot then return nil end
 		for _,d in ipairs(snapshot:GetDescendants()) do
 			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then d:Destroy() end
 		end
 		return snapshot,ids
+	end
+	local function clothing(inst)
+		return inst:IsA("Clothing") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors") or inst:IsA("CharacterMesh") or inst:IsA("Skin")
+	end
+	local function cosmetic(inst)
+		return clothing(inst) or inst:IsA("Accoutrement") or inst:IsA("Decal") or inst:IsA("Texture")
+			or inst:GetAttribute("SillyCosmeticHead")==true
 	end
 	local function applyClone(source)
 		local hum=localHum()
@@ -12971,9 +13060,6 @@ Ext.run(function()
 		local function cleanPrepared()
 			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
 		end
-		local function clothing(inst)
-			return inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors")
-		end
 		local function copy(inst)
 			local ok,clone=pcall(function() return inst:Clone() end)
 			if not ok or not clone then return nil end
@@ -12982,9 +13068,12 @@ Ext.run(function()
 			end
 			return clone
 		end
+		local head=char:FindFirstChild("Head")
+		local sourceHead=source:FindFirstChild("Head")
+		local visualHead
 		local function attachmentFor(name)
 			for _,part in ipairs(char:GetChildren()) do
-				if part:IsA("BasePart") and part.Name~="HumanoidRootPart" then
+				if part:IsA("BasePart") and part.Name~="HumanoidRootPart" and not part:GetAttribute("SillyCosmeticHead") and not part.Name:match("^Korblox_") then
 					local attach=part:FindFirstChild(name)
 					if attach and attach:IsA("Attachment") then return attach end
 				end
@@ -12997,13 +13086,24 @@ Ext.run(function()
 			for _,attach in ipairs(handle:GetChildren()) do
 				if attach:IsA("Attachment") then
 					local match=attachmentFor(attach.Name)
-					if match then part,c0,c1=match.Parent,match.CFrame,attach.CFrame; break end
+					local headFitting=visualHead and visualHead:FindFirstChild(attach.Name)
+					if headFitting and headFitting:IsA("Attachment") and head and (not match or match.Parent==head) then
+						part,c0,c1=head,headFitting.CFrame,attach.CFrame; break
+					end
+					if match then
+						part,c0,c1=match.Parent,match.CFrame,attach.CFrame
+						if part==head and visualHead then
+							local fitting=visualHead:FindFirstChild(attach.Name)
+							if fitting and fitting:IsA("Attachment") then c0=fitting.CFrame end
+						end
+						break
+					end
 				end
 			end
 			-- Acessórios antigos podem possuir apenas um AccessoryWeld, sem Attachment.
 			if not part then
 				local sourceHandle=inst:FindFirstChild("Handle")
-				local weld=sourceHandle and sourceHandle:FindFirstChild("AccessoryWeld")
+				local weld=sourceHandle and (sourceHandle:FindFirstChild("AccessoryWeld") or sourceHandle:FindFirstChildWhichIsA("JointInstance"))
 				if weld and weld:IsA("JointInstance") then
 					local bodyPart=weld.Part0==sourceHandle and weld.Part1 or weld.Part1==sourceHandle and weld.Part0
 					if bodyPart and bodyPart.Parent==source then
@@ -13013,6 +13113,12 @@ Ext.run(function()
 							c0,c1=weld.Part0==sourceHandle and weld.C1 or weld.C0,weld.Part0==sourceHandle and weld.C0 or weld.C1
 						end
 					end
+				end
+			end
+			if not part and inst:IsA("Hat") and head and sourceHead then
+				local sourceHandle=inst:FindFirstChild("Handle")
+				if sourceHandle and sourceHandle:IsA("BasePart") then
+					part,c0,c1=head,sourceHead.CFrame:ToObjectSpace(sourceHandle.CFrame),CFrame.identity
 				end
 			end
 			if not part then return nil end
@@ -13038,21 +13144,39 @@ Ext.run(function()
 			joint.Name="AccessoryWeld"; joint.Part0=part; joint.Part1=handle; joint.C0=c0; joint.C1=c1; joint.Parent=handle
 			return char
 		end
-		local head=char:FindFirstChild("Head")
-		local sourceHead=source:FindFirstChild("Head")
 		local ok,err=pcall(function()
+			-- A cabeça pode ter o rosto gravado na malha, SurfaceAppearance, FaceControls
+			-- ou maquiagem. Uma cópia visual isolada preserva estes componentes sem
+			-- substituir a peça física Head do personagem nem suas juntas.
+			if head and head:IsA("BasePart") and sourceHead and sourceHead:IsA("BasePart") then
+				visualHead=copy(sourceHead)
+				if visualHead then
+					prepared[#prepared+1]={inst=visualHead,parent=char}
+					visualHead.Name="SillyCloneHead"
+					visualHead:SetAttribute("SillyCosmeticHead",true)
+					for _, d in ipairs(visualHead:GetDescendants()) do
+						if d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") or d:IsA("BasePart") or d:IsA("Sound") then d:Destroy() end
+					end
+					visualHead.Anchored=false; visualHead.CanCollide=false; visualHead.CanTouch=false; visualHead.CanQuery=false; visualHead.Massless=true
+					visualHead.LocalTransparencyModifier=0; visualHead.CFrame=head.CFrame
+					local weld=Instance.new("Weld")
+					weld.Part0=head; weld.Part1=visualHead; weld.Parent=visualHead
+				else skipped+=1 end
+			end
 			for _,inst in ipairs(source:GetChildren()) do
-				if clothing(inst) or inst:IsA("Accessory") then
+				if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then
+					skipped+=1
+				elseif clothing(inst) or inst:IsA("Accoutrement") then
 					local clone=copy(inst)
 					if clone then
 						local record={inst=clone,parent=char}
 						prepared[#prepared+1]=record
-						if inst:IsA("Accessory") then record.parent=prepareAccessory(inst,clone) end
+						if inst:IsA("Accoutrement") then record.parent=prepareAccessory(inst,clone) end
 						if not record.parent then clone:Destroy(); table.remove(prepared); skipped+=1 end
 					else skipped+=1 end
 				end
 			end
-			if head and sourceHead then
+			if head and sourceHead and not visualHead then
 				for _,inst in ipairs(sourceHead:GetChildren()) do
 					if inst:IsA("Decal") or inst:IsA("Texture") then
 						local clone=copy(inst)
@@ -13067,7 +13191,7 @@ Ext.run(function()
 		if #prepared==0 and skipped>0 then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
 		ok,err=pcall(restoreClone)
 		if not ok then cleanPrepared(); return false,tostring(err) end
-		original={hum=hum,added={},detached={},colors={}}
+		original={hum=hum,added={},detached={},colors={},hidden={}}
 		local state=original
 		local function detach(inst)
 			state.detached[#state.detached+1]={inst=inst,parent=inst.Parent}
@@ -13086,19 +13210,23 @@ Ext.run(function()
 		ok,err=pcall(function()
 			local colors={}
 			for _,part in ipairs(source:GetChildren()) do
-				if part:IsA("BasePart") then local key=region(part.Name); if key then colors[key]=part.Color end end
+				if part:IsA("BasePart") then local key=region(part.Name); if key then colors[key]=part.Color; colors[part.Name]=part.Color end end
 			end
 			for _,inst in ipairs(char:GetChildren()) do
 				if inst:IsA("BasePart") and region(inst.Name) then state.colors[#state.colors+1]={inst=inst,color=inst.Color} end
 			end
-			for _,inst in ipairs(char:GetChildren()) do if clothing(inst) or inst:IsA("Accessory") then detach(inst) end end
+			for _,inst in ipairs(char:GetChildren()) do if clothing(inst) or inst:IsA("Accoutrement") then detach(inst) end end
+			if visualHead then
+				state.hidden[#state.hidden+1]={inst=head,transparency=head.Transparency}
+				head.Transparency=1
+			end
 			if head then for _,inst in ipairs(head:GetChildren()) do if inst:IsA("Decal") or inst:IsA("Texture") then detach(inst) end end end
 			for _,record in ipairs(prepared) do
 				state.added[#state.added+1]=record.inst
 				record.inst.Parent=record.parent
 			end
 			for _,saved in ipairs(state.colors) do
-				local color=colors[region(saved.inst.Name)]
+				local color=colors[saved.inst.Name] or colors[region(saved.inst.Name)]
 				if color then saved.inst.Color=color end
 			end
 		end)
@@ -13107,7 +13235,14 @@ Ext.run(function()
 			local restored,restoreErr=pcall(restoreClone)
 			return false,tostring(err)..(restored and "" or " / "..tostring(restoreErr))
 		end
-		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) incompatível(is)." end
+		-- A malha/rig físico de membros não é substituída nesta implementação local.
+		for _, part in ipairs(source:GetChildren()) do
+			if part:IsA("MeshPart") and part.Name~="Head" and region(part.Name) then
+				local target=char:FindFirstChild(part.Name)
+				if not target or not target:IsA("MeshPart") or target.MeshId~=part.MeshId then skipped+=1 end
+			end
+		end
+		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) ou peças incompatíveis." end
 		return true
 	end
 	local watchAppearance, scheduleReapply
@@ -13285,15 +13420,15 @@ Ext.run(function()
 	page:GetPropertyChangedSignal("Visible"):Connect(sync)
 	Ext.skinMenuChanged=sync
 	-- A fonte clonada sobrevive ao respawn; o backup original pertence só ao rig atual.
-	local function cosmetic(inst)
-		return inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors") or inst:IsA("Accessory") or inst:IsA("Decal") or inst:IsA("Texture")
-	end
 	local function needsReapply(char)
 		if not original or original.hum.Parent~=char then return true end
 		local owned={}
 		for _,inst in ipairs(original.added) do
 			if not inst:IsDescendantOf(char) then return true end
 			owned[inst]=true
+		end
+		for _,saved in ipairs(original.hidden or {}) do
+			if not saved.inst:IsDescendantOf(char) or saved.inst.Transparency~=1 then return true end
 		end
 		for _,inst in ipairs(char:GetChildren()) do if cosmetic(inst) and not owned[inst] then return true end end
 		local head=char:FindFirstChild("Head")
@@ -13338,6 +13473,11 @@ Ext.run(function()
 		if head then
 			appearanceConnections[#appearanceConnections+1]=head.ChildAdded:Connect(changed)
 			appearanceConnections[#appearanceConnections+1]=head.ChildRemoved:Connect(changed)
+			appearanceConnections[#appearanceConnections+1]=head:GetPropertyChangedSignal("Transparency"):Connect(function()
+				if not busy and not Destroyed and original and #(original.hidden or {})>0 and head.Transparency~=1 then
+					scheduleReapply(char,0.35,false)
+				end
+			end)
 		end
 	end
 	track(LocalPlayer.CharacterAdded:Connect(function(char)
@@ -15165,6 +15305,7 @@ Ext.run(function()
 		{ v = "1.2", items = {
 			"Inicialização em fatias cooperativas, diagnóstico de tempo no console e abertura única com expansão a partir da logo e revelação de textos.",
 			"Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado.",
+			"Skin Cloner: cabeças e rostos em malha, acessórios legados e captura completa; Headless reconhece acessórios que cobrem a cabeça.",
 			"Skins clonadas preservadas após respawn; previews com idle isolado e sem plataforma.",
 			"Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria.",
 			"Cabeçalhos: ícones da navegação reaproveitados e cinco subabas Universal com altura compacta fixa no PC e celular.",
