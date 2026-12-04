@@ -2111,7 +2111,13 @@ Ext.run(function()
 		G.Boot.origin = core.AbsolutePosition + core.AbsoluteSize * 0.5
 		for _, animation in ipairs(motion) do animation:Cancel() end
 		if Prefs.reduceMotion then overlay:Destroy(); return end
-		-- A transição começa imediatamente; sem espera de celebração antes da janela.
+		if Prefs.openOnStart and Prefs.keyOk == "buu" then
+			-- Entrega a tela ao intro: não deixe o splash opaco encobrir a abertura.
+			G.Boot.splash = overlay
+			G.Boot.logoSize = core.AbsoluteSize.X
+			return
+		end
+		-- Sem abertura imediata (ou com tela de key), encerra o splash normalmente.
 		tween(overlay, 0.22, { BackgroundTransparency = 1 }, EASE.Sine)
 		for _, part in ipairs(card:GetDescendants()) do
 			if part:IsA("TextLabel") then tween(part, 0.18, { TextTransparency = 1 })
@@ -13841,20 +13847,29 @@ local function fabRipple()
 	TweenService:Create(FabUI.ring, TweenInfo.new(0.6, EASE.Quad), { Size = UDim2.fromScale(1.9, 1.9), BackgroundTransparency = 1 }):Play()
 end
 
--- Entrada única por execução normal. UIScale preserva a geometria e os layouts;
--- MaxVisibleGraphemes revela texto sem alterar seu conteúdo, inclusive traduções.
+-- Entrada única: a janela nasce da logo e revela somente a árvore visível.
+-- O relógio é o tempo de frames renderizados, não o tempo de uma pausa do executor.
 Ext.run(function()
+	local function releaseSplash()
+		local splash = G.Boot.splash
+		G.Boot.splash = nil
+		if splash and splash.Parent then splash:Destroy() end
+	end
 	local function restoreIntro()
 		local intro = G.Boot.intro
-		if not intro then return end
 		G.Boot.intro = nil
+		releaseSplash()
+		if not intro then return end
 		if intro.connection then intro.connection:Disconnect() end
+		for _, entry in ipairs(intro.props) do
+			local obj = entry.obj
+			if obj.Parent and obj[entry.prop] == entry.last then obj[entry.prop] = entry.target end
+		end
 		for _, entry in ipairs(intro.labels) do
 			local obj = entry.obj
 			if obj.Parent then
-				obj.MaxVisibleGraphemes = entry.max
-				obj.TextTransparency = entry.alpha
-				if entry.color and obj.TextColor3 == entry.lastColor then obj.TextColor3 = entry.color end
+				if obj.MaxVisibleGraphemes == entry.lastMax then obj.MaxVisibleGraphemes = entry.max end
+				if obj.TextColor3 == entry.lastColor then obj.TextColor3 = entry.color end
 			end
 		end
 		if G.Holder.Parent then
@@ -13863,6 +13878,8 @@ Ext.run(function()
 			G.Holder.Position = UDim2.new()
 		end
 		if intro.shield and intro.shield.Parent then intro.shield:Destroy() end
+		if intro.mark and intro.mark.Parent then intro.mark:Destroy() end
+		if G.syncMonitor and not Destroyed then G.syncMonitor() end
 	end
 	Ext.cancelStartupIntro = restoreIntro
 
@@ -13870,74 +13887,133 @@ Ext.run(function()
 		local boot = G.Boot
 		if not boot.pendingIntro then return false end
 		boot.pendingIntro = false
-		if Prefs.reduceMotion then return false end
-		local intro = { labels = {} }
+		if Prefs.reduceMotion then releaseSplash(); return false end
+		local intro = { props = {}, labels = {} }
 		boot.intro = intro
-		-- Apenas a árvore visível: as outras abas não recebem animações nem trabalho extra.
-		local function collect(node)
-			for _, obj in ipairs(node:GetChildren()) do
-				if obj:IsA("GuiObject") and obj.Visible then
-					if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Text ~= "" and obj.TextTransparency < 0.95 then
-						local count = utf8.len(obj.Text) or #obj.Text
-						if obj.MaxVisibleGraphemes >= 0 then count = math.min(count,obj.MaxVisibleGraphemes) end
-						if count > 0 then
-							local color = (obj.TextColor3 == C.Text or obj.TextColor3 == C.Sub) and obj.TextColor3 or nil
-							intro.labels[#intro.labels+1] = {obj=obj, count=count, max=obj.MaxVisibleGraphemes, alpha=obj.TextTransparency, color=color, lastColor=color}
-							obj.MaxVisibleGraphemes = 0
-							obj.TextTransparency = 1
-						end
-					end
-					collect(obj)
-				end
-			end
+		local function fade(obj, prop, delay, duration)
+			local target = obj[prop]
+			if target >= 0.999 then return end
+			local entry = {obj=obj, prop=prop, target=target, last=1, delay=delay, duration=duration}
+			intro.props[#intro.props+1] = entry
+			obj[prop] = 1
 		end
-		collect(Window)
-		local fit = math.max(0.01, G.FitScale.Scale)
-		local size = Gui.AbsoluteSize
-		local rootCenter = Gui.AbsolutePosition + Vector2.new(Root.Position.X.Scale*size.X+Root.Position.X.Offset,Root.Position.Y.Scale*size.Y+Root.Position.Y.Offset)
-		local origin = boot.origin or (Gui.AbsolutePosition + size * 0.5)
-		-- Se a orientação mudou durante o carregamento, não iniciar fora da tela.
-		if origin.X < Gui.AbsolutePosition.X or origin.Y < Gui.AbsolutePosition.Y
-			or origin.X > Gui.AbsolutePosition.X+size.X or origin.Y > Gui.AbsolutePosition.Y+size.Y then origin = rootCenter end
+		local function collect(obj, depth)
+			if obj:IsA("UIStroke") then fade(obj,"Transparency",0.27,0.48); return end
+			if not obj:IsA("GuiObject") or not obj.Visible then return end
+			-- O fundo cresce antes do conteúdo. Não alteramos textos nem dimensões de layout.
+			local delay = obj == Window and 0.05 or math.min(0.40,0.20+depth*0.025)
+			if obj ~= G.GlassDimmer then fade(obj,"BackgroundTransparency",delay,0.48) end
+			if obj:IsA("ImageLabel") or obj:IsA("ImageButton") or obj:IsA("ViewportFrame") then
+				fade(obj,"ImageTransparency",delay+0.12,0.43)
+			end
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+				if obj.Text ~= "" and obj.TextTransparency < 0.95 then
+					local count = utf8.len(obj.Text) or #obj.Text
+					if obj.MaxVisibleGraphemes >= 0 then count = math.min(count,obj.MaxVisibleGraphemes) end
+					if count > 0 then
+						local color = obj.TextColor3
+						local entry = {obj=obj, count=count, max=obj.MaxVisibleGraphemes, lastMax=0,
+							color=color,lastColor=color,source=obj.Text,delay=math.min(0.65,0.36+depth*0.035),
+							tint=(color==C.Text or color==C.Sub or color==C.Dim)}
+						intro.labels[#intro.labels+1] = entry
+						obj.MaxVisibleGraphemes = 0
+						fade(obj,"TextTransparency",entry.delay,0.38)
+					end
+				end
+			elseif obj:IsA("TextBox") then
+				fade(obj,"TextTransparency",delay+0.15,0.4)
+			end
+			for _, child in ipairs(obj:GetChildren()) do collect(child,depth+1) end
+		end
+		collect(Window,0)
+		local fit = math.max(0.01,G.FitScale.Scale)
+		local size = viewportSize()
+		intro.viewport = size
+		local center = Vector2.new(Root.Position.X.Scale*size.X+Root.Position.X.Offset,
+			Root.Position.Y.Scale*size.Y+Root.Position.Y.Offset)
+		local origin = boot.origin and (boot.origin-Gui.AbsolutePosition) or center
+		if origin.X < 0 or origin.Y < 0 or origin.X > size.X or origin.Y > size.Y then origin = center end
 		boot.origin = nil
-		local initial = 0.13
+		local initial = 0.10
 		local sidebarWidth = Prefs.sidebarCollapsed and G.Side.compact or G.Side.expanded
 		local logoOffset = Vector2.new(sidebarWidth*0.5-G.WIN_W*0.5,35-G.WIN_H*0.5)
-		local offset = (origin-rootCenter)/fit - logoOffset*initial
+		local offset = (origin-center)/fit - logoOffset*initial
 		G.Holder.AnchorPoint = Vector2.new(0.5,0.5)
 		G.Holder.Position = UDim2.new(0.5,offset.X,0.5,offset.Y)
 		G.AnimScale.Scale = initial
 		intro.shield = make("TextButton", {Name="StartupIntroShield", Text="", Size=UDim2.fromScale(1,1),
 			BackgroundTransparency=1, AutoButtonColor=false, Active=true, Selectable=false, ZIndex=49, Parent=Gui})
-		local start = os.clock()
-		intro.connection = RunService.RenderStepped:Connect(function()
+		-- A mesma logo do Hub faz a ponte entre o splash e a barra lateral.
+		local asset = Ext.iconIds.sidebar_galaxy
+		if asset then
+			intro.mark = make("ImageLabel", {Name="StartupIntroMark", Image=asset, ImageColor3=C.White,
+				AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromOffset(origin.X,origin.Y),
+				Size=UDim2.fromOffset(80,80), BackgroundTransparency=1, ScaleType=Enum.ScaleType.Fit,
+				ZIndex=50, Parent=Gui}, {make("UIGradient",{Rotation=55,Color=ColorSequence.new(C.Pink,C.Peach)})})
+		end
+		local markSize = math.clamp(boot.logoSize or 80,36,100)*0.86
+		boot.logoSize = nil
+		releaseSplash()
+		Root.Visible = true
+		local elapsed = 0
+		local function step(dt)
 			if Destroyed or not G.isOpen or not Root.Parent or Prefs.reduceMotion then restoreIntro(); return end
-			local elapsed = os.clock()-start
-			local p = math.clamp(elapsed/0.58,0,1)
+			-- Sem salto para o final após uma travada; no máximo 33 ms por frame.
+			elapsed += math.min(dt,1/30)
+			local p = math.clamp((elapsed-0.10)/0.90,0,1)
 			local ease = 1-(1-p)^3
-			G.AnimScale.Scale = initial+(1-initial)*ease
+			local scale = initial+(1-initial)*ease
+			G.AnimScale.Scale = scale
 			G.Holder.Position = UDim2.new(0.5,offset.X*(1-ease),0.5,offset.Y*(1-ease))
-			for i, entry in ipairs(intro.labels) do
+			if intro.mark and intro.mark.Parent then
+				local pos = center + (offset*(1-ease)+logoOffset*scale)*fit
+				local alpha = math.clamp((elapsed-0.38)/0.36,0,1)
+				local sz = markSize+(52*fit-markSize)*ease
+				intro.mark.Position = UDim2.fromOffset(pos.X,pos.Y)
+				intro.mark.Size = UDim2.fromOffset(sz,sz)
+				intro.mark.ImageTransparency = alpha
+			end
+			for _, entry in ipairs(intro.props) do
 				local obj = entry.obj
-				if obj.Parent then
-					local delay = 0.12+0.14*(i-1)/math.max(1,#intro.labels-1)
-					local t = math.clamp((elapsed-delay)/0.36,0,1)
-					local count = math.ceil(entry.count*t)
-					local alpha = 1-(1-entry.alpha)*math.min(1,t*2.5)
-					if obj.MaxVisibleGraphemes ~= count then obj.MaxVisibleGraphemes = count end
-					if obj.TextTransparency ~= alpha then obj.TextTransparency = alpha end
-					if entry.color then
-						if obj.TextColor3 ~= entry.lastColor then entry.color = nil
-						else
-							entry.lastColor = C.Peach:Lerp(entry.color, math.min(1,t*2))
-							if obj.TextColor3 ~= entry.lastColor then obj.TextColor3 = entry.lastColor end
+				if not entry.done and obj.Parent then
+					if obj[entry.prop] ~= entry.last then entry.done = true
+					else
+						local t = math.clamp((elapsed-entry.delay)/entry.duration,0,1)
+						local value = 1-(1-entry.target)*(t*t*(3-2*t))
+						if value ~= entry.last then obj[entry.prop] = value; entry.last = obj[entry.prop] end
+						if t >= 1 then entry.done = true end
+					end
+				end
+			end
+			for _, entry in ipairs(intro.labels) do
+				local obj = entry.obj
+				if not entry.done and obj.Parent then
+					if obj.Text ~= entry.source then
+						if obj.MaxVisibleGraphemes == entry.lastMax then obj.MaxVisibleGraphemes = entry.max end
+						if obj.TextColor3 == entry.lastColor then obj.TextColor3 = entry.color end
+						entry.done = true
+					else
+						local t = math.clamp((elapsed-entry.delay)/0.70,0,1)
+						local count = math.floor(entry.count*t+0.5)
+						if obj.MaxVisibleGraphemes == entry.lastMax and count ~= entry.lastMax then
+							obj.MaxVisibleGraphemes = count; entry.lastMax = count
+						end
+						if entry.tint and obj.TextColor3 == entry.lastColor then
+							obj.TextColor3 = C.Peach:Lerp(entry.color,math.clamp((t-0.10)/0.85,0,1))
+							entry.lastColor = obj.TextColor3
 						end
 					end
 				end
 			end
-			if elapsed >= 0.66 then restoreIntro() end
+			if elapsed >= 1.40 then restoreIntro() end
+		end
+		intro.connection = RunService.RenderStepped:Connect(function(dt)
+			local ok, err = pcall(step,dt)
+			if not ok then
+				restoreIntro()
+				warn("[Silly Hub] Animação de abertura: "..tostring(err))
+			end
 		end)
-		task.delay(0.85,function() if boot.intro == intro then restoreIntro() end end)
 		return true
 	end
 end)
@@ -13979,13 +14055,13 @@ setOpen = function(v)
 		Root.Visible = true
 		if G.Boot.openingNow then G.syncRows()
 		elseif Hooks.changed then Hooks.changed() end
-		if G.TabTick[G.CurrentTab] then G.TabTick[G.CurrentTab]() end
 		local okIntro, played = pcall(Ext.playStartupIntro)
 		if not okIntro then
 			Ext.cancelStartupIntro()
 			warn("[Silly Hub] Animação de abertura: "..tostring(played))
 		end
 		if not okIntro or not played then
+			if G.TabTick[G.CurrentTab] then G.TabTick[G.CurrentTab]() end
 			-- Reaberturas usam a animação curta existente; sem repetir a escrita.
 			tween(G.AnimScale, 0.5, { Scale = 1 }, EASE.Back)
 			tween(G.Holder, 0.45, { Position = UDim2.new() })
@@ -14284,7 +14360,7 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 end))
 
 track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	if G.Boot.intro then Ext.cancelStartupIntro() end
+	if G.Boot.intro and G.Boot.intro.viewport ~= viewportSize() then Ext.cancelStartupIntro() end
 	G.Side.hideTip()
 	fitWindow()
 	task.defer(function()
@@ -14741,7 +14817,7 @@ local function Tick()
 	if Hud.Visible then
 		updateHud()
 	end
-	if G.isOpen then
+	if G.isOpen and not G.Boot.intro then
 		G.syncRows()
 		if G.TabTick[G.CurrentTab] then
 			G.TabTick[G.CurrentTab]()
@@ -15952,6 +16028,7 @@ if not Destroyed then
 		G.Boot.openingNow = false
 	else
 		G.Boot.origin = nil
+		if G.Boot.splash then Ext.cancelStartupIntro() end
 	end
 	if not G.IsThemeRestart then
 		local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
