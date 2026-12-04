@@ -1,5 +1,5 @@
 --[[
-	Silly Hub  ·  v1.2
+	Silly Hub  ·  v1.0
 	Edição 1.2: superfícies quentes unificadas, transições de fundo suaves e atlas de ícones normalizado.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
