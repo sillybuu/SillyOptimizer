@@ -5630,6 +5630,33 @@ Splash.step("Lendo iluminação e terreno", 0.3)
 --------------------------------------------------------------------------
 -- COMPONENTES DE INTERFACE
 --------------------------------------------------------------------------
+-- Acabamento das preferências. A luz incide na superfície e na borda sem tingir o texto.
+function Ext.settingsLight(surface)
+	local gradient = make("UIGradient", {
+		Rotation = 68,
+		Color = ColorSequence.new({
+			CSK(0, C.White), CSK(0.55, Color3.fromRGB(244, 237, 240)),
+			CSK(1, Color3.fromRGB(205, 197, 211)),
+		}),
+		Parent = surface,
+	})
+	if surface:IsA("UIStroke") then
+		gradient.Transparency = NumberSequence.new({NSK(0,0), NSK(0.55,0.16), NSK(1,0.48)})
+	end
+end
+
+function Ext.settingsRule(parent, bottom)
+	local line = make("Frame", {
+		Position = bottom and UDim2.new(0,8,1,-1) or UDim2.fromOffset(8,0), Size = UDim2.new(1, -16, 0, 1),
+		BackgroundColor3 = C.Stroke:Lerp(C.Apricot, 0.34), BorderSizePixel = 0, Parent = parent,
+	})
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NSK(0, 0.85), NSK(0.12, 0.35), NSK(0.76, 0.25), NSK(1, 0.85),
+		}), Parent = line,
+	})
+end
+
 -- switch estilo iOS: trilho colorido + bolinha que "estica" ao mudar
 local function Switch(parent, accent, initial)
 	local api = { value = initial }
@@ -5641,6 +5668,10 @@ local function Switch(parent, accent, initial)
 		BorderSizePixel = 0,
 		Parent = parent,
 	}, { corner("full") })
+	if parent:FindFirstAncestor("SettingsSurface") then
+		Ext.settingsLight(trackF)
+		stroke(accent:Lerp(C.Sub, 0.35), 1, 0.52).Parent = trackF
+	end
 	local knob = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0, initial and (Env.touch and 36 or 32) or (Env.touch and 16 or 14), 0.5, 0),
@@ -5688,6 +5719,7 @@ local function Stepper(parent, cfg, accent, rightOffset)
 		ClipsDescendants = true,
 		Parent = parent,
 	}, { corner(12), stroke(C.Stroke:Lerp(accent, 0.22), 1, 0.30) })
+	if parent:FindFirstAncestor("SettingsSurface") then Ext.settingsLight(f) end
 	local value = text({
 		Text = "",
 		Font = F.Bold,
@@ -5776,6 +5808,10 @@ local function Segmented(parent, cfg)
 		BorderSizePixel = 0,
 		Parent = f,
 	}, { corner(8), stroke(accent, 1, 0.48) })
+	if parent:FindFirstAncestor("SettingsSurface") then
+		Ext.settingsLight(f)
+		Ext.settingsLight(pill)
+	end
 	local function pillGeom(i)
 		return UDim2.new((i - 1) / n, 3 - 6 * (i - 1) / n, 0, 3), UDim2.new(1 / n, -6 / n, 1, -6)
 	end
@@ -5866,6 +5902,18 @@ local function Button(parent, cfg)
 		LayoutOrder = cfg.order or 0,
 		Parent = parent,
 	}, { corner(cfg.radius or 14), edge })
+	if parent:FindFirstAncestor("SettingsSurface") then
+		Ext.settingsLight(edge)
+		-- Reflexo sob o rótulo, restrito à parte superior da cápsula.
+		local gleam = make("Frame", {
+			Position = UDim2.new(0.06, 0, 0, 1), Size = UDim2.new(0.88, 0, 0.24, 0),
+			BackgroundColor3 = C.White, BorderSizePixel = 0, Parent = b,
+		})
+		corner("full").Parent = gleam
+		make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
+			NSK(0, 0.74), NSK(0.45, 0.91), NSK(1, 1),
+		}), Parent = gleam })
+	end
 	local sc = make("UIScale", { Parent = b })
 	local api = { inst = b, base = bg, edge = edge, Activated = b.Activated, style = style }
 	b.MouseEnter:Connect(function()
@@ -5925,30 +5973,34 @@ end
 -- linha base: título, descrição e (opcional) linha de estado
 -- Uma superfície por grupo. Cada linha após a primeira desenha apenas a divisória superior.
 function Ext.settingsGroup(parent, order, title, icon)
-	local group = make("Frame", { LayoutOrder=order, Size=UDim2.new(1,-2,0,0), AutomaticSize=Enum.AutomaticSize.Y,
+	local edge = stroke(C.Stroke:Lerp(C.Apricot, 0.27), 1, 0.22)
+	Ext.settingsLight(edge)
+	local group = make("Frame", { Name="SettingsSurface", LayoutOrder=order, Size=UDim2.new(1,-2,0,0), AutomaticSize=Enum.AutomaticSize.Y,
 		BackgroundColor3=C.Surface, BorderSizePixel=0, Parent=parent },
-		{corner(16),stroke(C.Stroke,1,0.28),pad(10,6,10,7),list(Enum.FillDirection.Vertical,0)})
+		{corner(16),edge,pad(10,Env.touch and 3 or 6,10,Env.touch and 4 or 7),list(Enum.FillDirection.Vertical,0)})
+	group.BackgroundColor3 = C.Surface:Lerp(C.Surface2, 0.36)
+	Ext.settingsLight(group)
 	group:SetAttribute("SettingsGroup",true)
-	local header=make("Frame",{LayoutOrder=-1,Size=UDim2.new(1,0,0,36),BackgroundTransparency=1,Parent=group})
-	local tile=make("Frame",{Position=UDim2.fromOffset(4,8),Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=header})
+	local header=make("Frame",{LayoutOrder=-1,Size=UDim2.new(1,0,0,Env.touch and 29 or 36),BackgroundTransparency=1,Parent=group})
+	Ext.settingsRule(header, true)
+	local tile=make("Frame",{AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0,4,0.5,0),Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=header})
 	local image=Ext.icon(tile,icon,18,C.Apricot)
 	text({Text=title,Font=F.Bold,TextSize=16,Position=UDim2.fromOffset(image and 33 or 6,0),
 		Size=UDim2.new(1,-38,1,0),Parent=header})
 	return group
 end
 function Ext.settingsRow(parent, order, cfg)
-	local frame=make("Frame",{LayoutOrder=order,Size=UDim2.new(1,0,0,cfg.height or (Env.touch and 62 or 52)),
+	local frame=make("Frame",{LayoutOrder=order,Size=UDim2.new(1,0,0,cfg.height or (Env.touch and 50 or 52)),
 		BackgroundTransparency=1,Parent=parent})
 	if parent:GetAttribute("HasRows") then
-		make("Frame",{Size=UDim2.new(1,-16,0,1),Position=UDim2.fromOffset(8,0),BorderSizePixel=0,
-			BackgroundColor3=C.Stroke,BackgroundTransparency=0.48,Parent=frame})
+		Ext.settingsRule(frame)
 	end
 	parent:SetAttribute("HasRows",true)
 	local right=cfg.rightWidth or 82
 	local title=text({Text=cfg.title,Font=F.Semi,TextSize=15,Position=UDim2.fromOffset(10,5),
 		Size=UDim2.new(1,-right-20,0,21),Parent=frame})
 	local desc=text({Text=cfg.desc or "",TextSize=12,TextColor3=C.Sub,TextWrapped=true,
-		Position=UDim2.fromOffset(10,Env.touch and 30 or 26),Size=UDim2.new(1,-right-20,0,Env.touch and 26 or 23),Parent=frame})
+		Position=UDim2.fromOffset(10,26),Size=UDim2.new(1,-right-20,0,Env.touch and 19 or 23),Parent=frame})
 	local hit=make("TextButton",{Text="",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,AutoButtonColor=false,Parent=frame})
 	return {frame=frame,title=title,desc=desc,hit=hit,SetOn=function(on) title.Font=on and F.Bold or F.Semi end}
 end
@@ -6245,6 +6297,12 @@ G.SUBBAR_TOP = 14
 G.SUBBAR_H = Env.touch and 64 or 60
 G.SUBBAR_GAP = 10
 G.SUB_Y = G.SUBBAR_TOP + G.SUBBAR_H + G.SUBBAR_GAP
+G.settingsHeadH = Env.touch and 34 or G.HEAD_H
+G.settingsBarH = Env.touch and 46 or G.SUBBAR_H
+
+function G.compactHeader(id)
+	return Env.touch and (id == "players" or id == "friends" or id == "themes" or G.settingsIndex[id] ~= nil)
+end
 
 -- ABA PERSONALIZADA: edite aqui o nome da aba, os textos e o link do script
 G.Custom = {
@@ -6555,6 +6613,16 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar)
 		}),
 	})
 
+	if G.compactHeader(tab.id) then
+		local title = text({
+			Text = tab.title, Font = F.Heavy, TextSize = 21,
+			Position = UDim2.fromOffset(20, topOffset), Size = UDim2.new(0.38, -20, 0, G.settingsHeadH),
+			Parent = page,
+		})
+		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextWrapped = true,
+			Position = UDim2.new(0.38, 4, 0, topOffset), Size = UDim2.new(0.62, -24, 0, G.settingsHeadH), Parent = page })
+		return title, nil, nil, nil, topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
+	end
 	if tab.id == "themes" then
 		if Ext.iconIds.theme_waves then
 			make("ImageLabel", { Image = Ext.iconIds.theme_waves, ImageColor3 = headerAccent,
@@ -6957,7 +7025,8 @@ for i, tab in ipairs(TABS) do
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
 
-		local bodyPadding = isHomeGroup and pad(18, 6, 18, 20) or pad(20, 5, 20, 22)
+		local compact = G.compactHeader(tab.id)
+		local bodyPadding = compact and pad(16, 4, 16, 8) or isHomeGroup and pad(18, 6, 18, 20) or pad(20, 5, 20, 22)
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
 			Size = UDim2.new(1, 0, 1, -bodyY),
@@ -6971,7 +7040,7 @@ for i, tab in ipairs(TABS) do
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 			Active = isHomeGroup,
 			Parent = page,
-		}, { bodyPadding, list(Enum.FillDirection.Vertical, 10) })
+		}, { bodyPadding, list(Enum.FillDirection.Vertical, compact and 7 or 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 
 		if tab.id == "presets" then
@@ -7198,33 +7267,49 @@ G.HomeNav = Ext.subBar({
 
 Ext.run(function()
 	local accent = Prefs.theme == "charcoal" and C.Sub or C.Apricot
-	local bar = make("Frame", { Position = UDim2.fromOffset(G.SIDE_W+16, G.SUB_Y+G.HEAD_H),
-		Size = UDim2.fromOffset(G.WIN_W-G.SIDE_W-32, G.SUBBAR_H), BackgroundColor3 = C.Surface,
+	local bar = make("Frame", { Position = UDim2.fromOffset(G.SIDE_W+16, G.SUB_Y+G.settingsHeadH),
+		Size = UDim2.fromOffset(G.WIN_W-G.SIDE_W-32, G.settingsBarH), BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0, Visible = false, Parent = Window }, { corner(15), stroke(C.Stroke,1,0.42) })
+	local outline = stroke(accent:Lerp(C.Text, 0.22), 1.15, 0.17)
+	Ext.settingsLight(outline)
+	local indicator = make("Frame", {
+		Name = "SelectedTab", BackgroundColor3 = C.Surface2:Lerp(accent, 0.39),
+		BorderSizePixel = 0, Parent = bar,
+	}, {corner("full"), outline})
+	Ext.settingsLight(indicator)
 	local buttons = {}
 	local icons = {"gear","bookmark","settings_monitor","layers","settings_chip"}
 	local widths = {0.17,0.17,0.19,0.28,0.19}
 	local offset = 0
 	for i,id in ipairs(G.settingsIds) do
-		local button = make("TextButton", { Text = "", AutoButtonColor = false, Position = UDim2.new(offset,3,0,5),
-			Size = UDim2.new(widths[i],-6,1,-10), BackgroundColor3 = C.Surface2:Lerp(accent,0.18),
-			BorderSizePixel = 0, Parent = bar }, {corner(16),list(Enum.FillDirection.Horizontal,7,Enum.HorizontalAlignment.Center,Enum.VerticalAlignment.Center)})
+		local button = make("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundTransparency = 1, ZIndex = 2,
+			Position = UDim2.new(offset,3,0,4), Size = UDim2.new(widths[i],-6,1,-8), Parent = bar,
+		}, {list(Enum.FillDirection.Horizontal,7,Enum.HorizontalAlignment.Center,Enum.VerticalAlignment.Center)})
 		local tile = make("Frame",{Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=button})
-		if not Ext.icon(tile,icons[i],19,accent) then
-			text({Text=({"⚙","▣","▤","≋","▦"})[i],TextSize=16,TextColor3=accent,Size=UDim2.fromScale(1,1),Parent=tile})
+		local icon = Ext.icon(tile,icons[i],19,C.Sub)
+		if not icon then
+			icon = text({Text=({"⚙","▣","▤","≋","▦"})[i],TextSize=16,TextColor3=C.Sub,Size=UDim2.fromScale(1,1),Parent=tile})
 		end
-		text({Text=TABS[G.TI[id]].name, Font=F.Semi, TextSize=14, LayoutOrder=1, Size=UDim2.new(0,0,1,0),
-			AutomaticSize=Enum.AutomaticSize.X, Parent=button})
-		local edge=stroke(accent,1,0.38)
-		edge.Parent=button
-		buttons[i]={button,edge}
+		local label = text({Text=TABS[G.TI[id]].name, Font=F.Semi, TextSize=14, LayoutOrder=1,
+			Size=UDim2.new(0,0,1,0), AutomaticSize=Enum.AutomaticSize.X, Parent=button})
+		buttons[i] = {button=button, icon=icon, label=label}
 		button.Activated:Connect(function() selectTab(G.TI[id],false) end)
 		offset += widths[i]
 	end
-	G.SettingsNav={frame=bar, Set=function(index)
-		for i,parts in ipairs(buttons) do
-			parts[1].BackgroundTransparency = i == index and 0 or 1
-			parts[2].Enabled = i == index
+	local current, slide
+	G.SettingsNav = {frame=bar, Set=function(index, instant)
+		if index == current then return end
+		local duration = (instant or not current) and 0 or 0.30
+		current = index
+		if slide then slide:Cancel() end
+		local target = buttons[index].button
+		slide = tween(indicator, duration, {Position=target.Position, Size=target.Size})
+		for i, item in ipairs(buttons) do
+			local tint = i == index and accent:Lerp(C.Text, 0.45) or C.Sub
+			local property = item.icon:IsA("ImageLabel") and "ImageColor3" or "TextColor3"
+			tween(item.icon, duration * 0.7, {[property]=tint})
+			tween(item.label, duration * 0.7, {TextColor3=i == index and C.Text or C.Sub})
 		end
 	end}
 end)
@@ -9887,7 +9972,7 @@ Ext.run(function()
 		if body.CanvasPosition.Y > 0 then tween(body, 0.22, { CanvasPosition = Vector2.zero }) end
 	end
 
-	local height = Env.touch and 124 or 108
+	local height = Env.touch and 120 or 108
 	local grid = make("Frame", { LayoutOrder = 2, Size = UDim2.new(1,-4,0,height*2+12),
 		BackgroundTransparency = 1, Parent = body }, { make("UIGridLayout", {
 			CellSize = UDim2.new(0.5,-6,0,height), CellPadding = UDim2.fromOffset(12,12),
@@ -9986,9 +10071,10 @@ Ext.run(function()
 		panel.BackgroundColor3 = Color3.new(1, 1, 1)
 		make("UIGradient", { Rotation = 32, Color = ColorSequence.new(from, to), Parent = panel })
 	end
+	local bannerHeight = Env.touch and 54 or 62
 	local top = make("Frame", {
 		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 0, 62),
+		Size = UDim2.new(1, 0, 0, bannerHeight),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0, ClipsDescendants = false,
 		Parent = root,
@@ -10010,7 +10096,7 @@ Ext.run(function()
 
 	local main = make("Frame", {
 		LayoutOrder = 2,
-		Size = UDim2.new(1, 0, 1, -72),
+		Size = UDim2.new(1, 0, 1, -bannerHeight-10),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		Parent = root,
@@ -10045,7 +10131,7 @@ Ext.run(function()
 		Name = "PlayerDetailContent", Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.new(1, -10, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailScroll,
-	}, { pad(8, 6, 8, 10), list(Enum.FillDirection.Vertical, 6) })
+	}, { pad(8, 6, 8, Env.touch and 6 or 10), list(Enum.FillDirection.Vertical, Env.touch and 4 or 6) })
 	local detailSyncPending = false
 	local function syncDetailScroll()
 		if detailSyncPending then return end
@@ -10094,7 +10180,7 @@ Ext.run(function()
 	})
 
 	local detailHeader = make("Frame", {
-		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 76),
+		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, Env.touch and 70 or 76),
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
 	})
 	local selectedAvatar = make("ImageLabel", {
@@ -13196,21 +13282,35 @@ Ext.run(function()
 
 	body = G.Bodies[G.TI.compat]
 	group = Ext.settingsGroup(body,nextOrder(),"Ambiente de execução","code")
-	local function infoRow(title, desc, ok, label)
-		local r = Row(group, nextOrder(), { title = title, desc = desc, accent = A, rightWidth = 150, pressable = false })
+	local function infoRow(title, desc, ok, label, compactDesc)
+		local r = Row(group, nextOrder(), {
+			title = title, desc = Env.touch and compactDesc or desc, accent = A,
+			rightWidth = Env.touch and compactDesc and 106 or 150, pressable = false,
+		})
 		Pill(r.frame, label or (ok and "Disponível" or "Indisponível"), ok and C.Good or C.Dim, 16)
 	end
 	local envName = Env.executor or ((Env.setfpscap or Env.writefile) and "Executor" or "Cliente")
 	infoRow("Runtime", "Onde o Silly Optimizer está rodando", false, envName)
 	group = Ext.settingsGroup(body,nextOrder(),"Recursos detectados","layers")
-	infoRow("Limitar FPS", "Função setfpscap do executor", Env.setfpscap ~= nil)
-	infoRow("Salvar escolhas", "Funções writefile e readfile", Env.canSave)
-	infoRow("Interface protegida", "Função gethui detectada no ambiente", Env.gethui ~= nil)
-	infoRow("Ajustes por FFlag", "Função setfflag (rede, FPS e avançados)", Env.setfflag ~= nil)
-	infoRow("Propriedades escondidas", "Função sethiddenproperty", Env.sethiddenproperty ~= nil)
-	infoRow("Ícones desenhados", "Função getcustomasset", Env.getcustomasset ~= nil)
+	local resources = group
+	if Env.touch then
+		group = make("Frame", {
+			LayoutOrder = nextOrder(), Size = UDim2.new(1,0,0,150),
+			BackgroundTransparency = 1, Parent = resources,
+		}, {make("UIGridLayout", {
+			CellSize = UDim2.new(0.5,-4,0,50), CellPadding = UDim2.fromOffset(8,0),
+			FillDirectionMaxCells = 2, SortOrder = Enum.SortOrder.LayoutOrder,
+		})})
+		group:SetAttribute("SettingsGroup", true)
+	end
+	infoRow("Limitar FPS", "Função setfpscap do executor", Env.setfpscap ~= nil, nil, "setfpscap")
+	infoRow("Salvar escolhas", "Funções writefile e readfile", Env.canSave, nil, "writefile / readfile")
+	infoRow("Interface protegida", "Função gethui detectada no ambiente", Env.gethui ~= nil, nil, "gethui")
+	infoRow("Ajustes por FFlag", "Função setfflag (rede, FPS e avançados)", Env.setfflag ~= nil, nil, "setfflag")
+	infoRow("Propriedades escondidas", "Função sethiddenproperty", Env.sethiddenproperty ~= nil, nil, "sethiddenproperty")
+	infoRow("Ícones desenhados", "Função getcustomasset", Env.getcustomasset ~= nil, nil, "getcustomasset")
 	text({LayoutOrder=nextOrder(),Text="Funções detectadas neste ambiente. O suporte pode variar por ajuste.",
-		TextSize=12,TextColor3=C.Sub,TextWrapped=true,Size=UDim2.new(1,0,0,32),Parent=group})
+		TextSize=12,TextColor3=C.Sub,TextWrapped=true,Size=UDim2.new(1,0,0,Env.touch and 17 or 32),Parent=resources})
 
 	group = Ext.settingsGroup(body,nextOrder(),"Relatório de erros","code")
 	local repRow = Row(group, nextOrder(), { title = "Relatório técnico", desc = "Copie os recursos detectados e as falhas registradas.", accent = A, rightWidth = 130, pressable = false })
@@ -14103,8 +14203,32 @@ Ext.run(function()
 		end
 	end
 
-	local savedGroup = Ext.settingsGroup(body,nextOrder(),"Perfis salvos","layers")
-	local profList = make("Frame", { LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = savedGroup }, { list(Enum.FillDirection.Vertical, 0) })
+	local profileHost = body
+	if Env.touch then
+		profileHost = make("Frame", {
+			Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1, Parent = body,
+		}, {list(Enum.FillDirection.Horizontal, 10)})
+	end
+	local function profileGroup(title, icon)
+		local group = Ext.settingsGroup(profileHost, nextOrder(), title, icon)
+		if Env.touch then group.Size = UDim2.new(0.5,-5,0,0) end
+		return group
+	end
+	local savedGroup = profileGroup("Perfis salvos","layers")
+	local listParent = savedGroup
+	if Env.touch then
+		listParent = make("ScrollingFrame", {
+			LayoutOrder=nextOrder(), Size=UDim2.new(1,0,0,0), CanvasSize=UDim2.new(),
+			AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollingDirection=Enum.ScrollingDirection.Y,
+			BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=3,
+			ScrollBarImageColor3=C.Sub, Parent=savedGroup,
+		})
+	end
+	local profList = make("Frame", {
+		LayoutOrder=nextOrder(), Size=UDim2.new(1,Env.touch and -5 or 0,0,0),
+		AutomaticSize=Enum.AutomaticSize.Y, BackgroundTransparency=1, Parent=listParent,
+	}, { list(Enum.FillDirection.Vertical, 0) })
 	local function partsText(p)
 		local names = {}
 		for _, part in ipairs(PARTS) do
@@ -14116,6 +14240,9 @@ Ext.run(function()
 	end
 	local refreshProfiles
 	refreshProfiles = function()
+		if Env.touch then
+			listParent.Size = UDim2.new(1,0,0,math.clamp(#Ext.Profiles,1,5)*62)
+		end
 		for _, c in ipairs(profList:GetChildren()) do
 			if c:IsA("Frame") or c:IsA("TextLabel") then
 				c:Destroy()
@@ -14128,7 +14255,7 @@ Ext.run(function()
 			if type(p) == "table" then
 				local row = make("Frame", { LayoutOrder=k, Size=UDim2.new(1,0,0,62), BackgroundTransparency=1, Parent=profList })
 				if k > 1 then
-					make("Frame",{Size=UDim2.new(1,-16,0,1),Position=UDim2.fromOffset(8,0),BorderSizePixel=0,BackgroundColor3=C.Stroke,BackgroundTransparency=0.48,Parent=row})
+					Ext.settingsRule(row)
 				end
 				local tile=make("Frame",{Position=UDim2.fromOffset(8,12),Size=UDim2.fromOffset(38,38),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10)})
 				Ext.icon(tile,"bookmark",21,A)
@@ -14148,6 +14275,12 @@ Ext.run(function()
 					toast(T("Perfil") .. " " .. tostring(p.name) .. " " .. T("aplicado"), A)
 				end)
 				local del = make("TextButton", { Text = "", Font = F.Bold, TextSize = 18, TextColor3 = C.Dim, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(36, 38), Parent = row })
+				del.BackgroundTransparency = 0
+				del.BackgroundColor3 = C.Surface2
+				corner(10).Parent = del
+				local rim = stroke(C.Stroke, 1, 0.28)
+				rim.Parent = del
+				Ext.settingsLight(rim)
 				if not Ext.icon(del,"settings_trash",18,C.Sub) then del.Text = "×" end
 				del.Activated:Connect(function()
 					table.remove(Ext.Profiles, k)
@@ -14160,7 +14293,7 @@ Ext.run(function()
 	end
 
 	-- salvar perfil: nome + quais abas entram
-	local saveCard = Ext.settingsGroup(body,nextOrder(),"Salvar configuração atual","bookmark")
+	local saveCard = profileGroup("Salvar configuração atual","bookmark")
 	text({ LayoutOrder=1,Text="Nome do perfil",Font=F.Semi,TextSize=13,Size=UDim2.new(1,0,0,26),Parent=saveCard })
 	text({ LayoutOrder=3,Text="Incluir configurações de",Font=F.Semi,TextSize=13,Size=UDim2.new(1,0,0,32),Parent=saveCard })
 	local chipWrap = make("Frame", { LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = saveCard })
@@ -14180,7 +14313,7 @@ Ext.run(function()
 			BackgroundColor3 = C.Surface2:Lerp(A,0.20),
 			BorderSizePixel = 0,
 			Parent = chipWrap,
-		}, { corner("full"), pad(12, 0, 12, 0) })
+		}, { corner("full"), stroke(A,1,0.55), pad(12, 0, 12, 0) })
 		chip.Activated:Connect(function()
 			selected[part.id] = not selected[part.id]
 			local on = selected[part.id]
