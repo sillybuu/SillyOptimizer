@@ -191,6 +191,7 @@ local F = {
 
 -- preferências (salvas em Configurações quando o executor permite)
 local Prefs = {
+	sidebarCollapsed = false,
 	remember = false,
 	openOnStart = true,
 	reduceMotion = false,
@@ -748,6 +749,7 @@ local EN = { -- EN_DICT
 	["CONFIGURAÇÕES"] = "SETTINGS",
 	["Preferências"] = "Preferences",
 	["Idioma, notificações, salvamento e compatibilidade"] = "Language, notifications, saving and compatibility",
+	["Barra lateral recolhível, com mais espaço para as páginas e preferência salva."] = "Collapsible sidebar with more space for pages and a saved preference.",
 	["Shift direito"] = "Right Shift",
 	["Ctrl direito"] = "Right Ctrl",
 	["abre e fecha"] = "opens and closes",
@@ -6288,8 +6290,9 @@ Hooks.toast = toast
 -- JANELA
 --------------------------------------------------------------------------
 G.WIN_W, G.WIN_H = 1060, (Env.touch and 580 or 640)
-G.SIDE_W, G.HEAD_H = 236, 100
-G.TAB_H, G.TAB_GAP = (Env.touch and 58 or 56), (Env.touch and 6 or 6)
+G.Side = { expanded = 220, compact = Env.touch and 80 or 72, labelX = 64 }
+G.HEAD_H = 100
+G.TAB_H, G.TAB_GAP = (Env.touch and 52 or 54), 5
 -- Medidas compartilhadas da navegação horizontal.
 -- O topo das páginas começa depois da barra + respiro, evitando que a faixa
 -- do cabeçalho fique por baixo dos botões animados.
@@ -6442,69 +6445,72 @@ make("UIGradient", {
 	Parent = Window,
 })
 
--- Menu lateral: sua borda direita se mistura ao fundo; não há régua/corte entre navegação e conteúdo.
+-- Uma única área de conteúdo acompanha a largura da navegação. As páginas
+-- continuam livres para animar posições locais sem disputar o mesmo tween.
+G.Content = make("Frame", {
+	Name = "Content", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+	Size = UDim2.new(1, -G.Side.expanded, 1, 0), BackgroundTransparency = 1,
+	ClipsDescendants = true, Parent = Window,
+})
 G.Sidebar = make("Frame", {
-	Size = UDim2.new(0, G.SIDE_W, 1, 0),
-	BackgroundColor3 = C.Side,
-	BorderSizePixel = 0,
-	Parent = Window,
+	Name = "Sidebar", Size = UDim2.new(0, G.Side.expanded, 1, 0),
+	BackgroundTransparency = Prefs.theme == "glass" and 0.26 or 0,
+	BackgroundColor3 = C.White, BorderSizePixel = 0, Parent = Window,
 }, {
 	corner(22),
-	make("UIGradient", {
-		Rotation = 0,
-		Color = ColorSequence.new({
-			CSK(0, C.Side),
-			CSK(0.80, C.Side:Lerp(C.Bg, 0.36)),
-			CSK(1, C.Bg),
-		}),
-		Transparency = NumberSequence.new(0.015),
-	}),
+	make("UIGradient", { Rotation = 72, Color = ColorSequence.new({
+		CSK(0, C.Side:Lerp(C.Surface2, 0.26)), CSK(0.54, C.Side), CSK(1, C.Side:Lerp(C.Bg, 0.35)),
+	}) }),
 })
+make("Frame", { Position = UDim2.new(1,-1,0,8), Size = UDim2.new(0,1,1,-16),
+	BackgroundColor3 = C.Stroke, BackgroundTransparency = 0.44, BorderSizePixel = 0, Parent = G.Sidebar })
 G.Brand = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 100),
-	BackgroundTransparency = 1,
-	Active = true,
-	Parent = G.Sidebar,
+	Size = UDim2.new(1, 0, 0, 110), BackgroundTransparency = 1, Active = true, Parent = G.Sidebar,
 })
 Ext.run(function()
-	local tile = make("Frame", { Size = UDim2.fromOffset(54, 54), Position = UDim2.fromOffset(19, 18), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = G.Brand }, { corner(18), stroke(C.Stroke, 1, 0.42) })
-	local bolt = Ext.icon(tile, "lightning", 38, C.Pink)
-	if not bolt then
-		local mark = sparkleShape(tile, 30, C.Pink)
-		mark.Position = UDim2.fromScale(0.5, 0.5)
+	local side = G.Side
+	side.logo = make("Frame", {
+		Size = UDim2.fromOffset(44,44), Position = UDim2.fromOffset(14,19),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = G.Brand,
+	}, {corner(13)})
+	if not Ext.icon(side.logo, "lightning", 33, C.Pink) then
+		local mark = sparkleShape(side.logo, 28, C.Pink)
+		mark.Position = UDim2.fromScale(0.5,0.5)
 	end
-	text({ Text = "Silly Optimizer", Font = F.Heavy, TextSize = 18, Position = UDim2.fromOffset(88, 20), Size = UDim2.fromOffset(G.SIDE_W - 98, 27), TextTruncate = Enum.TextTruncate.None, TextWrapped = false, Parent = G.Brand })
-	text({ Text = "PERFORMANCE TOOLKIT", Font = F.Semi, TextSize = 10, TextColor3 = C.Dim, Position = UDim2.fromOffset(89, 49), Size = UDim2.fromOffset(G.SIDE_W - 99, 16), TextTruncate = Enum.TextTruncate.None, TextWrapped = false, Parent = G.Brand })
-	local version = make("Frame", { Position = UDim2.fromOffset(89, 70), Size = UDim2.fromOffset(52, 19), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = G.Brand }, { corner("full"), stroke(C.Stroke, 1, 0.25) })
-	text({ Text = "v" .. VERSION, Font = F.Bold, TextSize = 11, TextColor3 = C.Pink, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = version })
-	make("Frame", { Position = UDim2.new(0, 15, 1, -1), Size = UDim2.new(1, -30, 0, 1), BackgroundColor3 = C.Stroke, BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = G.Brand })
+	side.title = text({Text="Silly Optimizer", Font=F.Heavy, TextSize=17,
+		Position=UDim2.fromOffset(68,16), Size=UDim2.fromOffset(147,25), Parent=G.Brand})
+	side.subtitle = text({Text="PERFORMANCE TOOLKIT", Font=F.Semi, TextSize=10, TextColor3=C.Sub,
+		Position=UDim2.fromOffset(69,43), Size=UDim2.fromOffset(146,16), Parent=G.Brand})
+	side.version = make("Frame", {Size=UDim2.fromOffset(43,18), BackgroundColor3=C.Surface2,
+		BorderSizePixel=0, Parent=G.Brand}, {corner("full")})
+	text({Text="v" .. VERSION, Font=F.Semi, TextSize=10, TextColor3=C.Pink,
+		TextXAlignment=Enum.TextXAlignment.Center, Size=UDim2.fromScale(1,1), Parent=side.version})
+	side.toggle = make("TextButton", {
+		Name="ToggleSidebar", Text="", AutoButtonColor=false, Size=UDim2.fromOffset(52,44),
+		AnchorPoint=Vector2.new(0.5,1), BackgroundTransparency=1, Parent=G.Sidebar, ZIndex=3,
+	})
+	local face = make("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
+		Size=UDim2.fromOffset(35,28), BackgroundColor3=C.Surface2, BorderSizePixel=0, Parent=side.toggle},
+		{corner(8),stroke(C.Stroke,1,0.38)})
+	side.arrow = text({Text="«", TextSize=24, Font=F.Bold, TextColor3=C.Pink,
+		Size=UDim2.fromScale(1,1), TextXAlignment=Enum.TextXAlignment.Center, Parent=face})
+	make("Frame", { Position=UDim2.new(0,12,1,-1), Size=UDim2.new(1,-24,0,1),
+		BackgroundColor3=C.Stroke, BackgroundTransparency=0.45, BorderSizePixel=0, Parent=G.Brand })
 end)
 
 G.TabHolder = make("ScrollingFrame", {
-	Position = UDim2.fromOffset(12, 106),
-	Size = UDim2.new(1, -24, 1, -156),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 0,
-	CanvasSize = UDim2.fromOffset(0, #TABS * (G.TAB_H + G.TAB_GAP)),
-	ScrollingDirection = Enum.ScrollingDirection.Y,
-	Parent = G.Sidebar,
+	Position = UDim2.fromOffset(8,116), Size = UDim2.new(1,-16,1,-165),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+	CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y, Parent = G.Sidebar,
 })
 G.Indicator = make("Frame", {
-	Size = UDim2.new(1, 0, 0, G.TAB_H),
-	BackgroundColor3 = C.Pink,
-	BackgroundTransparency = 0.72,
-	BorderSizePixel = 0,
-	Parent = G.TabHolder,
-}, { corner(17) })
+	Size=UDim2.new(1,0,0,G.TAB_H), BackgroundColor3=C.Pink, BackgroundTransparency=0.69,
+	BorderSizePixel=0, Parent=G.TabHolder,
+}, {corner(13), make("UIGradient", {Transparency=NumberSequence.new(0.06,0.48)})})
 G.IndicatorBar = make("Frame", {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 0, 0.5, 0),
-	Size = UDim2.fromOffset(4, 30),
-	BackgroundColor3 = C.Pink,
-	BorderSizePixel = 0,
-	Parent = G.Indicator,
-}, { corner("full") })
+	AnchorPoint=Vector2.new(0,0.5), Position=UDim2.new(0,1,0.5,0), Size=UDim2.fromOffset(3,30),
+	BackgroundColor3=C.Pink, BorderSizePixel=0, Parent=G.Indicator,
+}, {corner("full")})
 
 G.KEY_NAMES = {
 	RightShift = "Shift direito",
@@ -6515,7 +6521,10 @@ G.KEY_NAMES = {
 }
 G.KEY_LIST = { "RightShift", "RightControl", "Insert", "Home", "F6" }
 local refreshKeyCap
+local scheduleSave
 Ext.run(function() -- rodapé do menu lateral: [tecla] abre e fecha
+	make("Frame", {Position=UDim2.new(0,14,1,-47), Size=UDim2.new(1,-28,0,1),
+		BackgroundColor3=C.Stroke, BackgroundTransparency=0.52, BorderSizePixel=0, Parent=G.Sidebar})
 	local foot = make("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(0, 18, 1, -18),
@@ -6549,10 +6558,11 @@ Ext.run(function() -- rodapé do menu lateral: [tecla] abre e fecha
 		AutomaticSize = Enum.AutomaticSize.X,
 		Parent = foot,
 	})
+	G.Side.footerLayout = foot:FindFirstChildOfClass("UIListLayout")
 	refreshKeyCap = function()
 		capLabel.Text = Env.touch and "Mobile" or "PC"
-		hint.Text = Env.touch and "" or ((G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre e fecha"))
-		hint.Visible = not Env.touch
+		hint.Text = Env.touch and T("Botão flutuante") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre e fecha"))
+		hint.Visible = G.Side.labelsVisible == true
 	end
 end)
 
@@ -6690,7 +6700,7 @@ for gi, grp in ipairs(GROUPS) do
 	end
 	G.groupSub[gi] = G.TI[grp.subs[1]]
 end
-G.TabHolder.CanvasSize = UDim2.fromOffset(0, #GROUPS * (G.TAB_H + G.TAB_GAP))
+G.TabHolder.CanvasSize = UDim2.fromOffset(0, #GROUPS * (G.TAB_H + G.TAB_GAP) - G.TAB_GAP)
 
 -- ícones lineares monocromáticos, com fallback vetorial para ambientes sem assets locais
 local PIC = {
@@ -6908,17 +6918,17 @@ for gi, grp in ipairs(GROUPS) do
 		Size = UDim2.new(1, 0, 0, G.TAB_H),
 		Parent = G.TabHolder,
 	})
-	local sideTileSize = 50
-	local sideIconSize = Env.touch and 44 or 44
-	local sideLabelX = sideTileSize + 42
+	local sideTileSize = Env.touch and 43 or 42
+	local sideIconSize = Env.touch and 36 or 34
+	local sideLabelX = G.Side.labelX
 	local tile = make("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 20, 0.5, 0),
+		Position = UDim2.new(0, 10, 0.5, 0),
 		Size = UDim2.fromOffset(sideTileSize, sideTileSize),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Parent = b,
-	}, { corner(17), stroke(C.Stroke, 1, 0.18) })
+	}, { corner(12) })
 	local tileScale = make("UIScale", { Parent = tile })
 	local img = Ext.sidebarIcon(tile, grp.id, sideIconSize, navIconColor(grp.accent, false))
 	if not img then
@@ -6946,21 +6956,30 @@ for gi, grp in ipairs(GROUPS) do
 		TextWrapped = false,
 		Parent = b,
 	})
+	corner(13).Parent = b
+	b.BackgroundColor3 = C.Surface2
 	local badge, badgeText = Pill(b, "", grp.accent, 8)
 	badge.AnchorPoint = Vector2.new(0, 0.5)
 	badge.Position = UDim2.fromOffset(sideLabelX, G.TAB_H - 12)
 	badge.Size = UDim2.fromOffset(0, 16)
 	badge.AutomaticSize = Enum.AutomaticSize.X
+	badge.ClipsDescendants = true
+	make("UISizeConstraint",{MaxSize=Vector2.new(G.Side.expanded-16-sideLabelX-4,20),Parent=badge})
 	badgeText.TextSize = 9
 	badgeText.TextTruncate = Enum.TextTruncate.AtEnd
 	badge.Visible = false
 	local sc = make("UIScale", { Parent = b })
 	b.MouseEnter:Connect(function()
+		if Env.touch then return end
+		if Prefs.sidebarCollapsed and G.Side.showTip then G.Side.showTip(b, label.Text) end
 		if G.groupOf[G.CurrentTab] ~= gi then
+			tween(b, 0.15, { BackgroundTransparency = 0.58 })
 			tween(label, 0.15, { TextColor3 = C.Text })
 		end
 	end)
 	b.MouseLeave:Connect(function()
+		if G.Side.tipOwner == b then G.Side.hideTip() end
+		tween(b, 0.15, { BackgroundTransparency = 1 })
 		if G.groupOf[G.CurrentTab] ~= gi then
 			tween(label, 0.2, { TextColor3 = C.Sub })
 		end
@@ -6979,8 +6998,100 @@ for gi, grp in ipairs(GROUPS) do
 	b.Activated:Connect(function()
 		selectTab(grp.id == "home" and G.TI.home or G.groupSub[gi], false)
 	end)
-	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, labelX = sideLabelX, labelWidthOffset = -(sideLabelX + 8), badge = badge, badgeText = badgeText }
+	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
 end
+
+-- A seleção da página e os contadores só atualizam conteúdo. Esta rotina
+-- é a única responsável pela geometria dos nomes e selos.
+function G.Side.rowText(ui)
+	local side = G.Side
+	local hasBadge = ui.badgeText.Text ~= ""
+	ui.label.Visible = side.labelsVisible
+	ui.badge.Visible = side.labelsVisible and hasBadge
+	ui.label.Position = UDim2.fromOffset(side.labelX, hasBadge and 3 or 0)
+	ui.label.Size = UDim2.new(1, -side.labelX-3, hasBadge and 0 or 1, hasBadge and 24 or 0)
+end
+
+Ext.run(function()
+	local side = G.Side
+	local tip = text({Name="SidebarTooltip", Text="", Font=F.Semi, TextSize=13, Active=false, Selectable=false,
+		Size=UDim2.fromOffset(0,30), AutomaticSize=Enum.AutomaticSize.X, Visible=false, ZIndex=8,
+		BackgroundColor3=C.Surface2, BackgroundTransparency=0, Parent=Window})
+	corner(8).Parent = tip
+	stroke(C.Stroke,1,0.28).Parent = tip
+	pad(10,0,10,0).Parent = tip
+	function side.hideTip()
+		tip.Visible = false
+		side.tipOwner = nil
+	end
+	function side.showTip(button, name)
+		if not G.isOpen or side.moving then return end
+		local scale = Window.AbsoluteSize.X / G.WIN_W
+		if scale <= 0 then return end
+		local center = button.AbsolutePosition.Y + button.AbsoluteSize.Y / 2
+		tip.Position = UDim2.fromOffset(side.compact+5, (center-Window.AbsolutePosition.Y)/scale-15)
+		tip.Text = name
+		side.tipOwner = button
+		tip.Visible = true
+	end
+	G.TabHolder:GetPropertyChangedSignal("CanvasPosition"):Connect(side.hideTip)
+	local function labels(visible)
+		side.labelsVisible = visible
+		side.title.Visible = visible
+		side.subtitle.Visible = visible
+		for _, ui in ipairs(G.MainUI) do side.rowText(ui) end
+		refreshKeyCap()
+	end
+	local running = {}
+	local revision = 0
+	function side.setCollapsed(compact, instant)
+		if side.mode == compact and not (instant and side.moving) then return end
+		revision += 1
+		local change = revision
+		side.mode = compact
+		side.hideTip()
+		for _, animation in ipairs(running) do animation:Cancel() end
+		table.clear(running)
+		labels(false)
+		local width = compact and side.compact or side.expanded
+		local duration = (instant or Prefs.reduceMotion) and 0 or 0.19
+		side.moving = duration > 0
+		local function move(object, properties)
+			local animation = tween(object, duration, properties, EASE.Quad)
+			if animation then table.insert(running, animation) end
+			return animation
+		end
+		move(G.Content, {Size=UDim2.new(1,-width,1,0)})
+		move(side.logo, {Position=compact and UDim2.new(0.5,-22,0,3) or UDim2.fromOffset(14,19)})
+		move(side.version, {Position=compact and UDim2.new(0.5,-21,0,48) or UDim2.fromOffset(69,65)})
+		move(side.toggle, {Position=compact and UDim2.new(0.5,0,0,109) or UDim2.new(1,-28,0,108)})
+		for _, ui in ipairs(G.MainUI) do
+			local x = compact and UDim2.new(0.5,-ui.tile.Size.X.Offset/2,0.5,0) or UDim2.new(0,10,0.5,0)
+			move(ui.tile,{Position=x})
+		end
+		side.arrow.Text = compact and "»" or "«"
+		side.footerLayout.HorizontalAlignment = compact and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left
+		local slide = move(G.Sidebar, {Size=UDim2.new(0,width,1,0)})
+		local function finish()
+			side.moving = false
+			labels(not compact)
+			table.clear(running)
+		end
+		if slide then
+			slide.Completed:Once(function(state)
+				if state == Enum.PlaybackState.Completed and change == revision and not Destroyed then finish() end
+			end)
+		else
+			finish()
+		end
+	end
+	side.setCollapsed(Prefs.sidebarCollapsed, true)
+	side.toggle.Activated:Connect(function()
+		Prefs.sidebarCollapsed = not Prefs.sidebarCollapsed
+		side.setCollapsed(Prefs.sidebarCollapsed, false)
+		if scheduleSave then scheduleSave() end
+	end)
+end)
 
 -- Páginas: cabeçalho colorido contínuo; as barras ficam integradas à faixa superior.
 for i, tab in ipairs(TABS) do
@@ -6993,13 +7104,13 @@ for i, tab in ipairs(TABS) do
 
 	local page = make("CanvasGroup", {
 		Name = tab.id,
-		Position = UDim2.fromOffset(G.SIDE_W, G.pageY[i]),
-		Size = UDim2.new(1, -G.SIDE_W, 1, -G.pageY[i]),
+		Position = UDim2.fromOffset(0, G.pageY[i]),
+		Size = UDim2.new(1, 0, 1, -G.pageY[i]),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Visible = false,
-		Parent = Window,
+		Parent = G.Content,
 	})
 
 	if tab.id == "home" then
@@ -7079,13 +7190,13 @@ function Ext.subBar(cfg)
 	local h = G.SUBBAR_H
 	local totalW = activeW + math.max(0, n - 1) * compactW
 	local f = make("Frame", {
-		Position = cfg.position or UDim2.fromOffset(G.SIDE_W + 16, G.SUBBAR_TOP),
+		Position = cfg.position or UDim2.fromOffset(16, G.SUBBAR_TOP),
 		Size = UDim2.fromOffset(totalW, h),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		ClipsDescendants = false,
 		Visible = cfg.visible == true,
-		Parent = cfg.parent or Window,
+		Parent = cfg.parent or G.Content,
 	}, {
 		corner(22),
 		stroke(C.Stroke, 1.1, 0.24),
@@ -7256,8 +7367,7 @@ G.HomeNav = Ext.subBar({
 	},
 	activeWidth = Env.touch and 202 or 194,
 	compactWidth = Env.touch and 76 or 74,
-	position = UDim2.fromOffset(G.SIDE_W + 14, G.SUBBAR_TOP),
-	parent = Window,
+	position = UDim2.fromOffset(14, G.SUBBAR_TOP),
 	visible = false,
 	onChange = function(k)
 		local targets = { G.TI.home, G.TI.players, G.TI.themes, G.TI.config }
@@ -7267,9 +7377,9 @@ G.HomeNav = Ext.subBar({
 
 Ext.run(function()
 	local accent = Prefs.theme == "charcoal" and C.Sub or C.Apricot
-	local bar = make("Frame", { Position = UDim2.fromOffset(G.SIDE_W+16, G.SUB_Y+G.settingsHeadH),
-		Size = UDim2.fromOffset(G.WIN_W-G.SIDE_W-32, G.settingsBarH), BackgroundColor3 = C.Surface,
-		BorderSizePixel = 0, Visible = false, Parent = Window }, { corner(15), stroke(C.Stroke,1,0.42) })
+	local bar = make("Frame", { Position = UDim2.fromOffset(16, G.SUB_Y+G.settingsHeadH),
+		Size = UDim2.new(1,-32,0,G.settingsBarH), BackgroundColor3 = C.Surface,
+		BorderSizePixel = 0, Visible = false, Parent = G.Content }, { corner(15), stroke(C.Stroke,1,0.42) })
 	local outline = stroke(accent:Lerp(C.Text, 0.22), 1.15, 0.17)
 	Ext.settingsLight(outline)
 	local indicator = make("Frame", {
@@ -7316,14 +7426,15 @@ end)
 
 -- área de arrastar a janela (faixa fina no topo + logo)
 G.DragStrip = make("Frame", {
-	Position = UDim2.fromOffset(G.SIDE_W, 0),
-	Size = UDim2.new(1, -G.SIDE_W - 60, 0, 12),
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, -60, 0, 12),
 	BackgroundTransparency = 1,
 	Active = true,
-	Parent = Window,
+	Parent = G.Content,
 })
 
 selectTab = function(i, instant)
+	G.Side.hideTip()
 	if G.CurrentTab == i then
 		return
 	end
@@ -7344,7 +7455,7 @@ selectTab = function(i, instant)
 	for j, page in ipairs(G.Pages) do
 		if j == i then
 			page.Visible = true
-			local home = UDim2.fromOffset(G.SIDE_W, G.pageY[j])
+			local home = UDim2.fromOffset(0, G.pageY[j])
 			if instant or Prefs.reduceMotion then
 				if page:IsA("CanvasGroup") then
 					page.GroupTransparency = 0
@@ -7384,6 +7495,7 @@ tween(G.Indicator, d, { Position = UDim2.fromOffset(0, (g - 1) * (G.TAB_H + G.TA
 tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 	for gi, ui in ipairs(G.MainUI) do
 		local sel = gi == g
+		if sel then tween(ui.btn, d * 0.4, {BackgroundTransparency=1}) end
 		local acc = GROUPS[gi].accent
 		local iconColor = navIconColor(acc, sel)
 		tween(ui.label, d * 0.6, { TextColor3 = sel and C.Text or C.Sub })
@@ -7492,7 +7604,6 @@ function G.syncRows()
 end
 
 G.Refreshers = {}
-local scheduleSave -- definido junto do salvamento
 
 local function optionRow(parent, order, opt, accent, onToggle)
 	local cfg = {
@@ -12723,7 +12834,7 @@ G.openSerial = 0
 local function fitWindow()
 	local vp = viewportSize()
 	local s = math.min(1, (vp.X - 24) / G.WIN_W, (vp.Y - 24) / G.WIN_H)
-	G.FitScale.Scale = math.max(0.30, s)
+	G.FitScale.Scale = math.max(0.01, s)
 end
 
 local Fab = make("Frame", {
@@ -12834,6 +12945,7 @@ setOpen = function(v)
 		return
 	end
 	G.isOpen = v
+	G.Side.hideTip()
 	if G.syncMonitor then G.syncMonitor() end
 	syncLiquidGlass(v)
 	if G.InputShield then G.InputShield.Visible = v end
@@ -12874,7 +12986,7 @@ setOpen = function(v)
 			G.TabTick[G.CurrentTab]()
 		end
 		task.delay(0.05, function()
-			clampInside(Root, 80)
+			if not Destroyed and G.isOpen then clampInside(Root) end
 		end)
 	else
 		-- Fecha com escala/posicao, sem alterar a opacidade do conteudo.
@@ -13164,10 +13276,11 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 end))
 
 track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	G.Side.hideTip()
 	fitWindow()
 	task.defer(function()
 		if Root.Visible then
-			clampInside(Root, 80)
+			clampInside(Root)
 		end
 		clampInside(Hud)
 		snapFab()
@@ -13425,7 +13538,7 @@ Ext.run(function()
 		table.clear(Ext.Games)
 		table.clear(Ext.Gallery)
 		local defaults = {
-			remember = false, openOnStart = true, reduceMotion = false, keybind = "RightShift",
+			remember = false, openOnStart = true, reduceMotion = false, sidebarCollapsed = false, keybind = "RightShift",
 			hudVisible = true, hudLayout = 1, hudSize = 2, notify = true, fabSize = 2, fabAlpha = 1,
 			shotMode = 1, shotHold = 3, shotHide = 2,
 		}
@@ -13495,6 +13608,7 @@ Ext.run(function()
 end)
 
 local function applyPrefsToUI()
+	G.Side.setCollapsed(Prefs.sidebarCollapsed, true)
 	G.ConfigRows.remember.Set(Prefs.remember)
 	G.ConfigRows.openOnStart.Set(Prefs.openOnStart)
 	G.ConfigRows.reduceMotion.Set(Prefs.reduceMotion)
@@ -13581,21 +13695,7 @@ local function refreshBadges()
 		if ui.badgeText.Text ~= v then
 			ui.badgeText.Text = v
 		end
-		local hasBadge = v ~= ""
-		ui.badge.Visible = hasBadge
-		local labelX = ui.labelX or (50 + 42)
-		local labelWidthOffset = ui.labelWidthOffset or -(labelX + 8)
-		if hasBadge then
-			-- Reutiliza a posição calculada junto ao tile; o texto nunca invade a área do ícone.
-			ui.label.Position = UDim2.fromOffset(labelX, 1)
-			ui.label.Size = UDim2.new(1, labelWidthOffset, 0, 20)
-			ui.badge.Position = UDim2.fromOffset(labelX, G.TAB_H - 12)
-			ui.badge.AnchorPoint = Vector2.new(0, 0.5)
-			ui.badge.BackgroundColor3 = C.Surface:Lerp(GROUPS[gi].accent, 0.16)
-		else
-			ui.label.Position = UDim2.fromOffset(labelX, 0)
-			ui.label.Size = UDim2.new(1, labelWidthOffset, 1, 0)
-		end
+		G.Side.rowText(ui)
 	end
 end
 
@@ -13808,6 +13908,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Barra lateral recolhível, com mais espaço para as páginas e preferência salva.",
 			"Configurações organizadas em Geral, Perfis, Interface, Compatibilidade e Sistema. A visibilidade dos presets fica em Desempenho → Presets → Personalizar.",
 			"Benchmark com cancelamento antes da troca de tema e restauração do limite de FPS conhecido. Gráfico com escala dinâmica, atualização das linhas visíveis e abertura sem contagem de objetos do mapa.",
 			"Troca de tema com transição própria na paleta de destino e retorno à aba Temas após a restauração da interface.",
