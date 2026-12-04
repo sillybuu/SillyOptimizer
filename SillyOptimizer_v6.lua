@@ -9734,7 +9734,7 @@ Ext.run(function()
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		Parent = body,
-	}, { list(Enum.FillDirection.Vertical, 10) })
+	}, { pad(2, 2, 2, 2), list(Enum.FillDirection.Vertical, 10) })
 
 	local playersAccent = TABS[G.TI.players].accent or C.Coral
 	local top = make("Frame", {
@@ -9750,7 +9750,7 @@ Ext.run(function()
 	local countLabel = text({ Text = "0 presentes", Font = F.Heavy, TextSize = 16, TextColor3 = C.Text, Position = UDim2.fromOffset(15, 28), Size = UDim2.new(0, 210, 0, 23), Parent = top })
 	local searchBox = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.new(0, Env.touch and 178 or 270, 0, Env.touch and 38 or 38),
+		Size = UDim2.new(0.38, -12, 0, 38),
 		BackgroundColor3 = C.Surface2:Lerp(C.Bg, 0.12), BorderSizePixel = 0, ClearTextOnFocus = false,
 		Font = F.Reg, TextSize = 12, TextColor3 = C.Text,
 		PlaceholderText = "Pesquisar jogador...", PlaceholderColor3 = C.Sub, Text = "", Parent = top,
@@ -9765,13 +9765,13 @@ Ext.run(function()
 	})
 	local listPanel = make("Frame", {
 		Position = UDim2.fromOffset(2, 2),
-		Size = UDim2.new(0.49, -4, 1, -4),
+		Size = UDim2.new(0.44, -5, 1, -4),
 		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
 		ClipsDescendants = false, Parent = main,
 	}, { corner(17), stroke(C.Stroke, 1.2, 0.08) })
 	local detailPanel = make("Frame", {
-		Position = UDim2.new(0.49, 8, 0, 2),
-		Size = UDim2.new(0.51, -12, 1, -4),
+		Position = UDim2.new(0.44, 7, 0, 2),
+		Size = UDim2.new(0.56, -9, 1, -4),
 		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
 		ClipsDescendants = false, Parent = main,
 	}, { corner(17), stroke(C.Stroke, 1.2, 0.08) })
@@ -9791,7 +9791,7 @@ Ext.run(function()
 		Name = "PlayerDetailContent", Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.new(1, -10, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailScroll,
-	}, { pad(13, 12, 13, 16), list(Enum.FillDirection.Vertical, 10) })
+	}, { pad(8, 6, 8, 10), list(Enum.FillDirection.Vertical, 6) })
 	local detailSyncPending = false
 	local function syncDetailScroll()
 		if detailSyncPending then return end
@@ -9840,19 +9840,19 @@ Ext.run(function()
 	})
 
 	local detailHeader = make("Frame", {
-		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 82),
+		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 62),
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
 	})
 	local selectedAvatar = make("ImageLabel", {
-		Position = UDim2.fromOffset(1, 8), Size = UDim2.fromOffset(64, 64),
+		Position = UDim2.fromOffset(2, 5), Size = UDim2.fromOffset(52, 52),
 		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "",
 		ScaleType = Enum.ScaleType.Crop, Parent = detailHeader,
 	}, { corner("full"), stroke(playersAccent, 1.35, 0.10) })
-	text({ Text = "JOGADOR SELECIONADO", Font = F.Bold, TextSize = 9, TextColor3 = playersAccent, Position = UDim2.fromOffset(80, 2), Size = UDim2.new(1, -88, 0, 13), Parent = detailHeader })
-	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(80, 19), Size = UDim2.new(1, -88, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
-	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(80, 47), Size = UDim2.new(1, -88, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
+	text({ Text = "JOGADOR SELECIONADO", Font = F.Bold, TextSize = 9, TextColor3 = playersAccent, Position = UDim2.fromOffset(66, 2), Size = UDim2.new(1, -70, 0, 13), Parent = detailHeader })
+	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(66, 19), Size = UDim2.new(1, -70, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
+	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(66, 42), Size = UDim2.new(1, -70, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
 	local infoCard = make("Frame", {
-		LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 50),
+		LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 34),
 		BackgroundColor3 = C.Surface2:Lerp(playersAccent, 0.08), BorderSizePixel = 0, ClipsDescendants = false, Parent = detailContent,
 	}, { corner(13), stroke(C.Stroke, 1.05, 0.12) })
 	make("UIGradient", { Rotation = 0, Color = ColorSequence.new(C.Surface2:Lerp(playersAccent, 0.11), C.Surface2), Transparency = NumberSequence.new(0.10, 0.24), Parent = infoCard })
@@ -9865,7 +9865,7 @@ Ext.run(function()
 	local selectedPlayer = nil
 	local function makeActionRow(layoutOrder)
 		return make("Frame", {
-			LayoutOrder = layoutOrder, Size = UDim2.new(1, 0, 0, Env.touch and 50 or 48),
+			LayoutOrder = layoutOrder, Size = UDim2.new(1, 0, 0, 44),
 			BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
 		})
 	end
@@ -9887,15 +9887,17 @@ Ext.run(function()
 		end
 		local button = Button(parent, {
 			text = label, style = currentStyle, accent = currentAccent,
-			size = size, position = position, textSize = Env.touch and 10 or 11, radius = 13,
+			size = size, position = position, textSize = Env.touch and 12 or 14, radius = 13,
 		})
 		button.inst.TextXAlignment = Enum.TextXAlignment.Left
 		button.inst.TextYAlignment = Enum.TextYAlignment.Center
 		button.inst.TextWrapped = true
 		button.inst.ClipsDescendants = false
-		make("UIPadding", { PaddingLeft = UDim.new(0, 35), PaddingRight = UDim.new(0, 7), Parent = button.inst })
+		-- O padding desloca tanto o texto quanto a origem dos filhos. O ?cone ocupa a margem reservada.
+		local labelInset = 38
+		make("UIPadding", { PaddingLeft = UDim.new(0, labelInset), PaddingRight = UDim.new(0, 7), Parent = button.inst })
 		local iconHolder = make("Frame", {
-			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9 - labelInset, 0.5, 0),
 			Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 1,
 			ZIndex = button.inst.ZIndex + 1, Parent = button.inst,
 		})
@@ -10133,7 +10135,7 @@ Ext.run(function()
 		spectateButton.SetStyle("tinted", spectateTarget == player and "Parar" or "Espectar", C.Pink)
 	end
 
-	local rowHeight = Env.touch and 78 or 78
+	local rowHeight = 70
 	local rowGap = 10
 	local function createRow(player)
 		local animated = hasRendered
@@ -10145,7 +10147,7 @@ Ext.run(function()
 			BorderSizePixel = 0, Active = true, Selectable = false, ClipsDescendants = false, Parent = listScroll,
 		}, { corner(15), edge })
 		row:SetAttribute("PlayerRow", true)
-		local avSize = Env.touch and 56 or 54
+		local avSize = 48
 		local av = make("ImageLabel", {
 			Position = UDim2.fromOffset(11, math.floor((rowHeight - avSize) / 2)),
 			Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
@@ -10159,8 +10161,8 @@ Ext.run(function()
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
 		local userLabel = text({
-			Text = "@" .. player.Name, Font = F.Reg, TextSize = Env.touch and 13 or 12, TextColor3 = C.Dim,
-			Position = UDim2.fromOffset(avSize + 20, 43),
+			Text = "@" .. player.Name, Font = F.Reg, TextSize = 13, TextColor3 = C.Sub,
+			Position = UDim2.fromOffset(avSize + 20, 37),
 			Size = UDim2.new(1, -(avSize + 34), 0, 19),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
@@ -10388,6 +10390,7 @@ Ext.run(function()
 					info.edge.Thickness = isFriend and 1.8 or (isSelected and 1.55 or 1.05)
 					info.edge.Transparency = isFriend and 0.10 or (isSelected and 0.08 or 0.27)
 					if info.selectionBar then info.selectionBar.Visible = isSelected end
+					info.nameLabel.Size = UDim2.new(1, -(info.avatar.Size.X.Offset + (isFriend and 96 or 32)), 0, info.nameLabel.Size.Y.Offset)
 					info.badge.Visible = isFriend
 					if isFriend then
 						info.badge.BackgroundColor3 = C.Gold:Lerp(C.Surface, 0.66)
