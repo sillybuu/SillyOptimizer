@@ -6628,6 +6628,7 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar)
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab)
 	motif.Position = UDim2.new(1, -24, 0, topOffset + 18)
 	text({
+		Name = tab.id == "universal" and "UniversalKicker" or "TextLabel",
 		Text = tab.kicker,
 		Font = F.Bold,
 		TextSize = 11,
@@ -12079,7 +12080,7 @@ Ext.run(function()
 	body.Size = UDim2.new(1,0,1,-bodyTop)
 
 	-- cada sub-aba guarda as próprias linhas; trocar de sub-aba só mostra e esconde
-	local lists = { {}, {}, {}, {}, {} }
+	local lists = { {}, {}, {} }
 	local function collect(k, build)
 		local before = {}
 		for _, c in ipairs(body:GetChildren()) do
@@ -12246,9 +12247,19 @@ Ext.run(function()
 			make("UIGradient",{Rotation=120,Color=ColorSequence.new(C.Surface2:Lerp(accent,0.10),C.Bg:Lerp(C.Surface,0.56))}),
 		})
 	end
-	local function workspaceRow(height)
-		return make("Frame",{LayoutOrder=nextOrder(),Size=UDim2.new(1,-3,0,height),
-			BackgroundTransparency=1,Parent=body})
+	-- Área fixa, independente do corpo rolável de Visual/Movement/Câmera.
+	-- Assim nenhum gesto dentro das listas desloca o preview ou os botões.
+	local skinBarY = G.SUB_Y + 48
+	local skinTop = skinBarY + G.SUBBAR_H + 8
+	local skinHeight = G.WIN_H - skinTop - 14
+	local skinBody = make("Frame", {
+		Name="SkinViewport", Position=UDim2.fromOffset(20,skinTop),
+		Size=UDim2.new(1,-40,1,-skinTop-14), BackgroundTransparency=1,
+		BorderSizePixel=0, Visible=false, Parent=page,
+	})
+	local function workspaceRow()
+		return make("Frame",{Size=UDim2.fromScale(1,1),Visible=false,
+			BackgroundTransparency=1,Parent=skinBody})
 	end
 	local function action(parent,label,filled,position,size,callback,iconName,accent)
 		accent=accent or skinAccent
@@ -12265,8 +12276,8 @@ Ext.run(function()
 	end
 	local catalogStage,cloneStage
 	local layout={}
-	collect(4,function()
-		local row=workspaceRow(316)
+	do
+		local row=workspaceRow()
 		catalogStage=make("Frame",{Size=UDim2.new(0.35,-6,1,0),BackgroundTransparency=1,Parent=row})
 		local panel=surface(row,UDim2.new(0.35,6,0,0),UDim2.new(0.65,-6,1,0))
 		local headingIcon=make("Frame",{Position=UDim2.fromOffset(14,12),Size=UDim2.fromOffset(23,23),BackgroundTransparency=1,Parent=panel})
@@ -12275,16 +12286,20 @@ Ext.run(function()
 			Size=UDim2.new(1,-168,0,34),TextTruncate=Enum.TextTruncate.AtEnd,Parent=panel})
 		countLabel=text({Text="",TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Center,
 			Position=UDim2.new(1,-118,0,10),Size=UDim2.fromOffset(105,25),Parent=panel})
-		local grid=make("ScrollingFrame",{Position=UDim2.fromOffset(12,48),Size=UDim2.new(1,-24,1,-116),
-			BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=skinAccent,CanvasSize=UDim2.new(),
-			AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Parent=panel},
-			{pad(3,3,5,3),make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,184),
-				CellPadding=UDim2.fromOffset(8,8),SortOrder=Enum.SortOrder.LayoutOrder})})
+		local scroll=make("ScrollingFrame",{Name="SkinCatalogScroll",Position=UDim2.fromOffset(12,45),Size=UDim2.new(1,-24,1,-108),
+			BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=skinAccent,CanvasSize=UDim2.new(),
+			AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=panel},
+			{pad(3,3,8,3),list(Enum.FillDirection.Vertical,8)})
+		local cardHeight=math.clamp(skinHeight-208,140,184)
+		local gridRows=math.ceil(#items/2)
+		local grid=make("Frame",{LayoutOrder=1,Size=UDim2.new(1,0,0,gridRows*cardHeight+math.max(0,gridRows-1)*8),
+			BackgroundTransparency=1,Parent=scroll},
+			{make("UIGridLayout",{CellSize=UDim2.new(0.5,-4,0,cardHeight),CellPadding=UDim2.fromOffset(8,8),SortOrder=Enum.SortOrder.LayoutOrder,FillDirectionMaxCells=2})})
 		for index,item in ipairs(items) do
 			local edge=stroke(C.Stroke,1,0.24)
 			local card=make("TextButton",{Text="",AutoButtonColor=false,LayoutOrder=index,
 				BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=grid},{corner(13),edge})
-			local art=make("Frame",{Position=UDim2.new(0,8,0,27),Size=UDim2.new(0.45,-8,1,-45),BackgroundTransparency=1,Parent=card})
+			local art=make("Frame",{Position=UDim2.new(0,8,0,25),Size=UDim2.new(0.45,-8,1,-33),BackgroundTransparency=1,Parent=card})
 			if item.id=="sk_korblox" then
 				make("ImageLabel",{Image="rbxthumb://type=Asset&id=" .. Ext.korbloxAsset .. "&w=150&h=150",
 					ScaleType=Enum.ScaleType.Fit,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Parent=art})
@@ -12298,9 +12313,9 @@ Ext.run(function()
 				Position=UDim2.new(1,-32,0,10),Size=UDim2.fromOffset(22,22),BackgroundColor3=C.Surface,BackgroundTransparency=0,Parent=card})
 			corner(5).Parent=mark
 			stroke(C.Sub,1,0.3).Parent=mark
-			text({Text=item.name,Font=F.Heavy,TextSize=17,Position=UDim2.new(0.45,3,0.5,-41),Size=UDim2.new(0.55,-12,0,28),TextTruncate=Enum.TextTruncate.AtEnd,Parent=card})
+			text({Text=item.name,Font=F.Heavy,TextSize=17,Position=UDim2.new(0.45,3,0.5,-35),Size=UDim2.new(0.55,-12,0,28),TextTruncate=Enum.TextTruncate.AtEnd,Parent=card})
 			text({Text=item.desc,TextSize=12,TextWrapped=true,TextColor3=C.Sub,
-				Position=UDim2.new(0.45,3,0.5,-11),Size=UDim2.new(0.55,-12,0,66),TextYAlignment=Enum.TextYAlignment.Top,Parent=card})
+				Position=UDim2.new(0.45,3,0.5,-6),Size=UDim2.new(0.55,-12,0,62),TextYAlignment=Enum.TextYAlignment.Top,Parent=card})
 			local appliedLabel=text({Text="Em uso",TextSize=11,Font=F.Bold,TextColor3=skinAccent,
 				Position=UDim2.fromOffset(10,8),Size=UDim2.fromOffset(72,19),Parent=card})
 			cards[item.id]={frame=card,edge=edge,mark=mark,applied=appliedLabel}
@@ -12321,19 +12336,19 @@ Ext.run(function()
 		make("Frame",{Position=UDim2.new(0,14,1,-62),Size=UDim2.new(1,-28,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.35,BorderSizePixel=0,Parent=panel})
 		catalogApply=action(panel,"Aplicar Skin",true,UDim2.new(0,14,1,-51),UDim2.new(0.5,-19,0,40),function() run("catalog") end,"skin_apply_check")
 		catalogReset=action(panel,"Restaurar Skin",false,UDim2.new(0.5,5,1,-51),UDim2.new(0.5,-19,0,40),function() run("reset") end,"skin_restore")
-		layout.catalog={row=row,panel=panel,grid=grid}
-		local future=workspaceRow(106)
-		local nextPanel=surface(future,UDim2.new(),UDim2.fromScale(1,1))
-		text({Text="Próximas opções",Font=F.Bold,TextSize=15,Position=UDim2.fromOffset(14,5),Size=UDim2.new(0.43,-14,0,28),Parent=nextPanel})
+		layout.catalog={row=row,panel=panel,grid=grid,scroll=scroll}
+		-- As próximas opções pertencem ao catálogo, não ao corpo da página.
+		local future=make("Frame",{LayoutOrder=2,Size=UDim2.new(1,0,0,82),BackgroundTransparency=1,Parent=scroll})
+		text({Text="Próximas opções",Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(3,0),Size=UDim2.new(0.42,-3,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future})
 		text({Text="Mais opções de personalização em breve.",TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,
-			Position=UDim2.new(0.43,0,0,5),Size=UDim2.new(0.57,-14,0,28),TextTruncate=Enum.TextTruncate.AtEnd,Parent=nextPanel})
+			Position=UDim2.new(0.42,4,0,0),Size=UDim2.new(0.58,-10,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future})
 		for i=0,2 do
-			local placeholder=make("Frame",{Position=UDim2.new(i/3,12-i*4,0,39),Size=UDim2.new(1/3,-16,0,55),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=nextPanel},{corner(11),stroke(C.Stroke,1,0.54)})
+			local placeholder=make("Frame",{Position=UDim2.new(i/3,3,0,26),Size=UDim2.new(1/3,-7,0,49),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=future},{corner(11),stroke(C.Stroke,1,0.54)})
 			Ext.icon(placeholder,"lock",23,C.Dim)
 		end
-	end)
-	collect(5,function()
-		local row=workspaceRow(348)
+	end
+	do
+		local row=workspaceRow()
 		local panel=surface(row,UDim2.new(),UDim2.new(0.39,-6,1,0),A)
 		local headingIcon=make("Frame",{Position=UDim2.fromOffset(13,10),Size=UDim2.fromOffset(25,25),BackgroundTransparency=1,Parent=panel})
 		Ext.icon(headingIcon,"players",25,A)
@@ -12346,7 +12361,7 @@ Ext.run(function()
 			{corner(10),stroke(C.Stroke,1,0.48),pad(10,0,10,0)})
 		listHost=make("ScrollingFrame",{Position=UDim2.fromOffset(10,92),Size=UDim2.new(1,-20,1,-104),
 			BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=A,CanvasSize=UDim2.new(),
-			AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Parent=panel},
+			AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=panel},
 			{pad(3,3,7,3),list(Enum.FillDirection.Vertical,7)})
 		emptyRoster=text({Text="Nenhum jogador encontrado",TextSize=13,TextColor3=C.Sub,TextWrapped=true,
 			TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.new(1,0,0,54),Parent=listHost})
@@ -12361,33 +12376,9 @@ Ext.run(function()
 		cloneApply=action(controls,"Clonar Skin",true,UDim2.fromOffset(0,98),UDim2.new(1,0,0,45),function() run("clone") end,"skin_clone",A)
 		cloneReset=action(controls,"Resetar Skin",false,UDim2.fromOffset(0,155),UDim2.new(1,0,0,45),function() run("reset") end,"skin_restore",A)
 		layout.clone={row=row,panel=panel,detail=detail,controls=controls}
-	end)
-	-- Reflow apenas deste conteúdo, sem mudar a escala global ou as outras páginas.
-	local function resizeSkin()
-		local scale=math.max(0.01,G.FitScale.Scale*G.AnimScale.Scale)
-		local width=body.AbsoluteSize.X/scale-43
-		if width<=0 then return end
-		local c,l=layout.catalog,layout.clone
-		local narrow=width<670 or (Env.touch and body.AbsoluteSize.X<490)
-		if narrow then
-			c.row.Size=UDim2.new(1,-3,0,580)
-			catalogStage.Size=UDim2.new(1,0,0,246)
-			c.panel.Position=UDim2.fromOffset(0,258); c.panel.Size=UDim2.new(1,0,0,322)
-			l.row.Size=UDim2.new(1,-3,0,630)
-			l.panel.Size=UDim2.new(1,0,0,230)
-			l.detail.Position=UDim2.fromOffset(0,242); l.detail.Size=UDim2.new(1,0,0,388)
-			cloneStage.Size=UDim2.new(0.55,-10,1,-16)
-		else
-			c.row.Size=UDim2.new(1,-3,0,316)
-			catalogStage.Size=UDim2.new(0.35,-6,1,0)
-			c.panel.Position=UDim2.new(0.35,6,0,0); c.panel.Size=UDim2.new(0.65,-6,1,0)
-			l.row.Size=UDim2.new(1,-3,0,348)
-			l.panel.Size=UDim2.new(0.39,-6,1,0)
-			l.detail.Position=UDim2.new(0.39,6,0,0); l.detail.Size=UDim2.new(0.61,-6,1,0)
-		end
 	end
-	body:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeSkin)
-	resizeSkin()
+	-- Os dois painéis continuam lado a lado no celular; o UIScale da janela
+	-- ajusta a escala física. O tamanho lógico do corpo acompanha a janela.
 
 	stage.frame.Parent=catalogStage
 	local function visible()
@@ -12633,32 +12624,55 @@ Ext.run(function()
 	pending=applied()
 
 	local header=G.TabUI[G.TI.universal]
+	local subtitle=page.UniversalSubtitle
+	local kicker=page.UniversalKicker
+	local normalHeader={titlePos=header.title.Position,titleSize=header.title.Size,
+		titleTextSize=header.title.TextSize,subPos=subtitle.Position,subSize=subtitle.Size}
+	local bar
 	local skinMotifs={}
 	for i,pic in ipairs({"skin_hanger","skin_clone"}) do
-		local tile=make("Frame",{AnchorPoint=header.motif.AnchorPoint,Position=header.motif.Position,
-			Size=header.motif.Size,BackgroundColor3=C.Surface2:Lerp(A,0.18),BorderSizePixel=0,
-			Visible=false,Parent=page},{corner(19),stroke(A,1,0.50)})
-		Ext.icon(tile,pic,48,i==1 and skinAccent or A)
+		local tile=make("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-22,0,G.SUB_Y+1),
+			Size=UDim2.fromOffset(42,42),BackgroundColor3=C.Surface2:Lerp(A,0.18),BorderSizePixel=0,
+			Visible=false,Parent=page},{corner(12),stroke(A,1,0.50)})
+		Ext.icon(tile,pic,30,i==1 and skinAccent or A)
 		skinMotifs[i]=tile
 	end
 	local function show(k)
 		mode=k
-		body.Active=k>=4
+		local skinMode=k>=4
+		body.Visible=not skinMode
+		body.ScrollingEnabled=not skinMode
+		skinBody.Visible=skinMode
+		layout.catalog.row.Visible=k==4
+		layout.clone.row.Visible=k==5
 		skinMotifs[1].Visible=k==4
 		skinMotifs[2].Visible=k==5
-		header.title.Text=T(k>=4 and "Skin Changer" or tab.title)
-		page.UniversalSubtitle.Text=T(k==4 and "Personalize a aparência do seu avatar." or k==5 and "Escolha um jogador para experimentar seu visual." or tab.sub)
-		header.motif.Visible=k<4
+		header.title.Text=T(k==4 and "Skin Changer" or k==5 and "Skin Cloner" or tab.title)
+		subtitle.Text=T(k==4 and "Personalize a aparência do seu avatar." or k==5 and "Escolha um jogador para experimentar seu visual." or tab.sub)
+		header.motif.Visible=not skinMode
+		kicker.Visible=not skinMode
+		if skinMode then
+			header.title.Position=UDim2.fromOffset(22,G.SUB_Y)
+			header.title.Size=UDim2.new(1,-86,0,28)
+			header.title.TextSize=23
+			subtitle.Position=UDim2.fromOffset(22,G.SUB_Y+29)
+			subtitle.Size=UDim2.new(1,-86,0,19)
+		else
+			header.title.Position=normalHeader.titlePos
+			header.title.Size=normalHeader.titleSize
+			header.title.TextSize=normalHeader.titleTextSize
+			subtitle.Position=normalHeader.subPos
+			subtitle.Size=normalHeader.subSize
+		end
+		bar.frame.Position=UDim2.fromOffset(20,skinMode and skinBarY or barY)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
 				f.Visible = j == k
 			end
 		end
 		body.CanvasPosition=Vector2.zero
-		if k>=4 then resizeSkin() end
 		sync()
 	end
-	local bar
 	bar = Ext.subBar({
 		items = {
 			{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
@@ -12678,6 +12692,7 @@ Ext.run(function()
 			show(k)
 		end,
 	})
+	bar.Set(1,true)
 	show(1)
 end)
 
