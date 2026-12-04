@@ -9730,24 +9730,34 @@ Ext.run(function()
 	}, { pad(2, 2, 2, 2), list(Enum.FillDirection.Vertical, 10) })
 
 	local playersAccent = TABS[G.TI.players].accent or C.Coral
+	local panelEdge = C.Stroke:Lerp(playersAccent, 0.40)
+	local rowColor = C.Surface2:Lerp(playersAccent, 0.11)
+	local selectedColor = C.Surface2:Lerp(playersAccent, 0.32)
+	local function panelFinish(panel, from, to)
+		panel.BackgroundColor3 = Color3.new(1, 1, 1)
+		make("UIGradient", { Rotation = 32, Color = ColorSequence.new(from, to), Parent = panel })
+	end
 	local top = make("Frame", {
 		LayoutOrder = 1,
 		Size = UDim2.new(1, 0, 0, 62),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0, ClipsDescendants = false,
 		Parent = root,
-	}, { corner(16), stroke(C.Stroke, 1.2, 0.08) })
-	make("UIGradient", { Rotation = 0, Color = ColorSequence.new(C.Surface2:Lerp(playersAccent, 0.12), C.Surface), Transparency = NumberSequence.new(0.10, 0.24), Parent = top })
-	make("Frame", { Position = UDim2.fromOffset(0, 11), Size = UDim2.fromOffset(3, 40), BackgroundColor3 = playersAccent, BorderSizePixel = 0, Parent = top }, { corner("full") })
-	text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 11, TextColor3 = playersAccent, Position = UDim2.fromOffset(15, 9), Size = UDim2.new(0, 210, 0, 16), Parent = top })
-	local countLabel = text({ Text = "0 presentes", Font = F.Heavy, TextSize = 16, TextColor3 = C.Text, Position = UDim2.fromOffset(15, 28), Size = UDim2.new(0, 210, 0, 23), Parent = top })
+	}, { corner(16), stroke(panelEdge, 1.2, 0.10) })
+	panelFinish(top, C.Surface2:Lerp(playersAccent, 0.16), C.Surface)
+	text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 8), Size = UDim2.new(0, 210, 0, 16), Parent = top })
+	local countLabel = text({ Text = "0 presentes", Font = F.Heavy, TextSize = 20, TextColor3 = C.Text, Position = UDim2.fromOffset(18, 26), Size = UDim2.new(0, 210, 0, 23), Parent = top })
 	local searchBox = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.new(0.38, -12, 0, 38),
+		Size = UDim2.new(0.46, -14, 0, 38),
 		BackgroundColor3 = C.Surface2:Lerp(C.Bg, 0.12), BorderSizePixel = 0, ClearTextOnFocus = false,
-		Font = F.Reg, TextSize = 12, TextColor3 = C.Text,
+		Font = F.Reg, TextSize = 14, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left,
 		PlaceholderText = "Pesquisar jogador...", PlaceholderColor3 = C.Sub, Text = "", Parent = top,
 	}, { corner(12), stroke(C.Stroke, 1.15, 0.08), pad(12, 0, 10, 0) })
+
+	local searchEdge = searchBox:FindFirstChildOfClass("UIStroke")
+	searchBox.Focused:Connect(function() tween(searchEdge, 0.16, { Color = playersAccent }) end)
+	searchBox.FocusLost:Connect(function() tween(searchEdge, 0.16, { Color = C.Stroke }) end)
 
 	local main = make("Frame", {
 		LayoutOrder = 2,
@@ -9758,16 +9768,18 @@ Ext.run(function()
 	})
 	local listPanel = make("Frame", {
 		Position = UDim2.fromOffset(2, 2),
-		Size = UDim2.new(0.44, -5, 1, -4),
+		Size = UDim2.new(0.47, -5, 1, -4),
 		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
 		ClipsDescendants = false, Parent = main,
-	}, { corner(17), stroke(C.Stroke, 1.2, 0.08) })
+	}, { corner(17), stroke(panelEdge, 1.2, 0.10) })
 	local detailPanel = make("Frame", {
-		Position = UDim2.new(0.44, 7, 0, 2),
-		Size = UDim2.new(0.56, -9, 1, -4),
+		Position = UDim2.new(0.47, 7, 0, 2),
+		Size = UDim2.new(0.53, -9, 1, -4),
 		BackgroundColor3 = C.Surface, BorderSizePixel = 0,
 		ClipsDescendants = false, Parent = main,
-	}, { corner(17), stroke(C.Stroke, 1.2, 0.08) })
+	}, { corner(17), stroke(panelEdge, 1.2, 0.10) })
+	panelFinish(listPanel, C.Surface:Lerp(playersAccent, 0.10), C.Bg)
+	panelFinish(detailPanel, C.Surface:Lerp(playersAccent, 0.14), C.Bg)
 	local detailScroll = make("ScrollingFrame", {
 		Name = "PlayerDetailScroll", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 1, -16),
 		BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -9806,7 +9818,7 @@ Ext.run(function()
 	track(detailScroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(syncDetailScroll))
 	track(detailScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncDetailScroll))
 
-	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 10, TextColor3 = playersAccent, Position = UDim2.fromOffset(16, 13), Size = UDim2.new(1, -32, 0, 16), Parent = listPanel })
+	text({ Text = "LISTA DO SERVIDOR", Font = F.Bold, TextSize = 14, TextColor3 = C.Text, Position = UDim2.fromOffset(16, 13), Size = UDim2.new(1, -32, 0, 16), Parent = listPanel })
 	local listScroll = make("ScrollingFrame", {
 		Position = UDim2.fromOffset(10, 42),
 		Size = UDim2.new(1, -24, 1, -54),
@@ -9833,25 +9845,32 @@ Ext.run(function()
 	})
 
 	local detailHeader = make("Frame", {
-		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 62),
+		LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 76),
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
 	})
 	local selectedAvatar = make("ImageLabel", {
-		Position = UDim2.fromOffset(2, 5), Size = UDim2.fromOffset(52, 52),
+		Position = UDim2.fromOffset(2, 6), Size = UDim2.fromOffset(64, 64),
 		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "",
 		ScaleType = Enum.ScaleType.Crop, Parent = detailHeader,
 	}, { corner("full"), stroke(playersAccent, 1.35, 0.10) })
-	text({ Text = "JOGADOR SELECIONADO", Font = F.Bold, TextSize = 9, TextColor3 = playersAccent, Position = UDim2.fromOffset(66, 2), Size = UDim2.new(1, -70, 0, 13), Parent = detailHeader })
-	local detailName = text({ Text = "Selecione um jogador", Font = F.Bold, TextSize = 16, Position = UDim2.fromOffset(66, 19), Size = UDim2.new(1, -70, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
-	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(66, 42), Size = UDim2.new(1, -70, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
+	local placeholder = make("Frame", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = selectedAvatar,
+	})
+	make("Frame", { Position = UDim2.fromOffset(22, 12), Size = UDim2.fromOffset(20, 20),
+		BackgroundColor3 = playersAccent, BorderSizePixel = 0, Parent = placeholder }, { corner("full") })
+	make("Frame", { Position = UDim2.fromOffset(13, 36), Size = UDim2.fromOffset(38, 17),
+		BackgroundColor3 = playersAccent, BorderSizePixel = 0, Parent = placeholder }, { corner("full") })
+	local avatarScale = make("UIScale", { Parent = selectedAvatar })
+	local detailName = text({ Text = "Selecione um jogador", Font = F.Heavy, TextSize = 18, Position = UDim2.fromOffset(80, 14), Size = UDim2.new(1, -84, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
+	local detailUser = text({ Text = "Escolha alguém da lista", Font = F.Reg, TextSize = 14, TextColor3 = C.Sub, Position = UDim2.fromOffset(80, 42), Size = UDim2.new(1, -84, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = detailHeader })
 	local infoCard = make("Frame", {
 		LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 34),
 		BackgroundColor3 = C.Surface2:Lerp(playersAccent, 0.08), BorderSizePixel = 0, ClipsDescendants = false, Parent = detailContent,
 	}, { corner(13), stroke(C.Stroke, 1.05, 0.12) })
-	make("UIGradient", { Rotation = 0, Color = ColorSequence.new(C.Surface2:Lerp(playersAccent, 0.11), C.Surface2), Transparency = NumberSequence.new(0.10, 0.24), Parent = infoCard })
+	panelFinish(infoCard, rowColor, C.Surface2)
 	local idLabel = text({ Text = "USER ID  —", Font = F.Semi, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(13, 0), Size = UDim2.new(1, -26, 1, 0), Parent = infoCard })
 	local actionsLabel = text({
-		LayoutOrder = 3, Text = "AÇÕES DO JOGADOR", Font = F.Bold, TextSize = 10, TextColor3 = playersAccent,
+		LayoutOrder = 3, Text = "AÇÕES", Font = F.Bold, TextSize = 13, TextColor3 = playersAccent,
 		Size = UDim2.new(1, 0, 0, 16), Parent = detailContent,
 	})
 
@@ -9882,7 +9901,8 @@ Ext.run(function()
 			text = label, style = currentStyle, accent = currentAccent,
 			size = size, position = position, textSize = Env.touch and 12 or 14, radius = 13,
 		})
-		button.inst.TextXAlignment = Enum.TextXAlignment.Left
+		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), C.Sub), Parent = button.edge })
+		button.inst.TextXAlignment = Enum.TextXAlignment.Center
 		button.inst.TextYAlignment = Enum.TextYAlignment.Center
 		button.inst.TextWrapped = true
 		button.inst.ClipsDescendants = false
@@ -9903,23 +9923,23 @@ Ext.run(function()
 			currentAccent = newAccent or currentAccent
 			if actionGlyph then actionGlyph.ImageColor3 = iconTint() end
 		end
-		button.Activated:Connect(callback)
+		if callback then button.Activated:Connect(callback) end
 		return button
 	end
 	local copyRow = makeActionRow(4)
-	local copyNameButton = actionButton(copyRow, "Copiar usuário", "ghost", function() end, "left", "copy_user")
-	local copyIdButton = actionButton(copyRow, "Copiar UserId", "ghost", function() end, "right", "copy_userid")
+	local copyNameButton = actionButton(copyRow, "Copiar usuário", "ghost", nil, "left", "copy_user")
+	local copyIdButton = actionButton(copyRow, "Copiar UserId", "ghost", nil, "right", "copy_userid")
 	local inspectRow = makeActionRow(5)
-	local inspectButton = actionButton(inspectRow, "Inspecionar avatar", "tinted", function() end, nil, "avatar_shirt", C.Peach)
+	local inspectButton = actionButton(inspectRow, "Inspecionar avatar", "tinted", nil, nil, "avatar_shirt", C.Peach)
 	local socialRow = makeActionRow(6)
-	local friendButton = actionButton(socialRow, "Adicionar amizade", "filled", function() end, "left", "player_add", C.Coral)
-	local blockButton = actionButton(socialRow, "Bloquear", "danger", function() end, "right", "player_block", C.Warn)
+	local friendButton = actionButton(socialRow, "Adicionar amizade", "filled", nil, "left", "player_add", C.Coral)
+	local blockButton = actionButton(socialRow, "Bloquear", "danger", nil, "right", "player_block", C.Warn)
 	local movementRow = makeActionRow(7)
 	local doTeleportToPlayer
 	local teleportButton = actionButton(movementRow, "Ir até jogador", "tinted", function()
 		if doTeleportToPlayer then doTeleportToPlayer(selectedPlayer) end
 	end, "left", "player_teleport", C.Peach)
-	local spectateButton = actionButton(movementRow, "Espectar", "tinted", function() end, "right", "player_spectate", C.Pink)
+	local spectateButton = actionButton(movementRow, "Espectar", "tinted", nil, "right", "player_spectate", C.Pink)
 	task.defer(syncDetailScroll)
 
 	local spectateOverlay = make("Frame", {
@@ -10102,8 +10122,41 @@ Ext.run(function()
 		if ok then toast(successText, C.Good) else toast("Roblox não abriu a confirmação: " .. tostring(err), C.Warn) end
 	end
 
+	local function paintSelection(info, isSelected, isFriend)
+		if info.selected ~= isSelected or info.friend ~= isFriend then
+			local duration = info.selected ~= nil and 0.20 or 0
+			info.selected, info.friend = isSelected, isFriend
+			tween(info.row, duration, { BackgroundColor3 = isSelected and selectedColor or rowColor })
+			tween(info.edge, duration, {
+				Color = isSelected and playersAccent or (isFriend and C.Gold or panelEdge),
+				Thickness = isSelected and 2 or 1,
+				Transparency = isSelected and 0 or 0.34,
+			})
+			info.selectionBar.Visible = isSelected
+		end
+	end
+
 	local function showPlayer(player)
+		local previous = selectedPlayer
+		local changed = previous ~= player
 		selectedPlayer = player
+		placeholder.Visible = player == nil
+		if changed then
+			if previous and rowByUserId[previous.UserId] then
+				paintSelection(rowByUserId[previous.UserId], false, friendStatus[previous.UserId] == true)
+			end
+			if player and rowByUserId[player.UserId] then
+				paintSelection(rowByUserId[player.UserId], true, friendStatus[player.UserId] == true)
+			end
+		end
+		if changed and player and not Prefs.reduceMotion then
+			avatarScale.Scale = 0.86
+			tween(avatarScale, 0.24, { Scale = 1 })
+			detailName.Position = UDim2.fromOffset(88, 14)
+			detailUser.Position = UDim2.fromOffset(88, 42)
+			tween(detailName, 0.20, { Position = UDim2.fromOffset(80, 14) })
+			tween(detailUser, 0.26, { Position = UDim2.fromOffset(80, 42) })
+		end
 		if not player then
 			detailName.Text, detailUser.Text = "Selecione um jogador", "Escolha alguém da lista"
 			selectedAvatar.Image = ""
@@ -10131,16 +10184,16 @@ Ext.run(function()
 	local rowHeight = 70
 	local rowGap = 10
 	local function createRow(player)
-		local animated = hasRendered
+		local animated = hasRendered and not Prefs.reduceMotion
 		local edge = stroke(C.Stroke, 1, 0.55)
 		local row = make("TextButton", {
 			Name = "PlayerRow_" .. tostring(player.UserId), Text = "", AutoButtonColor = false,
-			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -22, 0, rowHeight),
-			BackgroundColor3 = C.Surface2:Lerp(C.Bg, 0.30), BackgroundTransparency = animated and 1 or 0,
+			Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -10, 0, rowHeight),
+			BackgroundColor3 = rowColor, BackgroundTransparency = animated and 1 or 0,
 			BorderSizePixel = 0, Active = true, Selectable = false, ClipsDescendants = false, Parent = listScroll,
 		}, { corner(15), edge })
 		row:SetAttribute("PlayerRow", true)
-		local avSize = 48
+		local avSize = 52
 		local av = make("ImageLabel", {
 			Position = UDim2.fromOffset(11, math.floor((rowHeight - avSize) / 2)),
 			Size = UDim2.fromOffset(avSize, avSize), BackgroundColor3 = C.Surface2,
@@ -10148,13 +10201,13 @@ Ext.run(function()
 			ScaleType = Enum.ScaleType.Crop, Parent = row,
 		}, { corner("full"), stroke(C.Stroke, 1, 0.18) })
 		local nameLabel = text({
-			Text = player.DisplayName, Font = F.Semi, TextSize = Env.touch and 16 or 14,
+			Text = player.DisplayName, Font = F.Bold, TextSize = Env.touch and 15 or 17,
 			Position = UDim2.fromOffset(avSize + 20, 14),
 			Size = UDim2.new(1, -(avSize + 118), 0, 24),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
 		local userLabel = text({
-			Text = "@" .. player.Name, Font = F.Reg, TextSize = 13, TextColor3 = C.Sub,
+			Text = "@" .. player.Name, Font = F.Reg, TextSize = 14, TextColor3 = C.Sub:Lerp(C.Text, 0.18),
 			Position = UDim2.fromOffset(avSize + 20, 37),
 			Size = UDim2.new(1, -(avSize + 34), 0, 19),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
@@ -10176,12 +10229,11 @@ Ext.run(function()
 			badgeLabel = badgeLabel, justCreated = true,
 		}
 		row.Activated:Connect(function()
-			if player.Parent == Players then
+			if player.Parent == Players and selectedPlayer ~= player then
 				showPlayer(player)
-				refreshRows()
 			end
 		end)
-		requestAvatar(player, av, Enum.ThumbnailSize.Size48x48)
+		requestAvatar(player, av, Enum.ThumbnailSize.Size100x100)
 		return info
 	end
 
@@ -10378,11 +10430,7 @@ Ext.run(function()
 
 					local isFriend = friendStatus[userId] == true
 					local isSelected = selectedPlayer == player
-					info.row.BackgroundColor3 = isSelected and C.Surface2:Lerp(playersAccent, 0.13) or C.Surface2:Lerp(C.Bg, 0.30)
-					info.edge.Color = isFriend and C.Gold or (isSelected and playersAccent or C.Stroke)
-					info.edge.Thickness = isFriend and 1.8 or (isSelected and 1.55 or 1.05)
-					info.edge.Transparency = isFriend and 0.10 or (isSelected and 0.08 or 0.27)
-					if info.selectionBar then info.selectionBar.Visible = isSelected end
+					paintSelection(info, isSelected, isFriend)
 					info.nameLabel.Size = UDim2.new(1, -(info.avatar.Size.X.Offset + (isFriend and 96 or 32)), 0, info.nameLabel.Size.Y.Offset)
 					info.badge.Visible = isFriend
 					if isFriend then
@@ -10460,7 +10508,7 @@ Ext.run(function()
 				canvasSyncPending = false
 			end)
 		end
-		countLabel.Text = tostring(visibleCount) .. " de " .. tostring(#roster) .. " jogadores"
+		countLabel.Text = query == "" and (tostring(#roster) .. " " .. T("presentes")) or (tostring(visibleCount) .. " / " .. tostring(#roster))
 		if selectedPlayer and selectedPlayer.Parent ~= Players then showPlayer(nil) end
 		hasRendered = true
 	end
@@ -10481,7 +10529,7 @@ Ext.run(function()
 		rowByUserId[userId] = nil
 		if info then fadeAndDestroyRow(info) end
 		friendStatus[userId], friendChecking[userId] = nil, nil
-		if selectedPlayer == player then selectedPlayer = nil; showPlayer(nil) end
+		if selectedPlayer == player then showPlayer(nil) end
 		if spectateTarget == player then stopSpectate() end
 		task.delay(0.15, function()
 			leavingUsers[userId] = nil
