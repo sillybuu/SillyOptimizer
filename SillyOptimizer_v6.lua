@@ -1394,7 +1394,21 @@ local function homeNavAtlasIcon(parent, index, size, color)
 end
 Ext.homeNavAtlasIcon = homeNavAtlasIcon
 
+-- Símbolos aprovados da navegação Home reaproveitados nos mesmos contextos
+-- semânticos: casa, pessoas, pincel/temas e engrenagem/configurações.
+local HOME_NAV_REUSE = {
+	home = 0,
+	players = 1, people = 1, users = 1, friends = 1, group = 1,
+	brush = 2, themes = 2,
+	gear = 3, config = 3,
+}
+
 function Ext.icon(parent, name, size, color)
+	local sharedIndex = HOME_NAV_REUSE[name]
+	if sharedIndex ~= nil then
+		local image, ok = homeNavAtlasIcon(parent, sharedIndex, size, color)
+		if ok then return image, true end
+	end
 	local atlasIndex = UI_ATLAS_INDEX[name]
 	if atlasIndex ~= nil then
 		local image, ok = atlasIcon(parent, atlasIndex, size, color)
@@ -1423,6 +1437,11 @@ local SIDE_ATLAS_INDEX = {
 	custom = UI_ATLAS_INDEX.custom,
 }
 function Ext.sidebarIcon(parent, groupId, size, color)
+	-- A Home da lateral usa exatamente o mesmo desenho aprovado da navegação superior.
+	if groupId == "home" then
+		local image, ok = homeNavAtlasIcon(parent, 0, size, color)
+		if ok then return image, true end
+	end
 	return atlasIcon(parent, SIDE_ATLAS_INDEX[groupId], size, color)
 end
 
@@ -5656,7 +5675,7 @@ local function Stepper(parent, cfg, accent, rightOffset)
 		Active = true,
 		ClipsDescendants = true,
 		Parent = parent,
-	}, { corner(12) })
+	}, { corner(12), stroke(C.Stroke:Lerp(accent, 0.22), 1, 0.30) })
 	local value = text({
 		Text = "",
 		Font = F.Bold,
@@ -5686,8 +5705,8 @@ local function Stepper(parent, cfg, accent, rightOffset)
 	local api = { index = cfg.index or 1, frame = f, locked = false }
 	local function paint(dir)
 		value.Text = cfg.fmt(cfg.choices[api.index])
-		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Off)
-		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Off)
+		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Dim)
+		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Dim)
 		if dir then
 			value.Position = UDim2.fromOffset(36 + dir * 10, 0)
 			value.TextTransparency = 1
@@ -5741,10 +5760,10 @@ local function Segmented(parent, cfg)
 		Parent = parent,
 	}, { corner(10), stroke(C.Stroke, 1, 0) })
 	local pill = make("Frame", {
-		BackgroundColor3 = C.Surface2:Lerp(accent, 0.12),
+		BackgroundColor3 = C.Surface2:Lerp(accent, 0.22),
 		BorderSizePixel = 0,
 		Parent = f,
-	}, { corner(8) })
+	}, { corner(8), stroke(accent, 1, 0.48) })
 	local function pillGeom(i)
 		return UDim2.new((i - 1) / n, 3 - 6 * (i - 1) / n, 0, 3), UDim2.new(1 / n, -6 / n, 1, -6)
 	end
@@ -5755,7 +5774,7 @@ local function Segmented(parent, cfg)
 		pill.Size = size
 		tween(pill, instant and 0 or 0.35, { Position = pos })
 		for i, b in ipairs(labels) do
-			tween(b, instant and 0 or 0.2, { TextColor3 = i == api.index and accent or C.Dim })
+			tween(b, instant and 0 or 0.2, { TextColor3 = i == api.index and accent or C.Sub })
 		end
 	end
 	for i, label in ipairs(cfg.items) do
@@ -5797,17 +5816,27 @@ local function Button(parent, cfg)
 		if style == "filled" then
 			return accent, C.Ink
 		elseif style == "tinted" then
-			return C.Surface:Lerp(accent, 0.16), accent
+			-- Fundo realmente visível; o texto usa o neutro claro para não sumir
+			-- quando o acento pastel é aplicado sobre uma superfície escura.
+			return C.Surface2:Lerp(accent, 0.22), C.Text
 		elseif style == "danger" then
-			return C.Surface:Lerp(C.Warn, 0.16), C.Warn
+			return C.Surface2:Lerp(C.Warn, 0.20), C.Warn
 		elseif style == "dangerFilled" then
 			return C.Warn, C.Ink
 		end
-		return C.Surface2, C.Text
+		return C.Surface2:Lerp(C.White, 0.055), C.Text
+	end
+	local function edgeStyle(style)
+		if style == "filled" then return accent:Lerp(C.White, 0.18), 0.30 end
+		if style == "dangerFilled" then return C.Warn:Lerp(C.White, 0.12), 0.26 end
+		if style == "danger" then return C.Warn, 0.28 end
+		if style == "tinted" then return accent, 0.28 end
+		return C.Stroke:Lerp(accent, 0.24), 0.30
 	end
 	local style = cfg.style or "filled"
 	local bg, fg = colors(style)
-	local edge = stroke((style == "filled" or style == "dangerFilled") and C.White or accent, 1, (style == "filled" or style == "dangerFilled") and 0.78 or 0.62)
+	local edgeColor, edgeTransparency = edgeStyle(style)
+	local edge = stroke(edgeColor, 1.15, edgeTransparency)
 	local b = make("TextButton", {
 		Text = T(cfg.text),
 		Font = F.Bold,
@@ -5821,11 +5850,15 @@ local function Button(parent, cfg)
 		AnchorPoint = cfg.anchor or Vector2.zero,
 		LayoutOrder = cfg.order or 0,
 		Parent = parent,
-	}, { corner(cfg.radius or 14), edge, make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.White, C.Pink:Lerp(C.White, 0.5)), Transparency = NumberSequence.new(0.88, 1) }) })
+	}, { corner(cfg.radius or 14), edge, make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(C.White, C.White),
+		Transparency = NumberSequence.new(0.90, 1),
+	}) })
 	local sc = make("UIScale", { Parent = b })
-	local api = { inst = b, base = bg, edge = edge, Activated = b.Activated }
+	local api = { inst = b, base = bg, edge = edge, Activated = b.Activated, style = style }
 	b.MouseEnter:Connect(function()
-		tween(b, 0.15, { BackgroundColor3 = api.base:Lerp(C.White, 0.1) })
+		tween(b, 0.15, { BackgroundColor3 = api.base:Lerp(C.White, 0.10) })
 	end)
 	b.MouseLeave:Connect(function()
 		tween(b, 0.2, { BackgroundColor3 = api.base })
@@ -5841,12 +5874,15 @@ local function Button(parent, cfg)
 			tween(sc, 0.4, { Scale = 1 }, EASE.Back)
 		end
 	end)
-	function api.SetStyle(style, label, newAccent)
+	function api.SetStyle(nextStyle, label, newAccent)
+		style = nextStyle or style
 		accent = newAccent or accent
 		local bg2, fg2 = colors(style)
+		local edgeColor2, edgeTransparency2 = edgeStyle(style)
 		api.base = bg2
+		api.style = style
 		tween(b, 0.25, { BackgroundColor3 = bg2, TextColor3 = fg2 })
-		tween(edge, 0.25, { Color = (style == "filled" or style == "dangerFilled") and C.White or accent, Transparency = (style == "filled" or style == "dangerFilled") and 0.78 or 0.58 })
+		tween(edge, 0.25, { Color = edgeColor2, Transparency = edgeTransparency2 })
 		if label then
 			b.Text = T(label)
 		end
@@ -6346,7 +6382,7 @@ G.TabHolder = make("ScrollingFrame", {
 G.Indicator = make("Frame", {
 	Size = UDim2.new(1, 0, 0, G.TAB_H),
 	BackgroundColor3 = C.Pink,
-	BackgroundTransparency = 0.84,
+	BackgroundTransparency = 0.72,
 	BorderSizePixel = 0,
 	Parent = G.TabHolder,
 }, { corner(17) })
@@ -6916,16 +6952,16 @@ function Ext.subBar(cfg)
 		}),
 	})
 	local initialAccent = (cfg.items[1] and cfg.items[1].accent) or cfg.accent or C.Salmon
-	local pillStroke = stroke(initialAccent, 1, 0.66)
+	local pillStroke = stroke(initialAccent, 1.15, 0.38)
 	local pillGradient = make("UIGradient", {
 		Rotation = 0,
-		Color = ColorSequence.new(initialAccent:Lerp(C.Surface2, 0.48), C.Surface2:Lerp(initialAccent, 0.16)),
-		Transparency = NumberSequence.new(0.05, 0.18),
+		Color = ColorSequence.new(initialAccent:Lerp(C.Surface2, 0.34), C.Surface2:Lerp(initialAccent, 0.26)),
+		Transparency = NumberSequence.new(0.04, 0.14),
 	})
 	local pill = make("Frame", {
 		Size = UDim2.fromOffset(activeW - 6, h - 6),
 		Position = UDim2.fromOffset(3, 3),
-		BackgroundColor3 = C.Surface2:Lerp(initialAccent, 0.18),
+		BackgroundColor3 = C.Surface2:Lerp(initialAccent, 0.26),
 		BorderSizePixel = 0,
 		Parent = f,
 	}, { corner(18), pillStroke, pillGradient })
@@ -6999,9 +7035,9 @@ function Ext.subBar(cfg)
 			for _, p in ipairs(it.holes) do tween(p, d, { BackgroundColor3 = C.Surface2 }) end
 			if selected then
 				local activeAccent = Prefs.theme == "classic" and (it.accent or C.Salmon) or C.Pink
-				local pillColor = C.Surface2:Lerp(activeAccent, 0.18)
+				local pillColor = C.Surface2:Lerp(activeAccent, 0.26)
 				pillStroke.Color = activeAccent
-				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.48), C.Surface2:Lerp(activeAccent, 0.16))
+				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.34), C.Surface2:Lerp(activeAccent, 0.26))
 				tween(pill, d, { Position = UDim2.fromOffset(xPos + 3, 3), Size = UDim2.fromOffset(w - 6, h - 6), BackgroundColor3 = pillColor }, style, direction)
 			end
 			xPos += w
@@ -7038,7 +7074,7 @@ function Ext.subBar(cfg)
 				pill.Visible = true
 				pill.BackgroundColor3 = C.Surface2:Lerp(activeAccent, 0.18)
 				pillStroke.Color = activeAccent
-				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.48), C.Surface2:Lerp(activeAccent, 0.16))
+				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.34), C.Surface2:Lerp(activeAccent, 0.26))
 				pill.Position = UDim2.fromOffset(xPos + 3, 3)
 				pill.Size = UDim2.fromOffset(w - 6, h - 6)
 			elseif api.index == 0 then
@@ -7175,14 +7211,14 @@ tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 		local acc = GROUPS[gi].accent
 		local iconColor = navIconColor(acc, sel)
 		tween(ui.label, d * 0.6, { TextColor3 = sel and C.Text or C.Sub })
-		tween(ui.tile, d, { BackgroundColor3 = sel and C.Surface2:Lerp((Prefs.theme == "classic" and (acc or C.Salmon) or C.Pink), 0.16) or C.Surface2 })
+		tween(ui.tile, d, { BackgroundColor3 = sel and C.Surface2:Lerp((Prefs.theme == "classic" and (acc or C.Salmon) or C.Pink), 0.24) or C.Surface2 })
 		if ui.img then
 			tween(ui.img, d, { ImageColor3 = iconColor })
 		end
 		for _, f in ipairs(ui.fg) do
 			tween(f, d, { BackgroundColor3 = iconColor })
 		end
-		local selectedTileColor = sel and C.Surface2:Lerp((Prefs.theme == "classic" and (acc or C.Salmon) or C.Pink), 0.16) or C.Surface2
+		local selectedTileColor = sel and C.Surface2:Lerp((Prefs.theme == "classic" and (acc or C.Salmon) or C.Pink), 0.24) or C.Surface2
 		for _, f in ipairs(ui.holes) do
 			tween(f, d, { BackgroundColor3 = selectedTileColor })
 		end
@@ -9471,17 +9507,18 @@ Ext.run(function()
 		make("UIGridLayout", { CellSize = UDim2.new(0.25, -7, 1, 0), CellPadding = UDim2.fromOffset(9, 0), SortOrder = Enum.SortOrder.LayoutOrder })
 	})
 	local function quickButton(order, label, iconId, glyph, accent, target)
-		local b = make("TextButton", { LayoutOrder = order, Text = "", AutoButtonColor = false, BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = quickGrid }, { corner(12), stroke(C.Stroke, 1, 0.16) })
+		local quickBase = C.Surface2:Lerp(accent, 0.14)
+		local b = make("TextButton", { LayoutOrder = order, Text = "", AutoButtonColor = false, BackgroundColor3 = quickBase, BorderSizePixel = 0, Parent = quickGrid }, { corner(12), stroke(C.Stroke:Lerp(accent, 0.18), 1, 0.20) })
 		local ic = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, Parent = b })
 		local image = Ext.icon(ic, iconId, 22, accent)
 		if not image then
 			local _, fg = Ext.drawIcon(ic, glyph, 18)
 			for _, p in ipairs(fg) do p.BackgroundColor3 = accent end
 		end
-		text({ Text = label, Font = F.Bold, TextSize = 11, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 3, 1, -18), Size = UDim2.new(1, -6, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b })
+		text({ Text = label, Font = F.Bold, TextSize = 11, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 3, 1, -18), Size = UDim2.new(1, -6, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b })
 		local sc = make("UIScale", { Parent = b })
-		b.MouseEnter:Connect(function() tween(b, 0.14, { BackgroundColor3 = C.Surface2:Lerp(accent, 0.18) }) end)
-		b.MouseLeave:Connect(function() tween(b, 0.18, { BackgroundColor3 = C.Surface2 }); tween(sc, 0.18, { Scale = 1 }) end)
+		b.MouseEnter:Connect(function() tween(b, 0.14, { BackgroundColor3 = C.Surface2:Lerp(accent, 0.22) }) end)
+		b.MouseLeave:Connect(function() tween(b, 0.18, { BackgroundColor3 = quickBase }); tween(sc, 0.18, { Scale = 1 }) end)
 		b.InputBegan:Connect(function(input) if isPress(input) then tween(sc, 0.1, { Scale = 0.96 }, EASE.Quad) end end)
 		b.InputEnded:Connect(function(input) if isPress(input) then tween(sc, 0.32, { Scale = 1 }, EASE.Back) end end)
 		b.Activated:Connect(function() selectTab(target, false) end)
