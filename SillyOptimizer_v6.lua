@@ -5,7 +5,6 @@
 
 	Como usar
 	  • Executor: loadstring(game:HttpGet("link raw do GitHub"))()
-	  • Roblox Studio: LocalScript em StarterPlayer > StarterPlayerScripts.
 	  • Botão flutuante: toque abre/fecha · arraste move · segure tira print limpa
 	  • Engrenagem do botão: perfis, tamanho e opacidade do botão, presets visíveis.
 
@@ -109,7 +108,6 @@ local Env = {
 	sethiddenproperty = asFn(sethiddenproperty, "sethiddenproperty"),
 	gethiddenproperty = asFn(gethiddenproperty, "gethiddenproperty"),
 	setclipboard = asFn(setclipboard, "setclipboard") or asFn(toclipboard, "toclipboard"),
-	studio = RunService:IsStudio(),
 	touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled,
 }
 Env.canSave = Env.writefile ~= nil and Env.readfile ~= nil and Env.isfile ~= nil
@@ -518,7 +516,6 @@ local EN = { -- EN_DICT
 	["Tudo pronto"] = "All set",
 	["Carregando tema e fontes"] = "Loading theme and fonts",
 	["Lendo iluminação e terreno"] = "Reading lighting and terrain",
-	["Mapeando o mundo"] = "Mapping the world",
 	["objetos"] = "objects",
 	["Montando interface"] = "Building interface",
 	["Carregando preferências"] = "Loading preferences",
@@ -771,7 +768,6 @@ local EN = { -- EN_DICT
 	["Medindo o preset Desempenho"] = "Measuring the Performance preset",
 	["Benchmark pronto · o jogo já estava no limite de FPS, a escolha usou a quantidade de efeitos"] = "Benchmark done · the game was already at the FPS cap, so effect counts decided",
 	["Benchmark pronto · toque num resultado para aplicar"] = "Benchmark done · tap a result to apply it",
-	["Cancelando…"] = "Cancelling…",
 	["Este jogo"] = "This game",
 	["ESCOLHA UM NÍVEL"] = "PICK A LEVEL",
 	["ATIVO"] = "ON",
@@ -1609,13 +1605,11 @@ local function mount(g)
 			end
 		end
 	end
-	if not Env.studio then
-		local okCore, core = pcall(function()
-			return game:GetService("CoreGui")
-		end)
-		if okCore and try(core) then
-			return
-		end
+	local okCore, core = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if okCore and try(core) then
+		return
 	end
 	g.Parent = LocalPlayer:WaitForChild("PlayerGui")
 end
@@ -2190,38 +2184,36 @@ end
 
 -- limite de FPS central: o "Limitar FPS" do Farm tem prioridade sobre o "FPS desbloqueado"
 local Fps = { original = nil, unlock = 240 }
-function Fps.apply(Active_)
-	if not Env.setfpscap and not Env.setfflag then
-		return false
-	end
-	if Fps.original == nil then
-		Fps.original = 60 -- sem getfpscap não dá para saber o anterior; 60 é o padrão do Roblox
-		if Env.getfpscap then
-			local ok, v = pcall(Env.getfpscap)
-			if ok and type(v) == "number" and v > 0 then
-				Fps.original = v
-			end
-		end
-	end
-	local target = Fps.original
-	if Active_.fpscap then
-		target = G.FpsCap
-	elseif Active_.fps_unlock then
-		target = Fps.unlock
-	end
-	-- FPS por FFlag (executor), junto com o setfpscap
+function Fps.readCap()
+	if not Env.getfpscap then return nil end
+	local ok, value = pcall(Env.getfpscap)
+	if ok and type(value) == "number" and value >= 0 and value < math.huge then return value end
+	return nil
+end
+
+function Fps.apply(state)
+	local enabled = state.fpscap or state.fps_unlock
+	if enabled and Fps.original == nil then Fps.original = Fps.readCap() end
+	local target = state.fpscap and G.FpsCap or (state.fps_unlock and Fps.unlock or Fps.original)
 	local flags = { DFIntTaskSchedulerTargetFps = target, FFlagTaskSchedulerLimitTargetFpsTo2402 = "false" }
 	local okFlag = false
-	if Active_.fps_unlock or Active_.fpscap then
-		okFlag = Ext.FF.set("fps", flags)
-	else
-		Ext.FF.reset("fps", flags)
+	if enabled then
+		-- Usar somente as flags de FPS cujo valor anterior está disponível.
+		for key in pairs(flags) do
+			if not ffRead(key) then flags[key] = nil end
+		end
+		if next(flags) and Env.setfflag then okFlag = Ext.FF.set("fps", flags) end
+	elseif Env.setfflag then
+		okFlag = Ext.FF.reset("fps", { DFIntTaskSchedulerTargetFps = true, FFlagTaskSchedulerLimitTargetFpsTo2402 = true })
 	end
 	local okCap = false
-	if Env.setfpscap then
-		okCap = (pcall(Env.setfpscap, target))
+	if Fps.original ~= nil and target ~= nil and Env.setfpscap then
+		local called, result = pcall(Env.setfpscap, target)
+		okCap = called and result ~= false
 	end
-	return okCap or okFlag
+	if not enabled and (not Env.setfpscap or okCap) then Fps.original = nil end
+	if okCap or okFlag then return true end
+	return false, "Não foi possível alterar o limite de FPS com restauração segura"
 end
 
 local function getProp(inst, prop)
@@ -2541,7 +2533,7 @@ Ext.run(function()
 		  custom = { on = accOn, off = accOff } },
 		{ id = "fps_unlock", cat = "DESEMPENHO", title = "FPS desbloqueado",
 		  desc = "Libera mais de 60 FPS",
-		  locked = not (Env.setfpscap or Ext.FF.valid("DFIntTaskSchedulerTargetFps")), noPreset = true,
+		  locked = not ((Env.setfpscap and Fps.readCap() ~= nil) or (Env.setfflag and ffRead("DFIntTaskSchedulerTargetFps"))), noPreset = true,
 		  choices = { 120, 144, 240, 999 }, choiceIndex = 3,
 		  fmt = function(v)
 			  return v >= 999 and T("Sem limite") or (v .. " FPS")
@@ -3399,8 +3391,8 @@ Ext.run(function()
 		  desc = "Cobre tudo de preto (economiza em tela OLED)",
 		  custom = { on = blackOn, off = blackOff } },
 		{ id = "fpscap", cat = "BATERIA E CALOR", title = "Limitar FPS",
-		  desc = Env.setfpscap and "Menos quadros = menos esforço do aparelho" or "Indisponível: precisa de executor (setfpscap)",
-		  locked = not Env.setfpscap,
+		  desc = "Menos quadros = menos esforço do aparelho. Requer leitura e ajuste do limite de FPS.",
+		  locked = not Env.setfpscap or Fps.readCap() == nil,
 		  choices = { 10, 15, 20, 30, 45, 60 }, choiceIndex = 4,
 		  fmt = function(v)
 			  return v .. " FPS"
@@ -5039,7 +5031,7 @@ Ext.run(function()
 		  custom = { on = fxOn, off = fxOff } },
 
 		{ id = "auto_server", cat = "SERVIDOR", tab = "network", title = "Trocar de servidor se o ping passar de",
-		  desc = Env.studio and "Indisponível no Studio" or "Após 30 s de ping alto, tenta entrar em servidor com ping estimado menor; não garante melhora",
+		  desc = "Após 30 s de ping alto, tenta entrar em servidor com ping estimado menor; não garante melhora",
 		  choices = { 150, 200, 300 }, choiceIndex = 2,
 		  fmt = function(v)
 			  return v .. " ms"
@@ -5608,12 +5600,7 @@ function Ext.applyTweaks(cap, applyManualOnly)
 end
 
 Splash.step("Lendo iluminação e terreno", 0.3)
-Ext.run(function()
-	local ok, n = pcall(function()
-		return #Workspace:GetDescendants()
-	end)
-	Splash.step(ok and (T("Mapeando o mundo") .. " · " .. fmtNum(n) .. " " .. T("objetos")) or "Mapeando o mundo", 0.46)
-end)
+
 
 --------------------------------------------------------------------------
 -- COMPONENTES DE INTERFACE
@@ -7291,6 +7278,7 @@ tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 	if Ext.OnShow and Ext.OnShow[i] then
 		Ext.OnShow[i]()
 	end
+	if G.syncRows then G.syncRows() end
 	if G.TabTick[i] then
 		G.TabTick[i]()
 	end
@@ -7308,8 +7296,26 @@ local function kindColor(kind, accent)
 	end
 	return C.Dim
 end
-local function syncRows()
-	for id, r in pairs(G.OptionRows) do
+G.rowsByTab = {}
+function G.registerRow(id, row)
+	G.OptionRows[id] = row
+	for tab, body in pairs(G.Bodies) do
+		if row.frame:IsDescendantOf(body) then
+			G.rowsByTab[tab] = G.rowsByTab[tab] or {}
+			G.rowsByTab[tab][id] = row
+			break
+		end
+	end
+end
+function G.syncRows()
+	local rows = G.rowsByTab[G.CurrentTab]
+	if not G.isOpen or not rows then return end
+	for id, r in pairs(rows) do
+		local node = r.frame
+		while node ~= G.Bodies[G.CurrentTab] and node and (not node:IsA("GuiObject") or node.Visible) do
+			node = node.Parent
+		end
+		if node ~= G.Bodies[G.CurrentTab] then continue end
 		local opt = G.ById[id]
 		local locked = opt and opt.locked == true
 		if r.SetLocked then
@@ -7355,7 +7361,7 @@ local function optionRow(parent, order, opt, accent, onToggle)
 	end
 	local r = SwitchRow(parent, order, cfg)
 	opt.stepper = r.stepper
-	G.OptionRows[opt.id] = r
+	G.registerRow(opt.id, r)
 	return r
 end
 
@@ -7686,7 +7692,7 @@ end
 -- Gradiente semântico do gráfico: vermelho (FPS baixo), âmbar (intermediário), verde (bom).
 -- As cores são interpoladas continuamente para evitar mudanças bruscas entre amostras.
 local function graphFpsColor(fps)
-	fps = math.clamp(tonumber(fps) or 0, 1, 240)
+	fps = tonumber(fps) or 0
 	local red = rgb(242, 76, 76)
 	local amber = rgb(246, 190, 82)
 	local green = rgb(104, 211, 132)
@@ -7768,7 +7774,7 @@ Ext.run(function()
 		local liveSamples = {}
 		local sampleAccumulator = 0
 		local smoothedFrameTime = nil
-		local barsLayout = make("UIListLayout", {
+		make("UIListLayout", {
 			FillDirection = Enum.FillDirection.Horizontal,
 			HorizontalAlignment = Enum.HorizontalAlignment.Right,
 			VerticalAlignment = Enum.VerticalAlignment.Bottom,
@@ -7778,6 +7784,7 @@ Ext.run(function()
 		})
 		local fpsBars = {}
 		local displayedSamples = {}
+		local previousMax
 		for i = 1, BAR_COUNT do
 			local bar = make("Frame", {
 				Name = "FPSHistoryBar" .. i,
@@ -7794,6 +7801,8 @@ Ext.run(function()
 		local function updateFpsBars()
 			local count = #liveSamples
 			local maxFps = 75
+			for _, sample in ipairs(liveSamples) do maxFps = math.max(maxFps, sample) end
+			if maxFps ~= previousMax then table.clear(displayedSamples); previousMax = maxFps end
 			local offset = BAR_COUNT - count
 			for i = 1, BAR_COUNT do
 				local value = liveSamples[i - offset]
@@ -7813,9 +7822,7 @@ Ext.run(function()
 				end
 			end
 		end
-		plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-			task.defer(updateFpsBars)
-		end)
+		updateFpsBars()
 		refreshMetricLabels = function()
 			local e = Ext.Games[GKEY]
 			local fps = e and type(e.fps) == "table" and e.fps or {}
@@ -7846,8 +7853,10 @@ Ext.run(function()
 			if not graphWasActive then
 				graphWasActive = true
 				sampleAccumulator = 0
+				smoothedFrameTime = nil
 			end
-			local frameDt = math.clamp(dt, 1 / 240, 0.25)
+			if dt <= 0 then return end
+			local frameDt = dt
 			if not smoothedFrameTime then
 				smoothedFrameTime = frameDt
 			else
@@ -7857,8 +7866,7 @@ Ext.run(function()
 			sampleAccumulator += dt
 			if sampleAccumulator >= GRAPH_SAMPLE_INTERVAL then
 				sampleAccumulator %= GRAPH_SAMPLE_INTERVAL
-				local liveFps = math.clamp(1 / math.max(smoothedFrameTime, 1 / 240), 1, 240)
-				liveFps = math.floor(liveFps / 2 + 0.5) * 2
+				local liveFps = math.floor(1 / smoothedFrameTime + 0.5)
 				table.insert(liveSamples, liveFps)
 				if #liveSamples > BAR_COUNT then table.remove(liveSamples, 1) end
 				updateFpsBars()
@@ -8031,23 +8039,22 @@ Ext.run(function()
 		-- nunca entram nos presets gerados (o jogador decide em Ajustes)
 		local NEVER = { materials = true, textures = true, render_dist = true, fps_unlock = true, accessories = true, anim_others = true }
 
-		local bench = { running = false, token = 0 }
+		local bench = { running = false }
 		local function setRunning(v)
 			bench.running = v
+			G.benchmarkActive = v
 			prog.Visible = v
 			profileRow.Visible = not v
 			benchBtn.inst.Visible = not v
 			saveBtn.inst.Visible = not v
 		end
 		local function measure(sec)
-			local frames = 0
-			local conn = RunService.RenderStepped:Connect(function()
+			local frames, elapsed = 0, 0
+			repeat
+				elapsed += RunService.RenderStepped:Wait()
 				frames += 1
-			end)
-			local t0 = os.clock()
-			task.wait(sec)
-			conn:Disconnect()
-			return frames / math.max(os.clock() - t0, 0.01)
+			until elapsed >= sec
+			return frames / elapsed
 		end
 		local function step(msg, p)
 			progText.Text = msg
@@ -8065,21 +8072,41 @@ Ext.run(function()
 			return { on = list, choices = { quality = quality or 3 } }
 		end
 
-		local function run()
-			bench.token += 1
-			local my = bench.token
-			local function alive()
-				return bench.token == my and not Destroyed
+		local measuredOptions = {}
+		for _, opt in ipairs(OPTIONS) do
+			if opt.id ~= "fps_unlock" then table.insert(measuredOptions, opt) end
+		end
+		local function finishBenchmark(restoreSession)
+			local worker = bench.worker
+			if not worker then return end
+			bench.worker = nil
+			if worker ~= coroutine.running() then task.cancel(worker) end
+			if bench.cap ~= nil then
+				local ok, result = pcall(Env.setfpscap, bench.cap)
+				if not ok or result == false then warn("[Silly Optimizer] Falha ao restaurar o limite de FPS") end
+				bench.cap = nil
 			end
+			if restoreSession and bench.snapshot then
+				Ext.applyTweaks(bench.snapshot, true)
+			end
+			bench.snapshot = nil
+			setRunning(false)
+		end
+		G.stopBenchmark = finishBenchmark
+		local function run()
+			bench.worker = coroutine.running()
 			setRunning(true)
-			local snapshot = Ext.captureTweaks(true)
+			bench.snapshot = Ext.captureTweaks(true)
 			local all = {}
-			for _, opt in ipairs(OPTIONS) do
-				-- Benchmark mede gráficos sem alterar preferências manuais de acessórios/animações.
+			for _, opt in ipairs(measuredOptions) do
 				all[opt.id] = opt.manualOnly and Active[opt.id] == true or false
 			end
-			if Env.setfpscap then
-				pcall(Env.setfpscap, 999) -- sem limite para medir de verdade
+			local original = Fps.readCap()
+			local lifted = false
+			if original and original > 0 and Env.setfpscap and not Active.fpscap and not Active.fps_unlock then
+				bench.cap = original
+				local ok, result = pcall(Env.setfpscap, 999)
+				lifted = ok and result ~= false
 			end
 			State.preset = nil
 			setOptions(all)
@@ -8088,9 +8115,6 @@ Ext.run(function()
 			local base = measure(2.5)
 			local results = {}
 			for gi, g in ipairs(GROUPS) do
-				if not alive() then
-					break
-				end
 				step(T("Testando") .. ": " .. T(g.name), 0.08 + gi / #GROUPS * 0.62)
 				if g.quality then
 					setChoice(G.ById.quality, g.quality)
@@ -8114,15 +8138,9 @@ Ext.run(function()
 				setOptions(off)
 				task.wait(0.3)
 			end
-			if not alive() then
-				Ext.applyTweaks(snapshot, true)
-				Fps.apply(Active)
-				setRunning(false)
-				return
-			end
 			-- decide: o que pesa de verdade neste jogo
 			local threshold = math.max(1, base * 0.03)
-			local capped = base >= 57 and not Env.setfpscap -- já no limite: decide pela quantidade de efeitos
+			local capped = base >= 57 and not lifted and original ~= nil and original > 0 and base >= original * 0.95 -- já no limite: decide pela quantidade de efeitos
 			local function heavy(gi)
 				local r = results[gi]
 				return r and (r.gain >= threshold or (capped and r.items >= 25))
@@ -8152,20 +8170,15 @@ Ext.run(function()
 			local perfCap = capOf(perf, base < 40 and 1 or 3)
 
 			step(T("Medindo o preset Competitivo"), 0.8)
-			Ext.applyTweaks(compCap)
+			Ext.applyList(measuredOptions, compCap)
 			task.wait(1)
-			local compFps = alive() and measure(2) or nil
+			local compFps = measure(2)
 			step(T("Medindo o preset Desempenho"), 0.92)
-			Ext.applyTweaks(perfCap)
+			Ext.applyList(measuredOptions, perfCap)
 			task.wait(1)
-			local perfFps = alive() and measure(2) or nil
+			local perfFps = measure(2)
 
-			Ext.applyTweaks(snapshot, true)
-			Fps.apply(Active)
-			setRunning(false)
-			if not alive() or not compFps or not perfFps then
-				return
-			end
+			finishBenchmark(true)
 			local e = entry()
 			e.competitive, e.performance = compCap, perfCap
 			e.fps = { base = base, comp = compFps, perf = perfFps }
@@ -8178,12 +8191,17 @@ Ext.run(function()
 
 		benchBtn.Activated:Connect(function()
 			if not bench.running then
-				task.spawn(run)
+				task.spawn(function()
+					local ok, err = xpcall(run, debug.traceback)
+					if not ok then
+						finishBenchmark(true)
+						warn("[Silly Optimizer] Benchmark: " .. tostring(err))
+					end
+				end)
 			end
 		end)
 		cancelBtn.Activated:Connect(function()
-			bench.token += 1
-			step(T("Cancelando…"), 1)
+			finishBenchmark(true)
 		end)
 
 		Ext.refreshGameCard = function()
@@ -8700,7 +8718,7 @@ Ext.run(function()
 	local timer = text({ Text = "00:00:00", Font = F.Heavy, TextSize = 36, TextColor3 = C.Dim, Position = UDim2.fromOffset(17, 36), Size = UDim2.new(1, -200, 0, 40), Parent = hero })
 	local caption = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 82), Size = UDim2.new(1, -200, 0, 16), Parent = hero })
 	text({
-		Text = T("Início rápido liga: Anti-AFK, Reconectar, Parar 3D, Silenciar") .. (Env.setfpscap and (" " .. T("e 15 FPS")) or ""),
+		Text = T("Início rápido liga: Anti-AFK, Reconectar, Parar 3D, Silenciar") .. (not G.ById.fpscap.locked and (" " .. T("e 15 FPS")) or ""),
 		TextSize = 11,
 		TextColor3 = C.Dim,
 		TextWrapped = true,
@@ -8740,7 +8758,7 @@ Ext.run(function()
 	end)
 	quick.Activated:Connect(function()
 		local map = { antiafk = true, reconnect = true, render3d = true, mute = true }
-		if Env.setfpscap then
+		if not G.ById.fpscap.locked then
 			setChoice(G.ById.fpscap, 15)
 			map.fpscap = true
 		end
@@ -9511,7 +9529,7 @@ Ext.run(function()
 			ZIndex = welcome.ZIndex + 2, Parent = welcome,
 		})
 	else
-		-- Fallback vetorial para Studio e ambientes sem getcustomasset.
+		-- Fallback vetorial para ambientes sem getcustomasset.
 		local emblem = make("Frame", { Position = UDim2.fromOffset(18, 18), Size = UDim2.fromOffset(76, 76), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = welcome }, { corner(22), stroke(C.Pink, 1.5, 0.15) })
 		local markTile = brandTile(emblem, 56, 10, 31)
 		markTile.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -9654,7 +9672,6 @@ Ext.run(function()
 			accountAgeText.Text = "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias"
 		end
 		local issues = {}
-		if Env.studio then issues[#issues + 1] = "Modo Studio: funções de executor podem não estar disponíveis." end
 		if not Env.canSave then issues[#issues + 1] = "Salvamento local de perfis indisponível neste ambiente." end
 		if #issues == 0 then
 			warningText.Text = "Nenhuma limitação de compatibilidade detectada."
@@ -11776,7 +11793,7 @@ Ext.run(function()
 				end
 			end,
 		})
-		G.OptionRows[id] = card
+		G.registerRow(id, card)
 		return card
 	end
 	local function sliderCfg(id, label, key, min, max)
@@ -12366,6 +12383,7 @@ G.Loading = false
 G.savePending = false
 
 local function writeSave(forceRuntimeSnapshot, runtimeOnly)
+	if G.benchmarkActive and not forceRuntimeSnapshot then return end
 	local data = {
 		version = 4,
 		prefs = table.clone(Prefs),
@@ -13099,7 +13117,7 @@ Ext.run(function()
 		local r = Row(body, nextOrder(), { title = title, desc = desc, accent = A, rightWidth = 150, pressable = false })
 		Pill(r.frame, label or (ok and "Disponível" or "Indisponível"), ok and C.Good or C.Dim, 16)
 	end
-	local envName = Env.studio and "Roblox Studio" or Env.executor or ((Env.setfpscap or Env.writefile) and "Executor" or "Cliente")
+	local envName = Env.executor or ((Env.setfpscap or Env.writefile) and "Executor" or "Cliente")
 	infoRow("Ambiente de execução", "Onde o Silly Optimizer está rodando", true, envName)
 	infoRow("Limitar FPS", "Função setfpscap do executor", Env.setfpscap ~= nil)
 	infoRow("Salvar escolhas", "Funções writefile e readfile", Env.canSave)
@@ -13110,7 +13128,7 @@ Ext.run(function()
 
 	local repRow = Row(body, nextOrder(), { title = "Relatório de erros", desc = "Copia o que não funcionou para você me mandar", accent = A, rightWidth = 130, pressable = false })
 	Button(repRow.frame, { text = "Copiar", style = "tinted", accent = A, size = UDim2.fromOffset(100, 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -16, 0.5, 0) }).Activated:Connect(function()
-		local lines = { "Silly Optimizer v" .. VERSION .. " · " .. tostring(Env.executor or (Env.studio and "Studio" or "?")) .. " · place " .. tostring(game.PlaceId) }
+		local lines = { "Silly Optimizer v" .. VERSION .. " · " .. tostring(Env.executor or "?") .. " · place " .. tostring(game.PlaceId) }
 		local fns = {}
 		for _, k in ipairs({ "setfpscap", "writefile", "gethui", "setfflag", "getfflag", "sethiddenproperty", "getcustomasset", "setclipboard" }) do
 			fns[#fns + 1] = k .. "=" .. (Env[k] and "sim" or "não")
@@ -13395,7 +13413,7 @@ Hooks.changed = function()
 	if Destroyed then
 		return
 	end
-	syncRows()
+	G.syncRows()
 	refreshBadges()
 	for _, f in ipairs(G.Refreshers) do
 		f()
@@ -13418,22 +13436,11 @@ local function Tick()
 			table.remove(Ext.pings, 1)
 		end
 	end
-	if Ext.homeSpin then
-		local spin = G.isOpen and G.CurrentTab == G.TI.home and not Prefs.reduceMotion
-		if spin ~= Ext.homeSpinning then
-			Ext.homeSpinning = spin
-			if spin then
-				Ext.homeSpin:Play()
-			else
-				Ext.homeSpin:Pause()
-			end
-		end
-	end
 	if Hud.Visible then
 		updateHud()
 	end
 	if G.isOpen then
-		syncRows()
+		G.syncRows()
 		if G.TabTick[G.CurrentTab] then
 			G.TabTick[G.CurrentTab]()
 		end
@@ -13611,6 +13618,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Benchmark com cancelamento antes da troca de tema e restauração do limite de FPS conhecido. Gráfico com escala dinâmica, atualização das linhas visíveis e abertura sem contagem de objetos do mapa.",
 			"Troca de tema com transição própria na paleta de destino e retorno à aba Temas após a restauração da interface.",
 			"Temas recebeu uma grade 2×2 com as quatro paletas reais, destaque do tema ativo e miniatura da interface.",
 			"Presets volta a atualizar as métricas no ciclo do painel. O HUD e as abas compartilham a leitura de ping, e o gráfico e os controles evitam redesenhos repetidos.",
@@ -14234,6 +14242,7 @@ destroyAll = function()
 		return
 	end
 	G.CleanedUp = true
+	if G.stopBenchmark then G.stopBenchmark(false) end
 	Destroyed = true
 	if G.syncMonitor then G.syncMonitor() end
 	if G.StopPlayerSpectate then pcall(G.StopPlayerSpectate, false) end
@@ -14384,6 +14393,7 @@ requestThemeReload = function(themeId)
 		local transition = Ext.buildThemeTransition(layer, themeId)
 		RunService.Heartbeat:Wait()
 		if Destroyed then layer:Destroy(); return end
+		if G.stopBenchmark then G.stopBenchmark(true) end
 		Prefs.theme = themeId
 		Prefs.lastVersion = VERSION
 		envelope = { data = writeSave(true,true), ui = {currentTab = "themes", wasOpen = true}, transition = transition }
