@@ -1881,162 +1881,90 @@ end
 local Splash = {}
 Ext.run(function()
 	local overlay = make("Frame", {
-		Name = "Splash",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.Black,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 50,
-		Parent = Gui,
+		Name = "Splash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Black,
+		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 50, Parent = Gui,
 	})
-	local card = make("CanvasGroup", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(300, 270),
-		BackgroundColor3 = C.Bg,
-		BorderSizePixel = 0,
-		GroupTransparency = 1,
-		Parent = overlay,
-	}, { corner(26), stroke(C.Stroke, 1, 0) })
-	local cardScale = make("UIScale", { Scale = 0.9, Parent = card })
-	make("Frame", {
-		Size = UDim2.new(1, 0, 0, 170),
-		BackgroundColor3 = C.Salmon,
-		BorderSizePixel = 0,
-		Parent = card,
-	}, { make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.82, 1) }) })
-
-	local sparkArea = make("Frame", {
-		Size = UDim2.new(1, 0, 0, 150),
-		BackgroundTransparency = 1,
-		Parent = card,
+	local card = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -36, 0, 228), BackgroundColor3 = C.White,
+		BorderSizePixel = 0, Parent = overlay,
+	}, {
+		make("UISizeConstraint", { MaxSize = Vector2.new(420, 228) }),
+		corner(24), stroke(C.Stroke:Lerp(C.Salmon, 0.24), 1, 0.08),
+		make("UIGradient", {
+			Rotation = 32, Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, C.Surface2:Lerp(C.Salmon, 0.16)),
+				ColorSequenceKeypoint.new(0.52, C.Surface), ColorSequenceKeypoint.new(1, C.Bg),
+			}),
+		}),
 	})
-	local logo, logoMark, logoGrad = brandTile(card, 76, 22, 42)
-	logo.AnchorPoint = Vector2.new(0.5, 0)
-	logo.Position = UDim2.new(0.5, 0, 0, 38)
-	local logoScale = make("UIScale", { Scale = 0.5, Parent = logo })
+	local scale = make("UIScale", { Scale = 1, Parent = card })
+	local function fit()
+		scale.Scale = math.min(1, math.max(0.1, (viewportSize().Y - 24) / 228))
+	end
+	fit()
+	overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
+	local logo = brandTile(card, 54, 16, 31)
+	logo.Position = UDim2.fromOffset(25, 23)
 	text({
-		Text = "Silly Optimizer",
-		Font = F.Heavy,
-		TextSize = 22,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 132),
-		Size = UDim2.new(1, -40, 0, 26),
-		Parent = card,
+		Text = "v" .. VERSION, Font = F.Semi, TextSize = 12, TextColor3 = C.Sub,
+		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -26, 0, 25), Size = UDim2.fromOffset(70, 20), Parent = card,
+	})
+	text({
+		Text = "Silly Optimizer", Font = F.Heavy, TextSize = 32,
+		Position = UDim2.fromOffset(24, 85), Size = UDim2.new(1, -48, 0, 45), Parent = card,
 	})
 	local status = text({
-		Text = "Preparando…",
-		TextSize = 13,
-		TextColor3 = C.Sub,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 162),
-		Size = UDim2.new(1, -40, 0, 18),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = card,
-	})
-	local track_ = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 200),
-		Size = UDim2.new(1, -64, 0, 6),
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		Parent = card,
-	}, { corner("full") })
-	local fill = make("Frame", {
-		Size = UDim2.fromScale(0, 1),
-		BackgroundColor3 = C.White,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-		Parent = track_,
-	}, { corner("full"), make("UIGradient", { Color = G.BRAND }) })
-	local shine = make("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.White,
-		BorderSizePixel = 0,
-		Parent = fill,
-	}, { corner("full") })
-	local shineGrad = make("UIGradient", {
-		Transparency = NumberSequence.new({ NSK(0, 1), NSK(0.4, 1), NSK(0.5, 0.45), NSK(0.6, 1), NSK(1, 1) }),
-		Offset = Vector2.new(-1, 0),
-		Parent = shine,
+		Text = "Preparando?", Font = F.Reg, TextSize = 14, TextColor3 = C.Sub,
+		Position = UDim2.fromOffset(26, 150), Size = UDim2.new(1, -110, 0, 34),
+		TextWrapped = true, Parent = card,
 	})
 	local pct = text({
-		Text = "0%",
-		Font = F.Bold,
-		TextSize = 11,
-		TextColor3 = C.Dim,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -32, 0, 214),
-		Size = UDim2.fromOffset(60, 14),
-		Parent = card,
+		Text = "0%", Font = F.Bold, TextSize = 16, TextColor3 = C.Salmon,
+		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -26, 0, 150), Size = UDim2.fromOffset(58, 34), Parent = card,
 	})
-	text({
-		Text = "v" .. VERSION,
-		Font = F.Bold,
-		TextSize = 11,
-		TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(32, 214),
-		Size = UDim2.fromOffset(60, 14),
-		Parent = card,
-	})
-
-	local alive = true
-	local loops = {}
+	local rail = make("Frame", {
+		Position = UDim2.fromOffset(26, 195), Size = UDim2.new(1, -52, 0, 6),
+		BackgroundColor3 = C.Surface2:Lerp(C.Text, 0.12), BorderSizePixel = 0, Parent = card,
+	}, { corner("full") })
+	local fill = make("Frame", {
+		Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.White,
+		BorderSizePixel = 0, Parent = rail,
+	}, { corner("full"), make("UIGradient", { Color = G.BRAND }) })
 
 	function Splash.start()
-		TweenService:Create(overlay, TweenInfo.new(0.35), { BackgroundTransparency = 0.45 }):Play()
-		if card:IsA("CanvasGroup") then
-			TweenService:Create(card, TweenInfo.new(0.35), { GroupTransparency = 0 }):Play()
-		end
-		TweenService:Create(cardScale, TweenInfo.new(0.5, EASE.Back), { Scale = 1 }):Play()
-		TweenService:Create(logoScale, TweenInfo.new(0.7, EASE.Back), { Scale = 1 }):Play()
-		local spin = TweenService:Create(logoGrad, TweenInfo.new(2.4, EASE.Linear, DIR.InOut, -1), { Rotation = 405 })
-		spin:Play()
-		local sweep = TweenService:Create(shineGrad, TweenInfo.new(1.1, EASE.Sine, DIR.InOut, -1), { Offset = Vector2.new(1, 0) })
-		sweep:Play()
-		local breathe = TweenService:Create(logoMark, TweenInfo.new(1.2, EASE.Sine, DIR.InOut, -1, true), { Rotation = 45 })
-		breathe:Play()
-		loops = { spin, sweep, breathe }
-		task.spawn(function()
-			while alive and not Destroyed do
-				twinkle(sparkArea, UDim2.fromOffset(math.random(30, 270), math.random(24, 140)), {})
-				task.wait(0.08)
-			end
-		end)
+		card.Position = UDim2.new(0.5, 0, 0.5, 10)
+		tween(overlay, 0.24, { BackgroundTransparency = 0.35 })
+		tween(card, 0.32, { Position = UDim2.fromScale(0.5, 0.5) })
 	end
 
 	function Splash.step(msg, p)
-		if Destroyed then
-			return
-		end
+		if Destroyed then return end
 		status.Text = T(msg)
-		TweenService:Create(fill, TweenInfo.new(0.35, EASE.Quad), { Size = UDim2.fromScale(p, 1) }):Play()
 		pct.Text = math.floor(p * 100 + 0.5) .. "%"
-		task.wait(0.18)
+		tween(fill, 0.16, { Size = UDim2.fromScale(p, 1) })
+		task.wait() -- Permite exibir a etapa antes do pr?ximo trabalho s?ncrono.
 	end
 
 	function Splash.finish()
-		if Destroyed then
-			return
-		end
+		if Destroyed then return end
 		Splash.step("Tudo pronto", 1)
-		burst(card, UDim2.fromOffset(150, 76), 10, 60)
-		task.wait(0.45)
-		alive = false
-		TweenService:Create(cardScale, TweenInfo.new(0.35, EASE.Quint), { Scale = 1.06 }):Play()
-		if card:IsA("CanvasGroup") then
-			TweenService:Create(card, TweenInfo.new(0.3), { GroupTransparency = 1 }):Play()
-		end
-		TweenService:Create(overlay, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
-		task.delay(0.45, function()
-			for _, tw in ipairs(loops) do
-				tw:Cancel()
+		if Destroyed then return end
+		if Prefs.reduceMotion then overlay:Destroy(); return end
+		task.delay(0.18, function()
+			if not overlay.Parent then return end
+			tween(overlay, 0.20, { BackgroundTransparency = 1 })
+			tween(card, 0.20, { Position = UDim2.new(0.5, 0, 0.5, -6) })
+			for _, part in ipairs(card:GetDescendants()) do
+				if part:IsA("TextLabel") then tween(part, 0.18, { TextTransparency = 1 })
+				elseif part:IsA("GuiObject") then tween(part, 0.18, { BackgroundTransparency = 1 })
+				elseif part:IsA("UIStroke") then tween(part, 0.18, { Transparency = 1 }) end
 			end
-			overlay:Destroy()
+			tween(card, 0.18, { BackgroundTransparency = 1 })
+			task.delay(0.20, function() overlay:Destroy() end)
 		end)
 	end
 end)
