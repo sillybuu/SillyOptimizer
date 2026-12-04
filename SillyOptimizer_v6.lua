@@ -6778,7 +6778,7 @@ for gi, grp in ipairs(GROUPS) do
 	b.Activated:Connect(function()
 		selectTab(grp.id == "home" and G.TI.home or G.groupSub[gi], false)
 	end)
-	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, badge = badge, badgeText = badgeText }
+	G.MainUI[gi] = { btn = b, tile = tile, tileScale = tileScale, img = img, fg = fg, holes = holes, label = label, labelX = sideLabelX, labelWidthOffset = -(sideLabelX + 8), badge = badge, badgeText = badgeText }
 end
 
 -- Páginas: cabeçalho colorido contínuo; as barras ficam integradas à faixa superior.
@@ -12971,16 +12971,18 @@ local function refreshBadges()
 		end
 		local hasBadge = v ~= ""
 		ui.badge.Visible = hasBadge
+		local labelX = ui.labelX or (50 + 42)
+		local labelWidthOffset = ui.labelWidthOffset or -(labelX + 8)
 		if hasBadge then
-			-- Nome e selo ficam em linhas diferentes: nunca cobrem um ao outro.
-			ui.label.Position = UDim2.fromOffset(64, 1)
-			ui.label.Size = UDim2.new(1, -72, 0, 20)
-			ui.badge.Position = UDim2.fromOffset(64, G.TAB_H - 12)
+			-- Reutiliza a posição calculada junto ao tile; o texto nunca invade a área do ícone.
+			ui.label.Position = UDim2.fromOffset(labelX, 1)
+			ui.label.Size = UDim2.new(1, labelWidthOffset, 0, 20)
+			ui.badge.Position = UDim2.fromOffset(labelX, G.TAB_H - 12)
 			ui.badge.AnchorPoint = Vector2.new(0, 0.5)
 			ui.badge.BackgroundColor3 = C.Surface:Lerp(GROUPS[gi].accent, 0.16)
 		else
-			ui.label.Position = UDim2.fromOffset(64, 0)
-			ui.label.Size = UDim2.new(1, -72, 1, 0)
+			ui.label.Position = UDim2.fromOffset(labelX, 0)
+			ui.label.Size = UDim2.new(1, labelWidthOffset, 1, 0)
 		end
 	end
 end
