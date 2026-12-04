@@ -1,5 +1,5 @@
 --[[
-	Silly Optimizer  ·  v1.2
+	Silly Hub  ·  v1.2
 	Edição 1.2: superfícies quentes unificadas, transições de fundo suaves e atlas de ícones normalizado.
 	FPS booster e utilitários para Roblox (Luau) — celular e PC
 
@@ -432,7 +432,7 @@ local EN = { -- EN_DICT
 	["Média neste jogo"] = "Average in this game",
 	["Nenhum script diminui a distância até o servidor. Os ajustes de rede (FFlag) são experimentais: ajudam em conexões instáveis, mas o efeito varia por jogo e aparelho."] = "No script can shorten the distance to the server. Network tweaks (FFlag) are experimental: they help on unstable connections, but results vary by game and device.",
 	["Nova aba Rede: ping ao vivo, gráfico, ajustes por FFlag e limites por distância"] = "New Network tab: live ping, graph, FFlag tweaks and distance limits",
-	["Para liberar o Silly Optimizer"] = "To unlock Silly Optimizer",
+	["Para liberar o Silly Hub"] = "To unlock Silly Hub",
 	["Partículas, fogo e fumaça longe ficam desligados"] = "Distant particles, fire and smoke are turned off",
 	["Personagens longe somem (só para você)"] = "Far characters disappear (only for you)",
 	["Ping alto há 30 s · procurando servidor melhor"] = "High ping for 30 s · looking for a better server",
@@ -750,6 +750,7 @@ local EN = { -- EN_DICT
 	["Preferências"] = "Preferences",
 	["Idioma, notificações, salvamento e compatibilidade"] = "Language, notifications, saving and compatibility",
 	["Barra lateral recolhível, com mais espaço para as páginas e preferência salva."] = "Collapsible sidebar with more space for pages and a saved preference.",
+	["Silly Hub com selo Premium na Home e controle da barra lateral no rodapé."] = "Silly Hub with a Premium badge on Home and the sidebar toggle in the footer.",
 	["Shift direito"] = "Right Shift",
 	["Ctrl direito"] = "Right Ctrl",
 	["abre e fecha"] = "opens and closes",
@@ -1064,7 +1065,7 @@ local EN = { -- EN_DICT
 	["Indisponível"] = "Unavailable",
 	["Cliente"] = "Client",
 	["Ambiente de execução"] = "Runtime",
-	["Onde o Silly Optimizer está rodando"] = "Where Silly Optimizer is running",
+	["Onde o Silly Hub está rodando"] = "Where Silly Hub is running",
 	["Função setfpscap do executor"] = "Executor's setfpscap function",
 	["Salvar escolhas"] = "Save choices",
 	["Funções writefile e readfile"] = "writefile and readfile functions",
@@ -1081,7 +1082,7 @@ local EN = { -- EN_DICT
 	["Resetar"] = "Reset",
 	["Confirmar"] = "Confirm",
 	["Reset de fábrica concluído"] = "Factory reset done",
-	["Fechar o Silly Optimizer"] = "Close Silly Optimizer",
+	["Fechar o Silly Hub"] = "Close Silly Hub",
 	["Devolve tudo ao normal e remove o menu da tela"] = "Puts everything back to normal and removes the menu",
 	["Fechar"] = "Close",
 	["Aba Home com sua conta, Premium, servidor, desempenho e amigos jogando"] = "Home tab with your account, Premium, server, performance and friends playing",
@@ -1125,7 +1126,7 @@ local EN = { -- EN_DICT
 	["Mostrar este preset na aba Presets"] = "Show this preset in the Presets tab",
 	["toque no botão flutuante para abrir"] = "tap the floating button to open",
 	["abre o menu"] = "opens the menu",
-	["Silly Optimizer pronto"] = "Silly Optimizer ready",
+	["Silly Hub pronto"] = "Silly Hub ready",
 	["Preset deste jogo aplicado"] = "This game's preset applied",
 	["Desligar"] = "Turn off",
 	["Fullbright"] = "Fullbright",
@@ -1151,7 +1152,7 @@ local Ext = {
 	Profiles = (G.SaveData and type(G.SaveData.profiles) == "table") and G.SaveData.profiles or {},
 	Gallery = (G.SaveData and type(G.SaveData.gallery) == "table") and G.SaveData.gallery or {},
 }
--- Ícones do Silly Optimizer em base64; laterais vetoriais 128px, gravadas pelo executor
+-- Ícones do Silly Hub em base64; laterais vetoriais 128px, gravadas pelo executor
 local ICON_DATA = {
 	home = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAHLUlEQVR42u2dXawcZRnH/8/MHmjP7ju7Z0+q9aQ2EVMvSIgXDVghaTDhoinaHorRNgoSkraSSkiIEYwXDTdGjMak4ab1A4NGjJBSiAk1cmG1pYRaYu8IEEVTjeTQw87HHpDOvI8X5xiNobA7Mzv7zu7/d7fJzsf7Pr95v57ddwBCCCGEEEIIIYQQQgghhBBCCCETiExrwcMw3AL4n179lJ1tt9uvUoApYHl5ue37M0ch+ML/lF+h+FWavntgfn4+ogATSq/X+7h4/jMArr3CV14V6K4gCF6eljrxpqWgcRxvF88/+z7BB4AtCjnTS5JbKMAkPflxfMAqngOwYYCvd8XqyV4UPcAuoOao6lVxnDyiwP6clXPMmNa9IvIuBagZURTNA/KEAp8peKozvie3t1qtNyhATUiS5LrM4mlAP1ZSJV201tvd6TRf4hjA/Sf/tszq82UFf3WOiE3i2VNRFC1SAHf7e+lF0QMKeRJAawSXaCnkeBQl31HViWk5ZUKCvy6K4x8C8uWKKu2JJGndtbAgKxRgzFxaWdnUyLITUGzNoc6zqy287MxRc+dT31+cn529yC5gTIRhuK2RZi/mCb4AxwJjdgXGfBaKh3IMDLY20uylOI63swUYS/CTfSr6YwHWD3novwR6TxAEj5Z4vq8GQfBTClDRYC+KksMQHM5x+Jue4HZjzO+v1KJAvOMAPpKjJo8Erdb9IpJRgBGxtLRkrrp63c8B7MpR0AtZ1tg9N7f+r+/3vX6/v5Bm2QlArs+h50mbZfvm5uZ6FKBkBsjklTZqX5tVHAPkjhy3WquMYi0GgQNm8t4zlgJ52JjW3mGmbCLyTmDMVxT6IAA75DVrlVF0vgXoxfEBUTwCYGbIovWt6J1zxhwvNtjs74TYxwEEQx6aKfRbnSB4mALkG+w1oiT5ARRfy1Goi9Z6i51O83wZ91Ikt6DAj9qmdcjVjKKTAhTM5I0ke+fiPU2kAC4/bSW0Ss5lFJ0aBIZhf2dm9XSO4GcKfbATmP2jbGpFJG0bc68KDgK4PKSc/8ko3sYW4D0Wd8I4/oZAvp1DyrfUyhc7ndZvq56ZWMWTGOxnZv8/M/muMc1viohOvQB1nnNXuTYxkQIUWnUT/Mam6d5xr7oVWZ2E4k/WNhY/aHVyIgUosu6+9mPNQyKSutKFFchPLHmCz18pPzGRAoRxvFcVPykrk+fOILZ+GUWp0ZPy5tqTcgoOU7eMYmUCrPWVPwOwO8dNDpTJc4U6ZRQrEWASRsuTOrsZ+UJQ1Zk8ZxZYapJRHGkLMO5MnjvjAncziiMRwKVMniu4muMoXYCCWbPnfU/2TOr/8FzMKMo0WO7Y4NCpjGJpg0DXM3kODQ6dyihKCUYXyeRFAv1SEAS/xhTiQkZRCgZ/an49O6lrJFIs+MlzAG7KcfSzWZru63a7IcjqzmWNxi9y/UcROBOY1i0i8k6lY4AoSb6eJ/gK/X5gzOcY/P/S7XbDwJhdCv1ejsNvWotFtS1AGMWvANgyxCG1/g9dVYRhcidEjwJYN8Rhr7UDs6VqAbIhWpB/CnRPEARnGeJBJAi3QbynAGwc8BDbDoxf9TTQG9CwCzZrbGPwB6fdbr/Q8L2tgJ4bdRxHmgxS4ESStG6sSxrXJZrN5j/6iblZgadGeZ3RZgMFj0/CNirjYmFBViD4ZX0FIM5DASgAoQCEAhAKQCgAoQCEAhAKQCgAoQBk4mlMQiEuraxs8rPsExCpRmhVm/n+K3XfKr72Aiwvv73Zb1w+ijTbsRaY6iouzRBG0cksnTnY7a7/G7uAionjeIM/k/4BkB3juwvZ4fvp6TiOP0QBKsZaHIZi89hvRPBRa3NteEEBClb8Ht7LdM8CNrp0L3V9k1idBZiqN59TAEIBCAUgJdOY5MIJ9G5r7YlCT4jn7VbIoxSgjmsFIv1Op/NWkXP04rg//j292QUQCkAoAKEAhAIQCkAoAKEAhAIQCkAoAKEAhAIQCkAoAKEAhAIQCkAoAKEAhAIQCkCuxEh/Fi4WH+71etdMQ0WGYXhNr9fTEdThxgH+BanVCyBYgWL2A75zRMQ/Mg0CiOe/NsbL9yvvAlTxZzagjsiH/LHILYAoTrHq3UAlfywKDALtY6x6RwTIvMcqF6Ddbr8IiOvv/FVHzjFKnu50mn8cyzQwbXj3AFhydo6rWngfP7HW5b0A35hp+IfGtg4wPzt7EerdCmDZwaHR68aYc0XPEgTBOUD+4mDwL6n1bp2dnf372ARY7Qqa56D2UwBcejHkZbU4ICJpYY1EMrU4COCyQ+U7rTa7odNpni9hBlFSZ6sqcRwvKrBfITcLsH5MU6ILIrjPGFPqLCWO4+2qOKLAJ8c011uB6u8EOGaMeUaknF0LRrLTlqrOhGG4GZjpVFlH1npLo962dXn57c2eZzdUGntJwyAIXi+jRSOEEEIIIYQQQgghhEwj/wZXuHsup0MTSgAAAABJRU5ErkJggg==",
 	zap = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAAABmJLR0QA/wD/AP+gvaeTAAAFJ0lEQVR4nO2dy4sdRRSHf0cGQxAEE3ys4gOZEBJ3goEQBP8AB59kowQlbowLQRAxwZ0uFWfAF7jQhWCcQFyYjQqapQsFRUHJQ3dBM5IZI2Y0+dz0wGVy7/Spftyq6qkPZjNUVf+6znRXn1Pn1EiFQqFQKBQKhcwBZoFFYLn6WQRmY+vaFAC7gSWuZakYoWeA7cDpMZO/xmJsjYMFmAG+2GDyAS7G1jlYgPmayQdYia1zkAAHHZMP8GNsrYMD2A9cdhrgZGy9k7gutoAmADskfSLpemeXsz1Lakx2BgC2SlqUdEtAt197lNSKrAwAmKT3Jd0b2PVcT5I2F8BR5zt/PffF1p49wBxwpaEBbo2tP2uAXcDFhpP/d/XqSpLk1wBgm6RPJd3YcIhzZkbHsjojaQMAM5KOSbq7xTBJL8BJG0DSG5IeaDlGMUATgIOSnu1gqGR9AKVqAGC/pHccTVcknalpUwwQQkCYAUlPS1qtaZdsGCI5gK3AN87Py5cBAy4VH6ADqsn8yDn5i1X723L2AZIiIMzwLXBD1WdvTduyD+AhIMzwB3DnSL8DNe0/i3tn9URfhIFdkj5waPlX0iNmNrqo3lHTJ2kfQLENEBhmOGxmX6373e01fZL+BFVMAwSGGebN7N0xv8/+CYgGsOBcdL8GxvoEwE81fcs+wDgCshnOAjdPGKP4AE0A9gH/OCZ/Bbhng3GKDxAKsAM475j8q8BjNWMNwgeY2iIcmM1w1MyO1bQZxAI8FQMEZjMcl/Sqo90gDDAVgCOO1w6jYQbHmG85x+yLPOoPAsIM56tQtHfck1OYZA+t6g96fQUBeyR96LjOqqRHzey3gOHrXkHT4iZJr8UWcQ2OoolRDjUYv84HmCaN6w96eQKqMMPHku5yNF8ws/caXOa/Bn2So69X0OvObIYvJT3f8BqfN+zXB+loAQ45H9vTwPYW15mdUJQ3bZaBnd3OYkMCiiaWqwW67fVGy1JjcAWY62b2WtJlmCEmoYkBsfVKuYoeQ5PEgNia8xQ9gSaJAdHJUvQYmiYGRKVl0URbOovFAHucC/nlKm0yPsDOiF8fo7SKxfTtsfdG9deXCo3OgnAec7DGfPez2IIWJUN90CgW4zzmgMpIM93PYgKJWR0RPDnV6+Swo+kZSY+bWS+xpzYGSCf+IYWEsdfqDxYcTVckzZnZhebSNqaNAV6S9GeHWtrg3n4MqD+4KukJM/uhvbzJNDaAmf0saW+1hxv7OBiXASo/5IQzMeAVMzvRXtoAcOz/vugYI0mPPZdFuIsMiCOSDjjafSfpyZRri6dO2xzQLMMMqdA2BzTgmINV4P7p3l0GtMkBBbYBvzgmH+CZ6d9dBjTNAQ0MM7w5/TvLhKZ1YF3UH0yDHL6Cgr+AAo45OFfVndUVe/dGDgYIqgMD9kl62zHuX5IeNLPf28lrRw4GcD8BVZjhuKQtNX2Q9JSZfd+NxAHj9QGGkhiQFF4fINUwQ/Z4fYChJAYkh8cHyD3MkPoiXLcAbwmoP3ho3TEHSdDLPmeH1BnAk/4uSc+Z2akO9HRO6k9AnQ/gYdIxB0mQugHaliGdkvRCR1p6YcgGiB5myBqnDzCJDY85KDhw+ACTSLr+IBscPsAkSpihCxz7AOPILsyQ8iIcugBnmc2QsgFCfIALkh42s0s96umFlA3gfQKSDTNkjWMfYI2SzdAH1bd8HWkVTQwJRzJVb0UThfoSqFbHHBQcbHAWxBKwO7a+TUH5F+WFQqFQKBQKQ+V/qJz29ZEnXz4AAAAASUVORK5CYII=",
@@ -1958,7 +1959,7 @@ Ext.run(function()
 		animation:Play()
 	end
 	text({
-		Text = "Silly Optimizer", Font = F.Heavy, TextSize = 32, TextXAlignment = Enum.TextXAlignment.Center,
+		Text = "Silly Hub", Font = F.Heavy, TextSize = 32, TextXAlignment = Enum.TextXAlignment.Center,
 		Position = UDim2.fromOffset(0, 184), Size = UDim2.new(1, 0, 0, 44), Parent = card,
 	})
 	text({
@@ -5339,7 +5340,7 @@ local function setOptions(map)
 					if not s.ok then
 						s.err = tostring(not ok and res or why or "")
 						s.err = s.err:gsub("^.-:%d+: ", "")
-						warn("[Silly Optimizer] " .. tostring(opt.id) .. ": " .. s.err)
+						warn("[Silly Hub] " .. tostring(opt.id) .. ": " .. s.err)
 						Ext.errLog = Ext.errLog or {}
 						Ext.errLog[opt.id] = s.err
 						-- FFlag incompatível: a opção permanece visível, mas fica bloqueada
@@ -6326,7 +6327,7 @@ local TABS = {
 	{ id = "players", name = "Players", kicker = "PLAYERS", accent = C.Salmon,
 	  title = "Jogadores no servidor", sub = "Veja quem está nesta sessão e acesse ações rápidas" },
 	{ id = "themes", name = "Temas", kicker = "APARÊNCIA", accent = C.Pink,
-	  title = "Escolha seu tema", sub = "Personalize a aparência do Silly Optimizer com um tema que combina com você." },
+	  title = "Escolha seu tema", sub = "Personalize a aparência do Silly Hub com um tema que combina com você." },
 	{ id = "presets", name = "Presets", kicker = "PRESETS", accent = C.Coral,
 	  title = "Desempenho em um toque", sub = "Escolha um nível ou deixe o benchmark decidir" },
 	{ id = "tweaks", name = "Ajustes", kicker = "AJUSTES", accent = C.Gold,
@@ -6465,29 +6466,21 @@ G.Sidebar = make("Frame", {
 make("Frame", { Position = UDim2.new(1,-1,0,8), Size = UDim2.new(0,1,1,-16),
 	BackgroundColor3 = C.Stroke, BackgroundTransparency = 0.44, BorderSizePixel = 0, Parent = G.Sidebar })
 G.Brand = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 110), BackgroundTransparency = 1, Active = true, Parent = G.Sidebar,
+	Size = UDim2.new(1, 0, 0, 70), BackgroundTransparency = 1, Active = true, Parent = G.Sidebar,
 })
 Ext.run(function()
 	local side = G.Side
-	side.logo = make("Frame", {
-		Size = UDim2.fromOffset(44,44), Position = UDim2.fromOffset(14,19),
+	local logo = make("Frame", {
+		AnchorPoint = Vector2.new(0.5,0.5), Size = UDim2.fromOffset(44,44), Position = UDim2.fromScale(0.5,0.5),
 		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = G.Brand,
 	}, {corner(13)})
-	if not Ext.icon(side.logo, "lightning", 33, C.Pink) then
-		local mark = sparkleShape(side.logo, 28, C.Pink)
+	if not Ext.icon(logo, "lightning", 33, C.Pink) then
+		local mark = sparkleShape(logo, 28, C.Pink)
 		mark.Position = UDim2.fromScale(0.5,0.5)
 	end
-	side.title = text({Text="Silly Optimizer", Font=F.Heavy, TextSize=17,
-		Position=UDim2.fromOffset(68,16), Size=UDim2.fromOffset(147,25), Parent=G.Brand})
-	side.subtitle = text({Text="PERFORMANCE TOOLKIT", Font=F.Semi, TextSize=10, TextColor3=C.Sub,
-		Position=UDim2.fromOffset(69,43), Size=UDim2.fromOffset(146,16), Parent=G.Brand})
-	side.version = make("Frame", {Size=UDim2.fromOffset(43,18), BackgroundColor3=C.Surface2,
-		BorderSizePixel=0, Parent=G.Brand}, {corner("full")})
-	text({Text="v" .. VERSION, Font=F.Semi, TextSize=10, TextColor3=C.Pink,
-		TextXAlignment=Enum.TextXAlignment.Center, Size=UDim2.fromScale(1,1), Parent=side.version})
 	side.toggle = make("TextButton", {
 		Name="ToggleSidebar", Text="", AutoButtonColor=false, Size=UDim2.fromOffset(52,44),
-		AnchorPoint=Vector2.new(0.5,1), BackgroundTransparency=1, Parent=G.Sidebar, ZIndex=3,
+		AnchorPoint=Vector2.new(0.5,1), Position=UDim2.new(0.5,0,1,-40), BackgroundTransparency=1, Parent=G.Sidebar, ZIndex=3,
 	})
 	local face = make("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
 		Size=UDim2.fromOffset(35,28), BackgroundColor3=C.Surface2, BorderSizePixel=0, Parent=side.toggle},
@@ -6499,7 +6492,7 @@ Ext.run(function()
 end)
 
 G.TabHolder = make("ScrollingFrame", {
-	Position = UDim2.fromOffset(8,116), Size = UDim2.new(1,-16,1,-165),
+	Position = UDim2.fromOffset(8,76), Size = UDim2.new(1,-16,1,-168),
 	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
 	CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y, Parent = G.Sidebar,
 })
@@ -6523,7 +6516,7 @@ G.KEY_LIST = { "RightShift", "RightControl", "Insert", "Home", "F6" }
 local refreshKeyCap
 local scheduleSave
 Ext.run(function() -- rodapé do menu lateral: [tecla] abre e fecha
-	make("Frame", {Position=UDim2.new(0,14,1,-47), Size=UDim2.new(1,-28,0,1),
+	make("Frame", {Position=UDim2.new(0,14,1,-89), Size=UDim2.new(1,-28,0,1),
 		BackgroundColor3=C.Stroke, BackgroundTransparency=0.52, BorderSizePixel=0, Parent=G.Sidebar})
 	local foot = make("Frame", {
 		AnchorPoint = Vector2.new(0, 1),
@@ -6952,7 +6945,7 @@ for gi, grp in ipairs(GROUPS) do
 		TextColor3 = C.Sub,
 		Position = UDim2.fromOffset(sideLabelX, 0),
 		Size = UDim2.new(1, -sideLabelX - 8, 1, 0),
-		TextTruncate = Enum.TextTruncate.None,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextWrapped = false,
 		Parent = b,
 	})
@@ -7006,7 +6999,7 @@ end
 function G.Side.rowText(ui)
 	local side = G.Side
 	local hasBadge = ui.badgeText.Text ~= ""
-	ui.label.Visible = side.labelsVisible
+	ui.label.Visible = side.labelsVisible or side.moving
 	ui.badge.Visible = side.labelsVisible and hasBadge
 	ui.label.Position = UDim2.fromOffset(side.labelX, hasBadge and 3 or 0)
 	ui.label.Size = UDim2.new(1, -side.labelX-3, hasBadge and 0 or 1, hasBadge and 24 or 0)
@@ -7037,8 +7030,6 @@ Ext.run(function()
 	G.TabHolder:GetPropertyChangedSignal("CanvasPosition"):Connect(side.hideTip)
 	local function labels(visible)
 		side.labelsVisible = visible
-		side.title.Visible = visible
-		side.subtitle.Visible = visible
 		for _, ui in ipairs(G.MainUI) do side.rowText(ui) end
 		refreshKeyCap()
 	end
@@ -7052,22 +7043,20 @@ Ext.run(function()
 		side.hideTip()
 		for _, animation in ipairs(running) do animation:Cancel() end
 		table.clear(running)
-		labels(false)
 		local width = compact and side.compact or side.expanded
-		local duration = (instant or Prefs.reduceMotion) and 0 or 0.19
+		local duration = (instant or Prefs.reduceMotion) and 0 or 0.22
 		side.moving = duration > 0
-		local function move(object, properties)
-			local animation = tween(object, duration, properties, EASE.Quad)
+		labels(false)
+		local function move(object, properties, style, direction)
+			local animation = tween(object, duration, properties, style or EASE.Sine, direction or DIR.InOut)
 			if animation then table.insert(running, animation) end
 			return animation
 		end
 		move(G.Content, {Size=UDim2.new(1,-width,1,0)})
-		move(side.logo, {Position=compact and UDim2.new(0.5,-22,0,3) or UDim2.fromOffset(14,19)})
-		move(side.version, {Position=compact and UDim2.new(0.5,-21,0,48) or UDim2.fromOffset(69,65)})
-		move(side.toggle, {Position=compact and UDim2.new(0.5,0,0,109) or UDim2.new(1,-28,0,108)})
 		for _, ui in ipairs(G.MainUI) do
 			local x = compact and UDim2.new(0.5,-ui.tile.Size.X.Offset/2,0.5,0) or UDim2.new(0,10,0.5,0)
 			move(ui.tile,{Position=x})
+			move(ui.label, {TextTransparency=compact and 1 or 0}, EASE.Quart, compact and DIR.Out or DIR.In)
 		end
 		side.arrow.Text = compact and "»" or "«"
 		side.footerLayout.HorizontalAlignment = compact and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left
@@ -7114,7 +7103,13 @@ for i, tab in ipairs(TABS) do
 	})
 
 	if tab.id == "home" then
-		-- A Home permanece com o redesign atual e não recebe o cabeçalho legado.
+		local edition = make("Frame", {
+			Name = "EditionBadge", AnchorPoint = Vector2.new(1,0.5),
+			Position = UDim2.new(1,-20,0,G.SUBBAR_TOP + G.SUBBAR_H/2), Size = UDim2.fromOffset(132,30),
+			BackgroundColor3 = C.Surface2:Lerp(C.Gold,0.10), BorderSizePixel = 0, Parent = page,
+		}, {corner("full"), stroke(C.Stroke:Lerp(C.Gold,0.45),1,0.28)})
+		text({Text = "Premium · v" .. VERSION, Font = F.Semi, TextSize = 13, TextColor3 = C.Gold:Lerp(C.Text,0.46),
+			TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1,1), Parent = edition})
 		local bodyY = Env.touch and 84 or 82
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
@@ -8358,7 +8353,7 @@ Ext.run(function()
 			if worker ~= coroutine.running() then task.cancel(worker) end
 			if bench.cap ~= nil then
 				local ok, result = pcall(Env.setfpscap, bench.cap)
-				if not ok or result == false then warn("[Silly Optimizer] Falha ao restaurar o limite de FPS") end
+				if not ok or result == false then warn("[Silly Hub] Falha ao restaurar o limite de FPS") end
 				bench.cap = nil
 			end
 			if restoreSession and bench.snapshot then
@@ -8470,7 +8465,7 @@ Ext.run(function()
 					local ok, err = xpcall(run, debug.traceback)
 					if not ok then
 						finishBenchmark(true)
-						warn("[Silly Optimizer] Benchmark: " .. tostring(err))
+						warn("[Silly Hub] Benchmark: " .. tostring(err))
 					end
 				end)
 			end
@@ -9811,7 +9806,7 @@ Ext.run(function()
 		markTile.Position = UDim2.fromScale(0.5, 0.5)
 	end
 	text({ Text = "BEM-VINDO AO", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(132, 18), Size = UDim2.new(1, -148, 0, 14), Parent = welcome })
-	text({ Text = "Silly Optimizer!", Font = F.Heavy, TextSize = 21, Position = UDim2.fromOffset(132, 38), Size = UDim2.new(1, -148, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = welcome })
+	text({ Text = "Silly Hub!", Font = F.Heavy, TextSize = 21, Position = UDim2.fromOffset(132, 38), Size = UDim2.new(1, -148, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = welcome })
 	text({ Text = "Otimize seu jogo, acompanhe o desempenho e ajuste tudo em poucos toques.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(134, 72), Size = UDim2.new(1, -150, 0, 40), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Parent = welcome })
 
 	-- Três métricas úteis. Ping médio e estabilidade reutilizam o histórico real já medido pelo script.
@@ -9894,7 +9889,7 @@ Ext.run(function()
 		end
 		closeConfirmUntil = os.clock() + 3
 		exitButton.SetStyle("danger", "Confirmar?", C.Warn)
-		toast("Toque novamente para encerrar o Silly Optimizer", C.Warn)
+		toast("Toque novamente para encerrar o Silly Hub", C.Warn)
 		task.delay(3.1, function()
 			if exitButton and exitButton.inst and exitButton.inst.Parent and os.clock() > closeConfirmUntil then
 				exitButton.SetStyle("danger", "Encerrar", C.Warn)
@@ -9964,7 +9959,7 @@ Ext.run(function()
 	local body = G.Bodies[G.TI.themes]
 	local order = { "classic", "charcoal", "glass", "rose" }
 	local themes = {
-		classic = { "Clássico", "Aparência padrão do Silly Optimizer, equilibrada e versátil.", "brush", {"Salmon","Peach","Gold","Surface","Surface2"} },
+		classic = { "Clássico", "Aparência padrão do Silly Hub, equilibrada e versátil.", "brush", {"Salmon","Peach","Gold","Surface","Surface2"} },
 		charcoal = { "Carvão", "Cinza neutro e discreto, com acentos sutis.", "theme_picker", {"Bg","Surface","Off","Sub","Text"} },
 		glass = { "Liquid Glass", "Vidro fumê em camadas, com reflexos quentes.", "theme_picker", {"Bg","Surface","Surface2","Gold","Coral"} },
 		rose = { "Rosa Pastel", "Rosa suave e lavanda sobre um fundo ameixa.", "theme_picker", {"Pink","Peach","Rose","Bg","Surface2"} },
@@ -12291,7 +12286,7 @@ Ext.run(function()
 				angle = 0
 				aim()
 				empty.Visible = false
-				warn(string.format("[Silly Optimizer] preview da skin: fonte=%s · caixa do corpo=%.1fx%.1fx%.1f", src, size.X, size.Y, size.Z))
+				warn(string.format("[Silly Hub] preview da skin: fonte=%s · caixa do corpo=%.1fx%.1fx%.1f", src, size.X, size.Y, size.Z))
 			end)
 		end
 		Ext.skinRefresh = rebuild
@@ -13403,7 +13398,7 @@ Ext.run(function()
 		Pill(r.frame, label or (ok and "Disponível" or "Indisponível"), ok and C.Good or C.Dim, 16)
 	end
 	local envName = Env.executor or ((Env.setfpscap or Env.writefile) and "Executor" or "Cliente")
-	infoRow("Runtime", "Onde o Silly Optimizer está rodando", false, envName)
+	infoRow("Runtime", "Onde o Silly Hub está rodando", false, envName)
 	group = Ext.settingsGroup(body,nextOrder(),"Recursos detectados","layers")
 	local resources = group
 	if Env.touch then
@@ -13428,7 +13423,7 @@ Ext.run(function()
 	group = Ext.settingsGroup(body,nextOrder(),"Relatório de erros","code")
 	local repRow = Row(group, nextOrder(), { title = "Relatório técnico", desc = "Copie os recursos detectados e as falhas registradas.", accent = A, rightWidth = 130, pressable = false })
 	Button(repRow.frame, { text = "Copiar", style = "tinted", accent = A, size = UDim2.fromOffset(100, 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -16, 0.5, 0) }).Activated:Connect(function()
-		local lines = { "Silly Optimizer v" .. VERSION .. " · " .. tostring(Env.executor or "?") .. " · place " .. tostring(game.PlaceId) }
+		local lines = { "Silly Hub v" .. VERSION .. " · " .. tostring(Env.executor or "?") .. " · place " .. tostring(game.PlaceId) }
 		local fns = {}
 		for _, k in ipairs({ "setfpscap", "writefile", "gethui", "setfflag", "getfflag", "sethiddenproperty", "getcustomasset", "setclipboard" }) do
 			fns[#fns + 1] = k .. "=" .. (Env[k] and "sim" or "não")
@@ -13462,8 +13457,8 @@ Ext.run(function()
 	end)
 
 	body = G.Bodies[G.TI.system]
-	group = Ext.settingsGroup(body,nextOrder(),"Silly Optimizer","alert")
-	infoRow("Versão atual","Silly Optimizer",false,"v" .. VERSION)
+	group = Ext.settingsGroup(body,nextOrder(),"Silly Hub","alert")
+	infoRow("Versão atual","Silly Hub",false,"v" .. VERSION)
 	local logRow = Row(group, nextOrder(), {
 		title = "Novidades da versão",
 		desc = "Veja o que mudou na versão atual",
@@ -13564,7 +13559,7 @@ Ext.run(function()
 		toast("Reset de fábrica concluído", C.Sub)
 	end)
 	local closeRow = Row(group, nextOrder(), {
-		title = "Fechar o Silly Optimizer",
+		title = "Fechar o Silly Hub",
 		desc = "Devolve tudo ao normal e remove o menu da tela",
 		accent = C.Warn,
 		rightWidth = 140,
@@ -13598,7 +13593,7 @@ Ext.run(function()
 
 	text({
 		LayoutOrder = nextOrder(),
-		Text = "Silly Optimizer v" .. VERSION .. " · " .. T("Leve no celular e no PC"),
+		Text = "Silly Hub v" .. VERSION .. " · " .. T("Leve no celular e no PC"),
 		TextSize = 11,
 		TextColor3 = C.Dim,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -13872,7 +13867,7 @@ Ext.run(function()
 		Parent = m.card,
 	})
 	text({
-		Text = "O que mudou no Silly Optimizer",
+		Text = "O que mudou no Silly Hub",
 		Font = F.Medium,
 		TextSize = 12,
 		TextColor3 = C.Sub,
@@ -13908,6 +13903,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Silly Hub com selo Premium na Home e controle da barra lateral no rodapé.",
 			"Barra lateral recolhível, com mais espaço para as páginas e preferência salva.",
 			"Configurações organizadas em Geral, Perfis, Interface, Compatibilidade e Sistema. A visibilidade dos presets fica em Desempenho → Presets → Personalizar.",
 			"Benchmark com cancelamento antes da troca de tema e restauração do limite de FPS conhecido. Gráfico com escala dinâmica, atualização das linhas visíveis e abertura sem contagem de objetos do mapa.",
@@ -13935,7 +13931,7 @@ Ext.run(function()
 			"Histórico de versões anterior à 1.0 restaurado neste changelog",
 		} },
 		{ v = "1.0", items = {
-			"Nova etapa do Silly Optimizer: versão 1.0",
+			"Nova etapa do Silly Hub: versão 1.0",
 			"Métricas da página Presets voltaram ao formato de barras verticais inspirado na aba Rede",
 			"Família tipográfica Builder Sans restaurada, com fallback compatível",
 			"Tema Clássico ajustado para grafite neutro e melhor contraste",
@@ -14028,11 +14024,11 @@ Ext.run(function()
 		{ v = "8.1", items = {
 			"Troca de tema executada em lotes por frame, com cache de cores e sem varredura pesada no callback de toque",
 			"Ícone de Temas substituído por um pincel reconhecível em PNG vetorial limpo, com fallback manual equivalente",
-			"Barra lateral ampliada e reorganizada para exibir Silly Optimizer, Performance Toolkit, versão e Desempenho sem truncamento",
+			"Barra lateral ampliada e reorganizada para evitar cortes na navegação",
 			"Selos de estado do menu lateral separados da linha do nome para evitar sobreposição de texto",
 			"Espectador ganhou uma proteção adicional para encerrar automaticamente se o jogador-alvo for removido da hierarquia",
 			"Navegação de Configurações reposicionada abaixo da barra Home para eliminar sobreposição em PC e celular",
-			"Cabeçalho e menu lateral receberam largura adicional e hierarquia de marca maior para evitar cortes em Desempenho e Silly Optimizer",
+			"Cabeçalho e menu lateral receberam largura adicional e hierarquia de marca maior para evitar cortes em Desempenho e Silly Hub",
 			"Ícone de Temas redesenhado como pincel sólido e reconhecível, com nova chave de cache para substituir o desenho anterior",
 		} },
 		{ v = "8.0", items = {
@@ -14184,7 +14180,7 @@ Ext.run(function()
 	local tile = brandTile(m.card, 44, 13, 24)
 	tile.Position = UDim2.fromOffset(22, 22)
 	text({ Text = "Novidades", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(78, 22), Size = UDim2.new(1, -140, 0, 26), Parent = m.card })
-	text({ Text = "Silly Optimizer v" .. VERSION, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(78, 48), Size = UDim2.new(1, -140, 0, 16), Parent = m.card })
+	text({ Text = "Silly Hub v" .. VERSION, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(78, 48), Size = UDim2.new(1, -140, 0, 16), Parent = m.card })
 	local scroll = make("ScrollingFrame", {
 		Position = UDim2.fromOffset(0, 84),
 		Size = UDim2.new(1, 0, 1, -146),
@@ -14583,7 +14579,7 @@ Ext.run(function()
 			if ok then
 				toast(G.Custom.optName .. " ✓", A)
 			else
-				warn("[Silly Optimizer] " .. tostring(err))
+				warn("[Silly Hub] " .. tostring(err))
 				toast("Falhou: veja o console (F9)", C.Warn)
 			end
 		end)
@@ -14769,7 +14765,7 @@ requestThemeReload = function(themeId)
 			Prefs.theme = previousTheme
 			G.ThemeSwitching = false
 		end
-		warn("[Silly Optimizer] Falha ao aplicar tema: " .. tostring(err))
+		warn("[Silly Hub] Falha ao aplicar tema: " .. tostring(err))
 	end
 end
 
@@ -14830,7 +14826,7 @@ Ext.run(function()
 		ic.Position = UDim2.new(0.5, 0, 0, 24)
 	end
 	text({ Text = "Digite a key", Font = F.Heavy, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(20, 62), Size = UDim2.new(1, -40, 0, 24), Parent = card })
-	local msg = text({ Text = "Para liberar o Silly Optimizer", TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(20, 88), Size = UDim2.new(1, -40, 0, 16), Parent = card })
+	local msg = text({ Text = "Para liberar o Silly Hub", TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(20, 88), Size = UDim2.new(1, -40, 0, 16), Parent = card })
 	local box = make("TextBox", {
 		Text = "", PlaceholderText = T("Key"), PlaceholderColor3 = C.Dim, Font = F.Semi, TextSize = 15, TextColor3 = C.Text,
 		ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Center,
@@ -14903,7 +14899,7 @@ if not Destroyed then
 	end
 	if not G.IsThemeRestart then
 		local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
-		toast(T("Silly Optimizer pronto") .. " · " .. hint, C.Salmon)
+		toast(T("Silly Hub pronto") .. " · " .. hint, C.Salmon)
 	end
 	if Ext.autoApplied and not G.IsThemeRestart then
 		local names = { competitive = "Competitivo", performance = "Desempenho", custom = "Meu preset" }
@@ -14959,13 +14955,13 @@ local okMain, errMain = xpcall(SillyMain, function(e)
 	return debug.traceback(tostring(e), 2)
 end)
 if not okMain then
-	warn("[Silly Optimizer] " .. tostring(errMain))
+	warn("[Silly Hub] " .. tostring(errMain))
 	if SillyAbort then
 		pcall(SillyAbort)
 	end
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = "Silly Optimizer",
+			Title = "Silly Hub",
 			Text = "Erro ao iniciar: " .. string.sub(tostring(errMain), 1, 160),
 			Duration = 25,
 		})
@@ -14998,7 +14994,7 @@ if not okMain then
 		t.Font = Enum.Font.GothamMedium
 		t.TextSize = 13
 		t.TextColor3 = Color3.fromRGB(242, 243, 245)
-		t.Text = "Silly Optimizer não abriu. Mande um print desta mensagem:\n\n" .. string.sub(tostring(errMain), 1, 700)
+		t.Text = "Silly Hub não abriu. Mande um print desta mensagem:\n\n" .. string.sub(tostring(errMain), 1, 700)
 		t.Parent = f
 		local x = Instance.new("TextButton")
 		x.Text = "X"
