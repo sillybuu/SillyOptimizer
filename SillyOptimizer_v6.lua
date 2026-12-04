@@ -6208,11 +6208,10 @@ for _, s in ipairs({ { 8, 10, 0.86 }, { 22, 26, 0.92 }, { 42, 48, 0.96 } }) do
 	table.insert(G.Shadows, { frame = f, shown = s[3] })
 end
 
-local Window = make("CanvasGroup", {
+local Window = make("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = C.Bg,
 	BorderSizePixel = 0,
-	GroupTransparency = 1,
 	Parent = G.Holder,
 }, { corner(22), stroke(C.Pink, 1.15, 0.72) })
 -- Película de vidro localizada dentro da janela: não escurece a tela inteira.
@@ -12241,9 +12240,9 @@ setOpen = function(v)
 			G.Holder.Position = UDim2.fromOffset(0, 16)
 		end
 		Root.Visible = true
+		-- A janela usa Frame opaco; somente escala e posição são animadas.
 		tween(G.AnimScale, 0.5, { Scale = 1 }, EASE.Back)
 		tween(G.Holder, 0.45, { Position = UDim2.new() })
-		tween(Window, 0.28, { GroupTransparency = 0 }, EASE.Quad)
 		for _, s in ipairs(G.Shadows) do
 			tween(s.frame, 0.35, { BackgroundTransparency = s.shown })
 		end
@@ -12257,9 +12256,9 @@ setOpen = function(v)
 			clampInside(Root, 80)
 		end)
 	else
+		-- Fecha com escala/posicao, sem alterar a opacidade do conteudo.
 		tween(G.AnimScale, 0.2, { Scale = 0.95 }, EASE.Quad, DIR.In)
 		tween(G.Holder, 0.2, { Position = UDim2.fromOffset(0, 10) }, EASE.Quad, DIR.In)
-		tween(Window, 0.18, { GroupTransparency = 1 }, EASE.Quad)
 		for _, s in ipairs(G.Shadows) do
 			tween(s.frame, 0.18, { BackgroundTransparency = 1 })
 		end
