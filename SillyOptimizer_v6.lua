@@ -5705,8 +5705,8 @@ local function Stepper(parent, cfg, accent, rightOffset)
 	local api = { index = cfg.index or 1, frame = f, locked = false }
 	local function paint(dir)
 		value.Text = cfg.fmt(cfg.choices[api.index])
-		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Dim)
-		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Dim)
+		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Sub)
+		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Sub)
 		if dir then
 			value.Position = UDim2.fromOffset(36 + dir * 10, 0)
 			value.TextTransparency = 1
@@ -5774,7 +5774,7 @@ local function Segmented(parent, cfg)
 		pill.Size = size
 		tween(pill, instant and 0 or 0.35, { Position = pos })
 		for i, b in ipairs(labels) do
-			tween(b, instant and 0 or 0.2, { TextColor3 = i == api.index and accent or C.Sub })
+			tween(b, instant and 0 or 0.2, { TextColor3 = i == api.index and C.Text or C.Sub })
 		end
 	end
 	for i, label in ipairs(cfg.items) do
@@ -5782,7 +5782,7 @@ local function Segmented(parent, cfg)
 			Text = T(label),
 			Font = F.Bold,
 			TextSize = 12,
-			TextColor3 = C.Dim,
+			TextColor3 = C.Sub,
 			BackgroundTransparency = 1,
 			AutoButtonColor = false,
 			Position = UDim2.fromScale((i - 1) / n, 0),
@@ -5816,22 +5816,22 @@ local function Button(parent, cfg)
 		if style == "filled" then
 			return accent, C.Ink
 		elseif style == "tinted" then
-			-- Fundo realmente visível; o texto usa o neutro claro para não sumir
-			-- quando o acento pastel é aplicado sobre uma superfície escura.
-			return C.Surface2:Lerp(accent, 0.22), C.Text
+			-- Superfície elevada legível em todos os temas, sem depender do gradiente
+			-- do TextButton para dar contraste ao fundo ou ao rótulo.
+			return C.Surface2:Lerp(accent, 0.27), C.Text
 		elseif style == "danger" then
-			return C.Surface2:Lerp(C.Warn, 0.20), C.Warn
+			return C.Surface2:Lerp(C.Warn, 0.13), C.Warn
 		elseif style == "dangerFilled" then
 			return C.Warn, C.Ink
 		end
-		return C.Surface2:Lerp(C.White, 0.055), C.Text
+		return C.Surface2:Lerp(C.White, 0.10), C.Text
 	end
 	local function edgeStyle(style)
-		if style == "filled" then return accent:Lerp(C.White, 0.18), 0.30 end
-		if style == "dangerFilled" then return C.Warn:Lerp(C.White, 0.12), 0.26 end
-		if style == "danger" then return C.Warn, 0.28 end
-		if style == "tinted" then return accent, 0.28 end
-		return C.Stroke:Lerp(accent, 0.24), 0.30
+		if style == "filled" then return accent:Lerp(C.White, 0.16), 0.16 end
+		if style == "dangerFilled" then return C.Warn:Lerp(C.White, 0.10), 0.14 end
+		if style == "danger" then return C.Warn, 0.12 end
+		if style == "tinted" then return accent, 0.14 end
+		return C.Stroke:Lerp(accent, 0.38), 0.14
 	end
 	local style = cfg.style or "filled"
 	local bg, fg = colors(style)
@@ -5842,7 +5842,10 @@ local function Button(parent, cfg)
 		Font = F.Bold,
 		TextSize = cfg.textSize or 13,
 		TextColor3 = fg,
+		TextTransparency = 0,
+		TextStrokeTransparency = 1,
 		BackgroundColor3 = bg,
+		BackgroundTransparency = 0,
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
 		Size = cfg.size,
@@ -5850,11 +5853,7 @@ local function Button(parent, cfg)
 		AnchorPoint = cfg.anchor or Vector2.zero,
 		LayoutOrder = cfg.order or 0,
 		Parent = parent,
-	}, { corner(cfg.radius or 14), edge, make("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new(C.White, C.White),
-		Transparency = NumberSequence.new(0.90, 1),
-	}) })
+	}, { corner(cfg.radius or 14), edge })
 	local sc = make("UIScale", { Parent = b })
 	local api = { inst = b, base = bg, edge = edge, Activated = b.Activated, style = style }
 	b.MouseEnter:Connect(function()
