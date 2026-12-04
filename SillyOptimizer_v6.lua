@@ -7193,6 +7193,7 @@ selectTab = function(i, instant)
 	end
 	local prev = G.CurrentTab
 	G.CurrentTab = i
+	if G.stepPresetGraph and prev == G.TI.presets then G.stepPresetGraph(nil) end
 	local g = G.groupOf[i]
 	local pg = prev and G.groupOf[prev]
 	G.groupSub[g] = i
@@ -7678,6 +7679,7 @@ G.fpsValue, G.frameMs = 60, 16.7
 G.pingSampleAt, G.pingSample = -math.huge, nil
 
 local function getPing(forceSample)
+	if not forceSample and not G.isOpen then return G.pingSample end
 	local now = os.clock()
 	if not forceSample and now - G.pingSampleAt < 0.5 then
 		return G.pingSample
@@ -7850,10 +7852,10 @@ Ext.run(function()
 		end
 		-- Coleta independente do Tick geral; as barras avançam com amostras reais em intervalos regulares.
 		local graphWasActive = false
-		track(RunService.RenderStepped:Connect(function(dt)
+		G.stepPresetGraph = function(dt)
 			if Destroyed then return end
 			local active = G.isOpen and G.CurrentTab == G.TI.presets and plot.Visible
-			if not active then
+			if not dt or not active then
 				graphWasActive = false
 				return
 			end
@@ -7877,7 +7879,7 @@ Ext.run(function()
 				if #liveSamples > BAR_COUNT then table.remove(liveSamples, 1) end
 				updateFpsBars()
 			end
-		end))
+		end
 		table.insert(G.Refreshers, refreshMetricLabels)
 		refreshMetricLabels()
 
@@ -8881,6 +8883,7 @@ local function applyHudPrefs()
 		any = any or G.OverlayOn[id]
 	end
 	Hud.Visible = Prefs.hudVisible and any
+	if G.syncMonitor then G.syncMonitor() end
 	G.HudLayout.FillDirection = Prefs.hudLayout == 2 and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
 	G.HudLayout.Padding = UDim.new(0, Prefs.hudLayout == 2 and 16 or 3)
 	tween(G.HudScale, 0.25, { Scale = G.HUD_SIZES[Prefs.hudSize] or 1 })
@@ -8948,9 +8951,12 @@ local function hudLine(label, value, color)
 end
 
 local function updateHud()
+	if not Gui.Enabled or not Hud.Visible then return end
 	local texts = {}
-	local fps = math.floor(G.fpsValue + 0.5)
-	texts.fps = hudLine("FPS", tostring(fps), fpsColor(fps))
+	if G.OverlayOn.fps then
+		local fps = math.floor(G.fpsValue + 0.5)
+		texts.fps = hudLine("FPS", tostring(fps), fpsColor(fps))
+	end
 	local ping = (G.OverlayOn.ping or G.OverlayOn.server) and getPing() or nil
 	if G.OverlayOn.ping then
 		texts.ping = hudLine("PING", ping and (math.floor(ping + 0.5) .. " ms") or "—",
@@ -8970,7 +8976,9 @@ local function updateHud()
 		end)
 		texts.ram = hudLine("RAM", okm and (fmtNum(mem) .. " MB") or "—")
 	end
-	texts.frametime = hudLine(T("QUADRO"), string.format("%.1f ms", G.frameMs))
+	if G.OverlayOn.frametime then
+		texts.frametime = hudLine(T("QUADRO"), string.format("%.1f ms", G.frameMs))
+	end
 	if G.OverlayOn.cpu then
 		local okCpu, cpuMs = pcall(function() return Stats.RenderCPUFrameTime * 1000 end)
 		texts.cpu = hudLine("CPU", okCpu and type(cpuMs) == "number" and cpuMs == cpuMs and cpuMs >= 0 and cpuMs < math.huge and string.format("%.1f ms", cpuMs) or "—")
@@ -8979,15 +8987,21 @@ local function updateHud()
 		local okGpu, gpuMs = pcall(function() return Stats.RenderGPUFrameTime * 1000 end)
 		texts.gpu = hudLine("GPU", okGpu and type(gpuMs) == "number" and gpuMs == gpuMs and gpuMs >= 0 and gpuMs < math.huge and string.format("%.1f ms", gpuMs) or "—")
 	end
-	texts.players = hudLine(T("JOGADORES"), #Players:GetPlayers() .. "/" .. Players.MaxPlayers)
-	texts.preset = hudLine("PRESET", State.preset and State.preset.name or T("nenhum"), State.preset and State.preset.accent or C.Dim)
+	if G.OverlayOn.players then
+		texts.players = hudLine(T("JOGADORES"), #Players:GetPlayers() .. "/" .. Players.MaxPlayers)
+	end
+	if G.OverlayOn.preset then
+		texts.preset = hudLine("PRESET", State.preset and State.preset.name or T("nenhum"), State.preset and State.preset.accent or C.Dim)
+	end
 	if G.OverlayOn.clock then
 		local okc, clock = pcall(function()
 			return DateTime.now():FormatLocalTime("HH:mm", "pt-br")
 		end)
 		texts.clock = hudLine(T("HORA"), okc and clock or "—")
 	end
-	texts.farm = hudLine("FARM", G.FarmSince and formatDuration(os.clock() - G.FarmSince) or T("desligado"), G.FarmSince and C.Peach or C.Dim)
+	if G.OverlayOn.farm then
+		texts.farm = hudLine("FARM", G.FarmSince and formatDuration(os.clock() - G.FarmSince) or T("desligado"), G.FarmSince and C.Peach or C.Dim)
+	end
 	for id, lbl in pairs(G.HudLabels) do
 		if lbl.Visible and texts[id] and lbl.Text ~= texts[id] then
 			lbl.Text = texts[id]
@@ -11830,12 +11844,12 @@ Ext.run(function()
 			end)
 		end
 		Ext.skinRefresh = rebuild
-		track(RunService.RenderStepped:Connect(function(dt)
+		G.stepSkinPreview = function(dt)
 			if model and shown() then
 				angle += dt * 0.9
 				aim()
 			end
-		end))
+		end
 		rebuild()
 
 		local side = make("Frame", {
@@ -12479,6 +12493,7 @@ setOpen = function(v)
 		return
 	end
 	G.isOpen = v
+	if G.syncMonitor then G.syncMonitor() end
 	syncLiquidGlass(v)
 	if G.InputShield then G.InputShield.Visible = v end
 	if G.SpectateOverlay then G.SpectateOverlay.Visible = G.SpectateActive == true and not v end
@@ -13235,7 +13250,8 @@ local function Tick()
 		return
 	end
 	-- amostras de ping para a estabilidade do servidor
-	local ping = getPing(true)
+	local needsPing = G.isOpen or (Hud.Visible and (G.OverlayOn.ping or G.OverlayOn.server or G.OverlayOn.stability))
+	local ping = needsPing and getPing(true)
 	if ping then
 		Ext.sessionPingSum = (Ext.sessionPingSum or 0) + ping
 		Ext.sessionPingN = (Ext.sessionPingN or 0) + 1
@@ -13268,7 +13284,18 @@ end
 
 Ext.run(function()
 	local acc, frames = 0, 0
-	track(RunService.RenderStepped:Connect(function(dt)
+	local connection, timer, mode
+	local function slowTick()
+		timer = nil
+		if mode ~= "hud" or Destroyed then return end
+		Tick()
+		if mode == "hud" then timer = task.delay(0.5, slowTick) end
+	end
+	local function frame(dt)
+		if G.isOpen then
+			if G.CurrentTab == G.TI.presets then G.stepPresetGraph(dt) end
+			if G.CurrentTab == G.TI.universal and G.stepSkinPreview then G.stepSkinPreview(dt) end
+		end
 		acc += dt
 		frames += 1
 		if acc >= 0.5 then
@@ -13277,7 +13304,27 @@ Ext.run(function()
 			acc, frames = 0, 0
 			Tick()
 		end
-	end))
+	end
+	function G.syncMonitor()
+		local nextMode = "idle"
+		if not Destroyed and Gui.Enabled then
+			if G.isOpen or (Hud.Visible and (G.OverlayOn.fps or G.OverlayOn.frametime)) then
+				nextMode = "frames"
+			elseif Hud.Visible then
+				nextMode = "hud"
+			end
+		end
+		if not G.isOpen or not Gui.Enabled then G.stepPresetGraph(nil) end
+		if nextMode == mode then return end
+		mode = nextMode
+		if connection then connection:Disconnect(); connection = nil end
+		if timer then task.cancel(timer); timer = nil end
+		acc, frames = 0, 0
+		if mode == "frames" then connection = RunService.RenderStepped:Connect(frame)
+		elseif mode == "hud" then timer = task.delay(0.5, slowTick) end
+	end
+	track(Gui:GetPropertyChangedSignal("Enabled"):Connect(G.syncMonitor))
+	G.syncMonitor()
 end)
 
 --------------------------------------------------------------------------
@@ -14028,6 +14075,7 @@ destroyAll = function()
 	end
 	G.CleanedUp = true
 	Destroyed = true
+	if G.syncMonitor then G.syncMonitor() end
 	if G.StopPlayerSpectate then pcall(G.StopPlayerSpectate, false) end
 	for _, c in ipairs(Connections) do
 		c:Disconnect()
