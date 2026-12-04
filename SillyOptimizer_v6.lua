@@ -2691,6 +2691,7 @@ local function register(opt)
 	G.Stat[opt.id] = { items = 0, failed = 0, ok = nil }
 	G.Watchers[opt.id] = {}
 	if opt.classes then
+		opt.rulesByClass = {}
 		table.insert(G.ClassOptions, opt)
 	end
 end
@@ -5198,8 +5199,17 @@ Hooks.reapply = function(opt)
 end
 
 local function applyClassRules(inst, opt)
-	for _, r in ipairs(opt.classes) do
-		if inst:IsA(r[1]) and not (r.skip and r.skip(inst)) and not inst:GetAttribute("SillyFx") then
+	local className = inst.ClassName
+	local rules = opt.rulesByClass[className]
+	if not rules then
+		rules = {}
+		for _, rule in ipairs(opt.classes) do
+			if inst:IsA(rule[1]) then table.insert(rules, rule) end
+		end
+		opt.rulesByClass[className] = rules
+	end
+	for _, r in ipairs(rules) do
+		if not (r.skip and r.skip(inst)) and not inst:GetAttribute("SillyFx") then
 			local props = r[2]
 			if type(props) == "function" then
 				local ok, res = pcall(props, inst)
@@ -5266,6 +5276,7 @@ local function scan(optList)
 	end
 	task.spawn(function()
 		local n = 0
+		local sliceStart = os.clock()
 		for _, root in ipairs(scanRoots()) do
 			local ok, desc = pcall(root.GetDescendants, root)
 			if ok then
@@ -5274,13 +5285,14 @@ local function scan(optList)
 						return
 					end
 					for _, opt in ipairs(optList) do
-						if Active[opt.id] then
+						if Active[opt.id] and G.Scanning[opt.id] == my then
 							applyClassRules(inst, opt)
 						end
 					end
 					n += 1
-					if n % 1200 == 0 then
+					if n % 32 == 0 and os.clock() - sliceStart >= 0.001 then
 						task.wait()
+						sliceStart = os.clock()
 					end
 				end
 			end
@@ -5527,12 +5539,22 @@ applyPreset = function(p)
 		for _, id in ipairs(p.list) do
 			inList[id] = true
 		end
-		setChoice(G.ById.quality, p.quality)
+		-- Não elevar uma qualidade fixa que já era inferior à do preset.
+		local ok, original = pcall(function()
+			local rendering = settings().Rendering
+			local saved = G.Saved.quality[rendering]
+			return (saved and saved.QualityLevel or rendering.QualityLevel).Value
+		end)
+		if ok and original > 0 and original < p.quality then
+			inList.quality = false
+		else
+			setChoice(G.ById.quality, p.quality)
+		end
 	end
 	local map = {}
 	for _, opt in ipairs(OPTIONS) do
-		if opt.manualOnly then
-			-- Acessórios e animações são decisões manuais do jogador; presets gráficos não os alteram.
+		if opt.manualOnly or opt.id == "fps_unlock" then
+			-- Preservar as opções manuais e o limite de FPS escolhido pelo usuário.
 			map[opt.id] = Active[opt.id] == true
 		else
 			map[opt.id] = inList[opt.id] == true and not opt.locked
