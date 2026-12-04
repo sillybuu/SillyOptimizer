@@ -1881,53 +1881,71 @@ end
 local Splash = {}
 Ext.run(function()
 	local overlay = make("Frame", {
-		Name = "Splash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Black,
+		Name = "Splash", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.White,
 		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 50, Parent = Gui,
+	})
+	make("UIGradient", {
+		Rotation = 66, Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, C.Surface2:Lerp(C.Salmon, 0.24)),
+			ColorSequenceKeypoint.new(0.5, C.Bg), ColorSequenceKeypoint.new(1, C.Surface),
+		}), Parent = overlay,
 	})
 	local card = make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -36, 0, 228), BackgroundColor3 = C.White,
-		BorderSizePixel = 0, Parent = overlay,
-	}, {
-		make("UISizeConstraint", { MaxSize = Vector2.new(420, 228) }),
-		corner(24), stroke(C.Stroke:Lerp(C.Salmon, 0.24), 1, 0.08),
-		make("UIGradient", {
-			Rotation = 32, Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, C.Surface2:Lerp(C.Salmon, 0.16)),
-				ColorSequenceKeypoint.new(0.52, C.Surface), ColorSequenceKeypoint.new(1, C.Bg),
-			}),
-		}),
-	})
+		Size = UDim2.new(1, -36, 0, 320), BackgroundTransparency = 1, Parent = overlay,
+	}, { make("UISizeConstraint", { MaxSize = Vector2.new(420, 320) }) })
 	local scale = make("UIScale", { Scale = 1, Parent = card })
 	local function fit()
-		scale.Scale = math.min(1, math.max(0.1, (viewportSize().Y - 24) / 228))
+		scale.Scale = math.min(1, math.max(0.1, (viewportSize().Y - 24) / 320))
 	end
 	fit()
 	overlay:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
-	local logo = brandTile(card, 54, 16, 31)
-	logo.Position = UDim2.fromOffset(25, 23)
+	local center = UDim2.new(0.5, 0, 0, 94)
+	local function disc(size, color, transparency, edgeColor, edgeTransparency)
+		return make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = center, Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = color, BackgroundTransparency = transparency, BorderSizePixel = 0, Parent = card,
+		}, { corner("full"), stroke(edgeColor, 1, edgeTransparency) })
+	end
+	local orbit = disc(160, C.Surface, 1, C.Salmon, 0.78)
+	disc(130, C.Surface2, 0.82, C.Salmon, 0.65)
+	local core = disc(100, C.White, 0, C.Peach, 0.28)
+	make("UIGradient", { Rotation = 55, Color = ColorSequence.new(C.Surface2:Lerp(C.Salmon, 0.35), C.Bg), Parent = core })
+	local star = sparkleShape(core, 55, C.Peach)
+	star.Position = UDim2.fromScale(0.48, 0.51)
+	sparkleShape(core, 18, C.Salmon).Position = UDim2.fromScale(0.72, 0.29)
+	sparkleShape(core, 13, C.Salmon).Position = UDim2.fromScale(0.27, 0.72)
+	local satellite = sparkleShape(orbit, 17, C.Peach)
+	satellite.Position = UDim2.fromScale(0.9, 0.2)
+	local pulse = make("UIScale", { Parent = star })
+	local motion = {}
+	local function animate(target, duration, reverse, properties)
+		local animation = TweenService:Create(target, TweenInfo.new(duration, reverse and EASE.Sine or EASE.Linear, DIR.InOut, -1, reverse), properties)
+		table.insert(motion, animation)
+		animation:Play()
+	end
+	text({
+		Text = "Silly Optimizer", Font = F.Heavy, TextSize = 32, TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(0, 184), Size = UDim2.new(1, 0, 0, 44), Parent = card,
+	})
 	text({
 		Text = "v" .. VERSION, Font = F.Semi, TextSize = 12, TextColor3 = C.Sub,
-		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -26, 0, 25), Size = UDim2.fromOffset(70, 20), Parent = card,
-	})
-	text({
-		Text = "Silly Optimizer", Font = F.Heavy, TextSize = 32,
-		Position = UDim2.fromOffset(24, 85), Size = UDim2.new(1, -48, 0, 45), Parent = card,
+		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, 230),
+		Size = UDim2.new(1, 0, 0, 20), Parent = card,
 	})
 	local status = text({
-		Text = "Preparando?", Font = F.Reg, TextSize = 14, TextColor3 = C.Sub,
-		Position = UDim2.fromOffset(26, 150), Size = UDim2.new(1, -110, 0, 34),
+		Text = "Preparando...", Font = F.Reg, TextSize = 14, TextColor3 = C.Sub,
+		Position = UDim2.fromOffset(26, 260), Size = UDim2.new(1, -110, 0, 34),
 		TextWrapped = true, Parent = card,
 	})
 	local pct = text({
 		Text = "0%", Font = F.Bold, TextSize = 16, TextColor3 = C.Salmon,
 		TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -26, 0, 150), Size = UDim2.fromOffset(58, 34), Parent = card,
+		Position = UDim2.new(1, -26, 0, 260), Size = UDim2.fromOffset(58, 34), Parent = card,
 	})
 	local rail = make("Frame", {
-		Position = UDim2.fromOffset(26, 195), Size = UDim2.new(1, -52, 0, 6),
+		Position = UDim2.fromOffset(26, 301), Size = UDim2.new(1, -52, 0, 6),
 		BackgroundColor3 = C.Surface2:Lerp(C.Text, 0.12), BorderSizePixel = 0, Parent = card,
 	}, { corner("full") })
 	local fill = make("Frame", {
@@ -1936,17 +1954,26 @@ Ext.run(function()
 	}, { corner("full"), make("UIGradient", { Color = G.BRAND }) })
 
 	function Splash.start()
+		if not Prefs.reduceMotion then
+			animate(orbit, 8, false, { Rotation = 360 })
+			animate(pulse, 0.9, true, { Scale = 1.18 })
+		end
 		card.Position = UDim2.new(0.5, 0, 0.5, 10)
-		tween(overlay, 0.24, { BackgroundTransparency = 0.35 })
+		tween(overlay, 0.24, { BackgroundTransparency = 0.08 })
 		tween(card, 0.32, { Position = UDim2.fromScale(0.5, 0.5) })
 	end
 
 	function Splash.step(msg, p)
 		if Destroyed then return end
+		if p < 1 then
+			local angle = p * math.pi * 3
+			twinkle(card, center + UDim2.fromOffset(math.cos(angle) * 94, math.sin(angle) * 54),
+				{ size = 16, rise = 13, color = C.Peach })
+		end
 		status.Text = T(msg)
 		pct.Text = math.floor(p * 100 + 0.5) .. "%"
 		tween(fill, 0.16, { Size = UDim2.fromScale(p, 1) })
-		task.wait() -- Permite exibir a etapa antes do pr?ximo trabalho s?ncrono.
+		task.wait()
 	end
 
 	function Splash.finish()
@@ -1954,7 +1981,9 @@ Ext.run(function()
 		Splash.step("Tudo pronto", 1)
 		if Destroyed then return end
 		if Prefs.reduceMotion then overlay:Destroy(); return end
-		task.delay(0.18, function()
+		burst(card, center, 8, 76)
+		task.delay(0.38, function()
+			for _, animation in ipairs(motion) do animation:Cancel() end
 			if not overlay.Parent then return end
 			tween(overlay, 0.20, { BackgroundTransparency = 1 })
 			tween(card, 0.20, { Position = UDim2.new(0.5, 0, 0.5, -6) })
