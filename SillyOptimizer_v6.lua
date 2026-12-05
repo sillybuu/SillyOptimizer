@@ -14705,6 +14705,17 @@ Ext.run(function()
 		end
 		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
 		local visualHead
+		local headFailed=false
+		local sameHeadGeometry=sameBodyPart(sourceHead,head)
+		-- Classic Part heads can replace their purely visual SpecialMesh without
+		-- replacing the physical Head, changing its size or touching the neck.
+		local classicMeshSwap=not sameHeadGeometry and head and sourceHead
+			and head:IsA("Part") and sourceHead:IsA("Part")
+			and (head.Size-sourceHead.Size).Magnitude<=0.025 and head.Shape==sourceHead.Shape
+			and not head:FindFirstChildWhichIsA("FaceControls",true) and not sourceHead:FindFirstChildWhichIsA("FaceControls",true)
+			and not head:FindFirstChildWhichIsA("WrapTarget",true) and not sourceHead:FindFirstChildWhichIsA("WrapTarget",true)
+			and (head:FindFirstChildOfClass("SpecialMesh")~=nil or sourceHead:FindFirstChildOfClass("SpecialMesh")~=nil)
+		local nativeHead=sameHeadGeometry or classicMeshSwap
 		local prepared,skipped,surfaceFailures={},0,{}
 		local categories={}
 		-- Não misturar o rosto original com a nova cabeça. Identificar apenas
@@ -14744,7 +14755,9 @@ Ext.run(function()
 		local function canReplace(inst)
 			-- A maquiagem/peça facial antiga não deve ficar sobre a nova face,
 			-- mesmo se o corpo completo for incompatível. O reset a restaura.
-			if facialAccessory(inst) and not surfaceFailures[head] and (visualHead or sameBodyPart(sourceHead,head)) then return true end
+			if facialAccessory(inst) then
+				return not headFailed and not surfaceFailures[head] and (visualHead~=nil or nativeHead)
+			end
 			if inst:IsA("Accoutrement") and layered(inst) and not exactBody then return false end
 			local entry=categories[category(inst)]
 			return not entry or entry.wanted==0 or entry.ready>0
@@ -14753,7 +14766,7 @@ Ext.run(function()
 			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
 		end
 		local function copy(inst)
-			local ok,clone=pcall(function() return inst:Clone() end)
+			local ok,clone=pcall(Ext.copyAvatarSnapshot,inst)
 			if not ok or not clone then return nil end
 			for _,d in ipairs(clone:GetDescendants()) do
 				if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then d:Destroy() end
@@ -14778,7 +14791,7 @@ Ext.run(function()
 			-- Preservar a posição facial observada, inclusive ajustes de UGC,
 			-- quando a malha da cabeça é a mesma ou foi copiada integralmente.
 			if sourceHead and head and sourceHead:IsA("BasePart") and head:IsA("BasePart") and nativePart==sourceHead
-				and (visualHead or (facialAccessory(inst) and not layered(inst) and sameBodyPart(sourceHead,head))) then
+				and (visualHead or (not layered(inst) and nativeHead)) then
 				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
 			end
 			if not body and nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
@@ -14834,17 +14847,25 @@ Ext.run(function()
 		end
 		local function copySurfaces(from,dest)
 			return from:IsA("BasePart") and bodyRegion(from.Name)
-				and not (visualHead and from==sourceHead) and sameBodyPart(from,dest)
+				and not ((visualHead or headFailed) and from==sourceHead)
+				and ((from==sourceHead and dest==head and nativeHead) or sameBodyPart(from,dest))
 		end
 		local ok,err=pcall(function()
 			-- Dynamic faces are part of their head mesh, not necessarily a Decal.
 			-- Keep the actual character head and neck intact; reuse the original
 			-- cosmetic-head support only when a direct surface copy is insufficient.
 			if head and sourceHead and head:IsA("BasePart") and sourceHead:IsA("BasePart") then
-				local needsHead=not sameBodyPart(sourceHead,head)
-					or sourceHead:FindFirstChildWhichIsA("FaceControls",true)~=nil
-					or head:FindFirstChildWhichIsA("FaceControls",true)~=nil
-				if needsHead then
+				-- Keep the genuine Head when the mesh and cage already match, even
+				-- for dynamic heads. Renaming a head can change decal projection.
+				-- A replacement with native facial decal projection is not safe
+				-- on a different rig: preserve that category instead of stretching it.
+				local needsHead=not nativeHead
+				local hasFaceLayers=sourceHead:FindFirstChildWhichIsA("Decal",true)~=nil
+					or sourceHead:FindFirstChildWhichIsA("Texture",true)~=nil
+				if needsHead and hasFaceLayers then
+					headFailed=true; skipped+=1
+					warn("[Silly Hub / Skin Cloner / Rosto] Malha incompatível com projeção facial nativa; cabeça preservada.")
+				elseif needsHead then
 					visualHead=copy(sourceHead)
 					if visualHead and transferCount(visualHead)~=transferCount(sourceHead) then
 						visualHead:Destroy(); visualHead=nil; surfaceFailures[head]=true
@@ -14860,9 +14881,9 @@ Ext.run(function()
 						visualHead.LocalTransparencyModifier=0; visualHead.CFrame=head.CFrame
 						local weld=Instance.new("Weld")
 						weld.Part0=head; weld.Part1=visualHead; weld.Parent=visualHead
-					else skipped+=1 end
+					else headFailed=true; skipped+=1 end
 				end
-			end
+			else headFailed=true end
 			for _,inst in ipairs(source:GetChildren()) do
 				if clothing(inst) or inst:IsA("Accoutrement") then
 					local entry=categoryState(inst)
@@ -14870,12 +14891,16 @@ Ext.run(function()
 					local clone
 					local accepted,reason=pcall(function()
 						if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then return false end
+						if headFailed and facialAccessory(inst) then return false end
+						-- A single BodyColors controller is constructed from observed
+						-- part colors below, not from a possibly stale profile value.
+						if inst:IsA("BodyColors") or inst:IsA("Skin") then return true end
 						clone=copy(inst)
 						if not clone then return false end
 						return not inst:IsA("Accoutrement") or prepareAccessory(inst,clone)
 					end)
 					if accepted and reason then
-						prepared[#prepared+1]={inst=clone,parent=char}; entry.ready+=1
+						if clone then prepared[#prepared+1]={inst=clone,parent=char,facial=facialAccessory(inst)} end; entry.ready+=1
 					else
 						if clone then pcall(function() clone:Destroy() end) end
 						skipped+=1
@@ -14888,7 +14913,8 @@ Ext.run(function()
 				local dest=char:FindFirstChild(from.Name)
 				if copySurfaces(from,dest) then
 					for _,inst in ipairs(from:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then
+						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest))
+							or (from==sourceHead and classicMeshSwap and inst:IsA("SpecialMesh")) then
 							local clone=copy(inst)
 							if clone and from==sourceHead and transferCount(clone)~=transferCount(inst) then
 								clone:Destroy(); clone=nil
@@ -14900,6 +14926,7 @@ Ext.run(function()
 			end
 		end)
 		if not ok then cleanPrepared(); return false,tostring(err) end
+		if head and surfaceFailures[head] then headFailed=true end
 		if Destroyed or hum~=localHum() then cleanPrepared(); return false,"Avatar indisponível neste executor" end
 		
 		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={},animationChanges={}}
@@ -14920,15 +14947,41 @@ Ext.run(function()
 				end
 			end
 			local regionParts={}
+			local regionPriority={Head="Head",Torso="UpperTorso",LeftArm="LeftUpperArm",RightArm="RightUpperArm",LeftLeg="LeftUpperLeg",RightLeg="RightUpperLeg"}
 			for _,part in ipairs(source:GetChildren()) do
-				if part:IsA("BasePart") then local key=region(part.Name); if key and not regionParts[key] then regionParts[key]=part end end
+				if part:IsA("BasePart") then
+					local key=region(part.Name)
+					if key and (not regionParts[key] or part.Name==regionPriority[key]) then regionParts[key]=part end
+				end
 			end
+			-- Snapshot every color before detaching or parenting color controllers.
+			local desiredColors={}
 			for _,inst in ipairs(char:GetChildren()) do
 				if inst:IsA("BasePart") and bodyRegion(inst.Name) then
+					state.colors[#state.colors+1]={inst=inst,color=inst.Color}
 					local from=source:FindFirstChild(inst.Name) or regionParts[region(inst.Name)]
-					if from and from:IsA("BasePart") then state.colors[#state.colors+1]={inst=inst,color=inst.Color}; inst.Color=from.Color end
+					desiredColors[inst]=(inst==head and headFailed) and inst.Color or (from and from:IsA("BasePart") and from.Color or inst.Color)
+				end
+			end
+			local newColors=Instance.new("BodyColors")
+			state.added[#state.added+1]=newColors
+			local colorKeys={"Head","Torso","LeftArm","RightArm","LeftLeg","RightLeg"}
+			for _,key in ipairs(colorKeys) do
+				local part=regionParts[key]
+				local dest=key=="Head" and head or char:FindFirstChild(regionPriority[key])
+				if not dest then
+					local classicName=({Torso="Torso",LeftArm="Left Arm",RightArm="Right Arm",LeftLeg="Left Leg",RightLeg="Right Leg"})[key]
+					if classicName then dest=char:FindFirstChild(classicName) end
+				end
+				local color=part and part.Color or (dest and dest:IsA("BasePart") and dest.Color)
+				if key=="Head" and headFailed and head then color=head.Color end
+				if color then newColors[key.."Color3"]=color end
+			end
+			for _,inst in ipairs(char:GetChildren()) do
+				if inst:IsA("BodyColors") or inst:IsA("Skin") then detach(inst)
 				elseif (clothing(inst) or inst:IsA("Accoutrement")) and canReplace(inst) then detach(inst) end
 			end
+			newColors.Parent=char
 			if visualHead then
 				state.hidden[#state.hidden+1]={inst=head,transparency=head.Transparency}
 				head.Transparency=1
@@ -14948,9 +15001,12 @@ Ext.run(function()
 				if copySurfaces(from,dest) and not surfaceFailures[dest] then
 					-- Alguns rostos UGC escondem a cabeça base. Copiar a visibilidade
 					-- junto das texturas, sem alterar juntas ou tamanho físico.
-					if from==sourceHead then copyProperty(dest,from,"Transparency") end
+					if from==sourceHead then
+						for _,key in ipairs({"Transparency","Material","MaterialVariant","Reflectance"}) do copyProperty(dest,from,key) end
+					end
 					for _,inst in ipairs(dest:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then detach(inst) end
+						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest))
+							or (from==sourceHead and classicMeshSwap and inst:IsA("SpecialMesh")) then detach(inst) end
 					end
 					if sameBodyPart(from,dest) and dest:IsA("MeshPart") then
 						local supported=pcall(function() return dest.TextureContent,from.TextureContent end)
@@ -14961,12 +15017,16 @@ Ext.run(function()
 				end
 			end
 			for _,record in ipairs(prepared) do
-				if surfaceFailures[record.parent] then record.inst:Destroy()
+				if surfaceFailures[record.parent] or (headFailed and record.facial) then record.inst:Destroy()
 				else
 					state.added[#state.added+1]=record.inst
 					record.inst.Parent=record.parent
 				end
 			end
+			-- Color controllers can repaint the rig on insertion. The final
+			-- assignment uses the observed colors, including per-part differences.
+			for part,color in pairs(desiredColors) do part.Color=color end
+			if visualHead then visualHead.Color=sourceHead.Color end
 		end)
 		if not ok then
 			cleanPrepared()
