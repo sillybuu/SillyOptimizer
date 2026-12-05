@@ -7100,13 +7100,52 @@ function Ext.buildMotif(page, tab, compactPage)
 	return m, scale, motifs
 end
 
--- Cabeçalho original das páginas: faixa colorida integral, sem cartão ou ícone encaixotado.
+local function softenHeaderMotif(motif, tab, compactPage)
+	if not motif then return 0 end
+	local size
+	if tab.id == "universal" then
+		size = Env.touch and 58 or 74
+	elseif compactPage or G.compactHeader(tab.id) then
+		size = Env.touch and 58 or 76
+	else
+		size = Env.touch and 64 or 88
+	end
+	motif.Size = UDim2.fromOffset(size, size)
+	motif.BackgroundTransparency = 1
+	local outerStroke = motif:FindFirstChildOfClass("UIStroke")
+	if outerStroke then outerStroke.Transparency = 1 end
+	local outerCorner = motif:FindFirstChildOfClass("UICorner")
+	if outerCorner then outerCorner.CornerRadius = UDim.new(0, math.floor(size * 0.28)) end
+	for _, desc in ipairs(motif:GetDescendants()) do
+		if desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
+			desc.ImageTransparency = math.max(desc.ImageTransparency, 0.66)
+		elseif desc:IsA("Frame") and desc ~= motif then
+			desc.BackgroundTransparency = math.max(desc.BackgroundTransparency, 0.58)
+		elseif desc:IsA("UIStroke") then
+			desc.Transparency = math.max(desc.Transparency, 0.84)
+		end
+	end
+	return size
+end
+
+local function headerRightLayout(topOffset, motifSize, compact)
+	local rightPad = Env.touch and 12 or 20
+	local gap = Env.touch and 10 or 14
+	local titleW = Env.touch and (compact and 158 or 176) or (compact and 222 or 252)
+	local subW = Env.touch and (compact and 220 or 250) or (compact and 320 or 360)
+	return {
+		motifPos = UDim2.new(1, -rightPad, 0, math.max(0, topOffset - 2)),
+		titlePos = UDim2.new(1, -(motifSize + rightPad + gap + titleW), 0, topOffset + (compact and 0 or 2)),
+		titleSize = UDim2.fromOffset(titleW, compact and 24 or 28),
+		subPos = UDim2.new(1, -(motifSize + rightPad + gap + subW), 0, topOffset + (compact and 22 or 28)),
+		subSize = UDim2.fromOffset(subW, compact and 18 or 20),
+	}
+end
+
+-- Cabeçalho com motivo grande no topo direito para liberar espaço visual no conteúdo.
 local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPage)
-	-- A faixa de destaque acompanha a hierarquia da aba Áudio.
-	-- A navegação principal fica sobre a faixa; a navegação secundária de Configurações vem após o título.
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
 	make("Frame", {
-		-- O topo recebe o acento específico da página e desaparece gradualmente no fundo comum.
 		Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.new(1, 0, 0, topOffset + 198),
 		BackgroundColor3 = C.Surface,
@@ -7125,78 +7164,86 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPag
 		}),
 	})
 
-	if G.compactHeader(tab.id) then
-		local title = text({
-			Text = tab.title, Font = F.Heavy, TextSize = 21,
-			Position = UDim2.fromOffset(20, topOffset), Size = UDim2.new(0.38, -20, 0, G.settingsHeadH),
-			Parent = page,
-		})
-		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextWrapped = true,
-			Position = UDim2.new(0.38, 4, 0, topOffset), Size = UDim2.new(0.62, -24, 0, G.settingsHeadH), Parent = page })
-		return title, nil, nil, nil, topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
+	if tab.id == "themes" and Ext.iconIds.theme_waves then
+		make("ImageLabel", { Image = Ext.iconIds.theme_waves, ImageColor3 = headerAccent,
+			BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, topOffset + 106), Parent = page })
 	end
-	if tab.id == "themes" then
-		if Ext.iconIds.theme_waves then
-			make("ImageLabel", { Image = Ext.iconIds.theme_waves, ImageColor3 = headerAccent,
-				BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, topOffset + 106), Parent = page })
-		end
-		text({ Text = tab.kicker, Font = F.Bold, TextSize = 12, TextColor3 = headerAccent,
-			Position = UDim2.fromOffset(22, topOffset + 9), Size = UDim2.new(1, -44, 0, 19), Parent = page })
-		local title = text({ Text = tab.title, Font = F.Heavy, TextSize = 28,
-			Position = UDim2.fromOffset(22, topOffset + 29), Size = UDim2.new(1, -44, 0, 36), Parent = page })
-		text({ Text = tab.sub, TextSize = 13, TextColor3 = C.Sub,
-			Position = UDim2.fromOffset(22, topOffset + 67), Size = UDim2.new(1, -44, 0, 20), Parent = page })
-		make("Frame", { Position = UDim2.fromOffset(22, topOffset + 94), Size = UDim2.fromOffset(46, 4),
-			BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = page },
-			{ corner("full"), make("UIGradient", { Color = G.BRAND }) })
-		return title, nil, nil, nil, topOffset + 104
-	end
+
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab, compactPage)
+	local compact = compactPage or G.compactHeader(tab.id) or tab.id == "themes" or tab.id == "universal"
+	local motifSize = softenHeaderMotif(motif, tab, compact)
+	local bodyY
+	if G.compactHeader(tab.id) then
+		local layout = headerRightLayout(topOffset, motifSize, true)
+		motif.Position = layout.motifPos
+		local title = text({
+			Text = tab.title, Font = F.Heavy, TextSize = 21, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos, Size = layout.titleSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
+		})
+		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right, TextWrapped = false,
+			Position = layout.subPos, Size = layout.subSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		bodyY = topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
+		return title, motif, motifScale, motifParts, bodyY
+	end
+
+	if tab.id == "themes" then
+		local layout = headerRightLayout(topOffset + 18, motifSize, false)
+		motif.Position = layout.motifPos
+		text({ Text = tab.kicker, Font = F.Bold, TextSize = 12, TextColor3 = headerAccent, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 250 or 360)), 0, topOffset + 8),
+			Size = UDim2.fromOffset(Env.touch and 250 or 360, 16), Parent = page })
+		local title = text({ Text = tab.title, Font = F.Heavy, TextSize = Env.touch and 23 or 28, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 176 or 252, 34), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		text({ Text = tab.sub, TextSize = 13, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.subPos, Size = UDim2.fromOffset(Env.touch and 250 or 360, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		bodyY = topOffset + 104
+		return title, motif, motifScale, motifParts, bodyY
+	end
+
 	if tab.id == "universal" then
-		-- A primeira linha é compartilhada pela navegação Universal/Murder e pelo título.
-		-- A segunda linha contém somente as seis subabas, liberando espaço vertical.
-		local mid = G.SUBBAR_TOP + G.SUBBAR_H / 2
-		motif.AnchorPoint = Vector2.new(0,0.5)
-		motif.Position = UDim2.fromOffset(294,mid)
-		motif.BackgroundTransparency = 1
-		motif:FindFirstChildOfClass("UIStroke").Transparency = 1
-		local title = text({Text=tab.title,Font=F.Heavy,TextSize=21,
-			Position=UDim2.fromOffset(344,mid-18),Size=UDim2.fromOffset(160,36),
-			TextTruncate=Enum.TextTruncate.AtEnd,Parent=page})
-		text({Name="UniversalSubtitle",Text=tab.sub,TextSize=12,TextColor3=C.Sub,
-			Position=UDim2.fromOffset(514,mid-18),Size=UDim2.new(1,-534,0,36),
-			TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,Parent=page})
-		return title,motif,motifScale,motifParts,G.universalBodyY
+		local uniTop = G.SUBBAR_TOP + 2
+		local layout = headerRightLayout(uniTop, motifSize, true)
+		motif.Position = layout.motifPos
+		local title = text({Text = tab.title, Font = F.Heavy, TextSize = 21, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 156 or 220, 24),
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page})
+		text({Name = "UniversalSubtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 240 or 330)), 0, uniTop + 22),
+			Size = UDim2.fromOffset(Env.touch and 240 or 330, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page})
+		return title, motif, motifScale, motifParts, G.universalBodyY
 	end
+
 	if compactPage then
-		-- Cabeçalhos compactos das demais páginas permanecem inalterados.
-		motif.Position = UDim2.new(1,-22,0,topOffset+1)
-		local title = text({ Text=tab.title, Font=F.Heavy, TextSize=23,
-			Position=UDim2.fromOffset(22,topOffset), Size=UDim2.new(1,-86,0,28),
-			TextTruncate=Enum.TextTruncate.AtEnd, Parent=page })
-		text({ Name=tab.id=="universal" and "UniversalSubtitle" or "Subtitle", Text=tab.sub, TextSize=12, TextColor3=C.Sub,
-			Position=UDim2.fromOffset(22,topOffset+29), Size=UDim2.new(1,-86,0,16),
-			TextTruncate=Enum.TextTruncate.AtEnd, Parent=page })
-		local bodyY = tab.id=="universal" and G.universalBodyY or topOffset+G.compactHeadH
-		return title,motif,motifScale,motifParts,bodyY
+		local layout = headerRightLayout(topOffset, motifSize, true)
+		motif.Position = layout.motifPos
+		local title = text({ Text = tab.title, Font = F.Heavy, TextSize = 23, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos, Size = layout.titleSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		text({ Name = tab.id == "universal" and "UniversalSubtitle" or "Subtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.subPos, Size = layout.subSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		bodyY = tab.id == "universal" and G.universalBodyY or topOffset + G.compactHeadH
+		return title, motif, motifScale, motifParts, bodyY
 	end
-	motif.Position = UDim2.new(1, -24, 0, topOffset + 18)
+
+	local layout = headerRightLayout(topOffset + 34, motifSize, false)
+	motif.Position = layout.motifPos
 	text({
 		Name = "TextLabel",
 		Text = tab.kicker,
 		Font = F.Bold,
 		TextSize = 11,
 		TextColor3 = headerAccent,
-		Position = UDim2.fromOffset(24, topOffset + 22),
-		Size = UDim2.new(1, -180, 0, 14),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 250 or 360)), 0, topOffset + 18),
+		Size = UDim2.fromOffset(Env.touch and 250 or 360, 14),
 		Parent = page,
 	})
 	local titleLabel = text({
 		Text = tab.title,
 		Font = F.Heavy,
 		TextSize = 25,
-		Position = UDim2.fromOffset(24, topOffset + 38),
-		Size = UDim2.new(1, -170, 0, 30),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = layout.titlePos,
+		Size = layout.titleSize,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
@@ -7205,8 +7252,9 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPag
 		Text = tab.sub,
 		TextSize = 13,
 		TextColor3 = C.Sub,
-		Position = UDim2.fromOffset(24, topOffset + 68),
-		Size = UDim2.new(1, -60, 0, 16),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = layout.subPos,
+		Size = UDim2.fromOffset(Env.touch and 250 or 360, 18),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
@@ -7852,9 +7900,32 @@ function Ext.subBar(cfg)
 			Position = UDim2.fromOffset(labelStart, 0), Size = UDim2.new(1, -labelInset, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = b,
 		})
-		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent }
+		local pressScale = make("UIScale", { Parent = b })
+		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent, scale = pressScale }
 		b.Activated:Connect(function()
 			if cfg.onChange then cfg.onChange(i) end
+		end)
+		b.MouseEnter:Connect(function()
+			if api.index ~= i then
+				tween(pressScale, 0.14, { Scale = 1.018 })
+			end
+		end)
+		b.MouseLeave:Connect(function()
+			tween(pressScale, 0.18, { Scale = 1 })
+		end)
+		b.InputBegan:Connect(function(input)
+			if isPress(input) then
+				tween(pressScale, 0.10, { Scale = 0.982 }, EASE.Quad)
+			end
+		end)
+		b.InputEnded:Connect(function(input)
+			if isPress(input) then
+				tween(pressScale, 0.22, { Scale = api.index == i and 1 or 1.018 }, EASE.Back)
+				task.delay(0.12, function()
+					if Destroyed or not b.Parent then return end
+					tween(pressScale, 0.14, { Scale = 1 })
+				end)
+			end
 		end)
 		x += w
 	end
