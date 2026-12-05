@@ -14402,6 +14402,8 @@ Ext.run(function()
 				if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
 			end
 		end
+		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
+		local visualHead
 		local prepared,skipped={},0
 		local rigidWanted,rigidPrepared=0,0
 		local function cleanPrepared()
@@ -14430,13 +14432,22 @@ Ext.run(function()
 				if weld.Part0==originalHandle then nativePart,c0,c1=weld.Part1,weld.C1,weld.C0
 				elseif weld.Part1==originalHandle then nativePart,c0,c1=weld.Part0,weld.C0,weld.C1 end
 			end
-			if nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
+			-- Use the captured head-relative transform for accessories on a copied visual head.
+			if visualHead and nativePart==sourceHead and sourceHead and head then
+				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
+			end
+			if not body and nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
 				local candidate=char:FindFirstChild(nativePart.Name)
 				if candidate and candidate:IsA("BasePart") and sameBodyPart(nativePart,candidate) then body=candidate end
 			end
 			if not body then
 				for _,attachment in ipairs(handle:GetChildren()) do
 					if attachment:IsA("Attachment") then
+						local fitting=visualHead and visualHead:FindFirstChild(attachment.Name)
+						if fitting and fitting:IsA("Attachment") and head then
+							body,c0,c1=head,fitting.CFrame,attachment.CFrame
+							break
+						end
 						for _,part in ipairs(char:GetChildren()) do
 							if part:IsA("BasePart") and bodyRegion(part.Name) then
 								local match=part:FindFirstChild(attachment.Name)
@@ -14449,6 +14460,9 @@ Ext.run(function()
 						if body then break end
 					end
 				end
+			end
+			if not body and inst:IsA("Hat") and sourceHead and head and sourceHead:IsA("BasePart") and head:IsA("BasePart") then
+				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
 			end
 			if not body then return false end
 			local oldCF=handle.CFrame
@@ -14473,14 +14487,34 @@ Ext.run(function()
 			joint.Name="AccessoryWeld"; joint.Part0=body; joint.Part1=handle; joint.C0=c0; joint.C1=c1; joint.Parent=handle
 			return true
 		end
-		local function classicFace(from,dest)
-			return from and dest and from.Name=="Head" and dest.Name=="Head"
-				and from:IsA("BasePart") and dest:IsA("BasePart")
-				and not from:FindFirstChildWhichIsA("FaceControls",true)
-				and not dest:FindFirstChildWhichIsA("FaceControls",true)
-				and from:FindFirstChildWhichIsA("Decal")~=nil
+		local function copySurfaces(from,dest)
+			return from:IsA("BasePart") and bodyRegion(from.Name)
+				and not (visualHead and from==sourceHead) and sameBodyPart(from,dest)
 		end
 		local ok,err=pcall(function()
+			-- Dynamic faces are part of their head mesh, not necessarily a Decal.
+			-- Keep the actual character head and neck intact; reuse the original
+			-- cosmetic-head support only when a direct surface copy is insufficient.
+			if head and sourceHead and head:IsA("BasePart") and sourceHead:IsA("BasePart") then
+				local needsHead=not sameBodyPart(sourceHead,head)
+					or sourceHead:FindFirstChildWhichIsA("FaceControls",true)~=nil
+					or head:FindFirstChildWhichIsA("FaceControls",true)~=nil
+				if needsHead then
+					visualHead=copy(sourceHead)
+					if visualHead then
+						prepared[#prepared+1]={inst=visualHead,parent=char}
+						visualHead.Name="SillyCloneHead"
+						visualHead:SetAttribute("SillyCosmeticHead",true)
+						for _,d in ipairs(visualHead:GetDescendants()) do
+							if d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") or d:IsA("BasePart") or d:IsA("Sound") then d:Destroy() end
+						end
+						visualHead.Anchored=false; visualHead.CanCollide=false; visualHead.CanTouch=false; visualHead.CanQuery=false; visualHead.Massless=true
+						visualHead.LocalTransparencyModifier=0; visualHead.CFrame=head.CFrame
+						local weld=Instance.new("Weld")
+						weld.Part0=head; weld.Part1=visualHead; weld.Parent=visualHead
+					else skipped+=1 end
+				end
+			end
 			for _,inst in ipairs(source:GetChildren()) do
 				if clothing(inst) or inst:IsA("Accoutrement") then
 					if inst:IsA("Accoutrement") and not layered(inst) then rigidWanted+=1 end
@@ -14500,7 +14534,7 @@ Ext.run(function()
 			-- Copiar as superfícies reais, não o rosto padrão de uma descrição.
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
-				if from:IsA("BasePart") and bodyRegion(from.Name) and (sameBodyPart(from,dest) or classicFace(from,dest)) then
+				if copySurfaces(from,dest) then
 					for _,inst in ipairs(from:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then
 							local clone=copy(inst)
@@ -14542,6 +14576,13 @@ Ext.run(function()
 					if from and from:IsA("BasePart") then state.colors[#state.colors+1]={inst=inst,color=inst.Color}; inst.Color=from.Color end
 				elseif clothing(inst) or (inst:IsA("Accoutrement") and (exactBody or not layered(inst))) then detach(inst) end
 			end
+			if visualHead then
+				state.hidden[#state.hidden+1]={inst=head,transparency=head.Transparency}
+				head.Transparency=1
+				for _,inst in ipairs(head:GetChildren()) do
+					if inst:IsA("Decal") or inst:IsA("Texture") then detach(inst) end
+				end
+			end
 			local function copyProperty(dest,from,key)
 				local read,old,new=pcall(function() return dest[key],from[key] end)
 				if read and old~=new then
@@ -14551,11 +14592,14 @@ Ext.run(function()
 			end
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
-				if from:IsA("BasePart") and bodyRegion(from.Name) and (sameBodyPart(from,dest) or classicFace(from,dest)) then
+				if copySurfaces(from,dest) then
 					for _,inst in ipairs(dest:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then detach(inst) end
 					end
-					if sameBodyPart(from,dest) and dest:IsA("MeshPart") then copyProperty(dest,from,"TextureID") end
+					if sameBodyPart(from,dest) and dest:IsA("MeshPart") then
+						local supported=pcall(function() return dest.TextureContent,from.TextureContent end)
+						copyProperty(dest,from,supported and "TextureContent" or "TextureID")
+					end
 					local dm,fm=dest:FindFirstChildOfClass("SpecialMesh"),from:FindFirstChildOfClass("SpecialMesh")
 					if sameBodyPart(from,dest) and dm and fm then copyProperty(dm,fm,"TextureId"); copyProperty(dm,fm,"VertexColor") end
 				end
