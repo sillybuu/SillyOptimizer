@@ -7761,6 +7761,7 @@ function Ext.subBar(cfg)
 	for i, it in ipairs(cfg.items) do
 		local w = i == 1 and activeW or compactW
 		local b = make("TextButton", {
+			Name = it.id == "animations" and "AnimationsTab" or "SubTab"..i,
 			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
 			BackgroundColor3 = C.Surface2, Position = UDim2.fromOffset(x, 0),
 			Size = UDim2.fromOffset(w, h), ZIndex = 2, Parent = f,
@@ -14149,8 +14150,8 @@ Ext.run(function()
 		end
 	end
 	paint=function()
-		if mode==6 and motionPage then
-			if motionVisible() then motionPage.refresh(appearanceRevision) else stage.set(nil) end
+		if mode==6 then
+			if motionPage and motionVisible() then motionPage.refresh(appearanceRevision) else stage.set(nil) end
 			return
 		end
 		if not visible() then stage.set(nil); return end
@@ -14401,13 +14402,28 @@ Ext.run(function()
 	local header=G.TabUI[G.TI.universal]
 	local subtitle=page.UniversalSubtitle
 	local bar
+	local motionRow=workspaceRow()
+	motionRow.Name="AnimationsPage"
+	local motionError
+	local function mountMotionPage()
+		if motionPage then return true end
+		motionRow:ClearAllChildren()
+		local ok,result=pcall(Ext.buildMotionPage,motionRow,surface,stage,skinAccent,motionVisible)
+		if ok and type(result)=="table" then
+			motionPage=result
+			motionError=nil
+			return true
+		end
+		motionRow:ClearAllChildren()
+		motionError=tostring(result)
+		warn("[Silly Hub / Animations] "..motionError)
+		text({Text=T("Não foi possível carregar").."\n"..motionError,TextSize=13,TextWrapped=true,
+			TextColor3=C.Warn,Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,Parent=motionRow})
+		return false
+	end
 	local function show(k)
 		mode=k
-		if k==6 and not motionPage then
-			stage.set(nil)
-			motionPage=Ext.buildMotionPage(workspaceRow(),surface,stage,skinAccent,motionVisible)
-		end
-		if motionPage then motionPage.row.Visible=k==6 end
+		motionRow.Visible=k==6
 		local skinMode=k>=4
 		body.Visible=not skinMode
 		body.ScrollingEnabled=not skinMode
@@ -14423,6 +14439,10 @@ Ext.run(function()
 			end
 		end
 		body.CanvasPosition=Vector2.zero
+		if k==6 and not motionPage then
+			stage.set(nil)
+			if not mountMotionPage() then return end
+		end
 		sync()
 	end
 	bar = Ext.subBar({
@@ -14442,6 +14462,7 @@ Ext.run(function()
 		end,
 	})
 	show(1)
+	mountMotionPage()
 end)
 
 --------------------------------------------------------------------------
@@ -15001,7 +15022,7 @@ if not FabUI.glow then
 	FabUI.glow.Position = UDim2.fromScale(0.5, 0.5)
 	FabUI.glow.ZIndex = 1
 end
--- Uma única janela real: expansão e revelação hierárquica reversíveis, sem elasticidade.
+-- Inicialização preservada; o botão flutuante usa a revelação hierárquica anterior em tempo reduzido.
 Ext.run(function()
 	local function releaseSplash()
 		local splash = G.Boot.splash
@@ -15182,7 +15203,7 @@ Ext.run(function()
 			local size=startSize:Lerp(extent,geometry)
 			local offset=start:Lerp(center,geometry)-size*0.5
 			local full=p>=split
-			-- No intro, os controles esperam a expansão; no toggle, aparecem juntos no recorte.
+			-- Tanto no intro quanto no botão, os controles aguardam o recorte e aparecem em hierarquia.
 			if geometry~=lastGeometry then
 				G.WindowClip.ClipsDescendants=not full
 				G.WindowClip.Size=UDim2.fromOffset(size.X,size.Y)
@@ -15207,7 +15228,7 @@ Ext.run(function()
 			local ok,err=pcall(function()
 				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
 				local direction=intro.opening and 1 or -1
-				local duration=first and 0.55 or (intro.opening and 0.42 or 0.24)
+				local duration=first and 1.10 or (intro.opening and 0.52 or 0.28)
 				intro.progress=math.clamp(intro.progress+direction*dt/duration,0,1)
 				paint()
 				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
@@ -15227,7 +15248,10 @@ setOpen = function(v)
 	G.openSerial += 1
 	local serial = G.openSerial
 	if not v and G.cancelWindowDrag then G.cancelWindowDrag() end
-	if Ext.skinMenuChanged then Ext.skinMenuChanged() end
+	if Ext.skinMenuChanged then
+		local ok,err=pcall(Ext.skinMenuChanged)
+		if not ok then warn("[Silly Hub / Preview] "..tostring(err)) end
+	end
 	G.Side.hideTip()
 	if G.syncMonitor then G.syncMonitor() end
 	syncLiquidGlass(v)
