@@ -12627,6 +12627,13 @@ function Ext.avatarStage(accent)
 	local wanted, key, poseConnection, idleTrack, idleAsset
 	local mouseDrag, mouseLast = false, nil
 	local touches = {}
+	local motionScroll
+	local function releaseMotionScroll()
+		if motionScroll then
+			if motionScroll.Parent then motionScroll.ScrollingEnabled=true end
+			motionScroll=nil
+		end
+	end
 	local function aim()
 		if not model or vp.AbsoluteSize.X<=0 or vp.AbsoluteSize.Y<=0 then return end
 		local aspect=vp.AbsoluteSize.X/vp.AbsoluteSize.Y
@@ -12670,12 +12677,20 @@ function Ext.avatarStage(accent)
 	end
 	vp:GetPropertyChangedSignal("AbsoluteSize"):Connect(aim)
 	vp.InputBegan:Connect(function(input)
-		if not model or (wanted and wanted.motion) then return end
+		if not model then return end
 		if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag,mouseLast=true,point(input)
-		elseif input.UserInputType==Enum.UserInputType.Touch then touches[input]=point(input) end
+		elseif input.UserInputType==Enum.UserInputType.Touch then
+			touches[input]=point(input)
+			if wanted and wanted.motion and not motionScroll then
+				local scroller=frame:FindFirstAncestorWhichIsA("ScrollingFrame")
+				if scroller and scroller.Name=="AnimationMobileLayout" and scroller.ScrollingEnabled then
+					motionScroll=scroller; scroller.ScrollingEnabled=false
+				end
+			end
+		end
 	end)
 	vp.InputChanged:Connect(function(input)
-		if not (wanted and wanted.motion) and input.UserInputType==Enum.UserInputType.MouseWheel then changeZoom(1.15^input.Position.Z) end
+		if input.UserInputType==Enum.UserInputType.MouseWheel then changeZoom(1.15^input.Position.Z) end
 	end)
 	track(UserInputService.InputChanged:Connect(function(input)
 		if not model then return end
@@ -12695,58 +12710,92 @@ function Ext.avatarStage(accent)
 	track(UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag,mouseLast=false,nil end
 		touches[input]=nil
+		if not next(touches) then releaseMotionScroll() end
 	end))
 	local motionId, motionPlaying, motionSerial = nil, true, 0
 	local motionTrack, motionAsset
+	local motionLoading=false
 	local function clearMotion()
 		motionSerial+=1
-		if motionTrack then
-			motionTrack:Stop(0)
-			motionTrack:Destroy()
-			motionTrack=nil
-		end
-		if motionAsset then motionAsset:Destroy(); motionAsset=nil end
+		motionLoading=false
+		local trackToDestroy,assetToDestroy=motionTrack,motionAsset
+		motionTrack,motionAsset=nil,nil
+		if trackToDestroy then pcall(function() trackToDestroy:Stop(0); trackToDestroy:Destroy() end) end
+		if assetToDestroy then assetToDestroy:Destroy() end
 	end
 	local function updateMotion()
 		clearMotion()
 		if not model or not wanted or not wanted.motion then return end
-		local rig, ticket, id = model, motionSerial, motionId
-		caption.Text=T("Pré-visualização")
+		local rig,ticket,id=model,motionSerial,motionId
 		if not id then caption.Text=T("Prévia indisponível"); return end
 		local hum=rig:FindFirstChildOfClass("Humanoid")
+		if not hum then caption.Text=T("Prévia indisponível"); return end
 		local animator=hum:FindFirstChildOfClass("Animator") or make("Animator",{Parent=hum})
+		-- Isolated WorldModel, independent of all live character tracks.
+		pcall(function() animator.PreferLodEnabled=false end)
+		motionLoading=true
+		caption.Text=T("Carregando...")
 		local function current()
-			return not Destroyed and model==rig and motionSerial==ticket
+			return not Destroyed and model==rig and rig.Parent==world and motionSerial==ticket and wanted and wanted.motion
 		end
 		task.spawn(function()
 			if not current() then return end
 			local asset=make("Animation",{AnimationId="rbxassetid://"..id,Parent=rig})
 			local ok,clip=pcall(function() return animator:LoadAnimation(asset) end)
 			if not current() then
-				if ok and clip then clip:Destroy() end
+				if ok and clip then pcall(function() clip:Destroy() end) end
 				asset:Destroy(); return
 			end
-			if not ok or not clip then asset:Destroy(); caption.Text=T("Prévia indisponível"); return end
+			if not ok or not clip then
+				asset:Destroy(); motionLoading=false; caption.Text=T("Prévia indisponível"); return
+			end
 			motionTrack,motionAsset=clip,asset
 			local played=pcall(function()
 				clip.Looped=true
-				clip.Priority=Enum.AnimationPriority.Movement
-				clip:Play(Prefs.reduceMotion and 0 or 0.12,1,motionPlaying and 1 or 0)
+				clip.Priority=Enum.AnimationPriority.Action
+				clip:Play(0,1,1)
 			end)
-			local untilTime=os.clock()+8
-			while current() and played and clip.Length==0 and os.clock()<untilTime do task.wait(0.12) end
-			if current() then
-				if not played or clip.Length==0 then
-					clearMotion()
-					caption.Text=T("Prévia indisponível")
-				else
-					caption.Text=T("Pré-visualização")
+			local deadline=os.clock()+8
+			while current() and played and clip.Length<=0 and os.clock()<deadline do task.wait(0.08) end
+			if not current() then return end
+			if not played or clip.Length<=0 then
+				clearMotion(); caption.Text=T("Prévia indisponível"); return
+			end
+			-- Pausing during loading must not prevent the first pose from being evaluated.
+			RunService.Heartbeat:Wait()
+			if not current() then return end
+			motionLoading=false
+			local speedOk=pcall(function() clip:AdjustSpeed(motionPlaying and 1 or 0) end)
+			if not speedOk then clearMotion(); caption.Text=T("Prévia indisponível"); return end
+			caption.Text=T("Pré-visualização")
+			if not motionPlaying then return end
+			-- Length alone does not prove the viewport is evaluating the rig.
+			local initial={}
+			for _,joint in ipairs(rig:GetDescendants()) do
+				if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
+					initial[joint]=joint.Part0.CFrame:ToObjectSpace(joint.Part1.CFrame)
 				end
+			end
+			local moving=false
+			local checkUntil=os.clock()+2
+			while current() and motionPlaying and not moving and os.clock()<checkUntil do
+				task.wait(0.1)
+				for joint,cf in pairs(initial) do
+					if joint.Parent and joint.Part0 and joint.Part1 then
+						local delta=cf:ToObjectSpace(joint.Part0.CFrame:ToObjectSpace(joint.Part1.CFrame))
+						local _,rotation=delta:ToAxisAngle()
+						if delta.Position.Magnitude>0.001 or math.abs(rotation)>0.001 then moving=true; break end
+					end
+				end
+			end
+			if current() and motionPlaying and not moving then
+				clearMotion(); caption.Text=T("Prévia indisponível")
 			end
 		end)
 	end
 	local function clear()
 		clearMotion()
+		releaseMotionScroll()
 		mouseDrag,mouseLast=false,nil
 		table.clear(touches)
 		if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
@@ -12995,20 +13044,27 @@ function Ext.avatarStage(accent)
 		return created
 	end
 	local api={frame=frame,caption=caption}
-	function api.previewClip(id,playing)
+	function api.previewClip(id,playing,retry)
 		local changed=motionId~=id
 		local resume=playing and not motionPlaying
 		motionId,motionPlaying=id,playing
-		if changed or (resume and not motionTrack) then updateMotion()
-		elseif motionTrack then motionTrack:AdjustSpeed(playing and 1 or 0) end
+		if changed or ((resume or retry) and not motionTrack and not motionLoading) then updateMotion()
+		elseif motionTrack and not motionLoading then
+			if playing and not motionTrack.IsPlaying then updateMotion()
+			else pcall(function() motionTrack:AdjustSpeed(playing and 1 or 0) end) end
+		end
 	end
-	function api.set(player,head,leg,revision,idleIds,selection,motion)
+	function api.set(player,head,leg,revision,idleIds,selection,motion,clipId,playing)
 		local char=player and player.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local selectionKey={}
 		if selection then for _,item in ipairs(Ext.catalogItems) do if item.asset and selection[item.id] then selectionKey[#selectionKey+1]=item.id end end end
 		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),tostring(motion),table.concat(selectionKey,",")},":")
-		if key==nextKey and wanted and wanted.hum==hum and wanted.revision==revision and (worker or model) then return end
+		if key==nextKey and wanted and wanted.hum==hum and wanted.revision==revision and (worker or model) then
+			if motion then api.previewClip(clipId,playing) end
+			return
+		end
+		if motion then motionId,motionPlaying=clipId,playing end
 		if not hum and not wanted and not model then
 			empty.Text=T(player and "Avatar indisponível neste executor" or "Selecione um jogador")
 			return
@@ -13035,7 +13091,13 @@ function Ext.avatarStage(accent)
 							model,center,bounds=rig,box.Position,size
 							caption.Text=T(rig:GetAttribute("SillyCatalogPartial") and "Prévia parcial" or "Pré-visualização")
 							angle,pitch,zoom=0,0.055,1
-							if request.motion then updateMotion() else playIdle(rig,hum,request,ticket) end
+							if request.motion then
+								-- Humanoid stays in the WorldModel; no source-pose connection is installed.
+								for _,child in ipairs(rig:GetDescendants()) do
+									if child:IsA("AnimationController") then child:Destroy() end
+								end
+								updateMotion()
+							else playIdle(rig,hum,request,ticket) end
 							aim()
 							controls.Visible=not request.motion
 							empty.Visible=false
@@ -13390,7 +13452,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		ui.pause.BackgroundColor3=not ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2
 	end
 	ui.play=button(playback,UDim2.new(),UDim2.new(0.5,-3,1,0),"▶  Play",function()
-		ui.playing=true; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,true) end
+		ui.playing=true; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,true,true) end
 	end)
 	ui.pause=button(playback,UDim2.new(0.5,3,0,0),UDim2.new(0.5,-3,1,0),"Ⅱ  Pause",function()
 		ui.playing=false; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,false) end
@@ -13477,23 +13539,31 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 			r.edge.Color=key==ui.slot and accent or C.Stroke
 		end
 		for _,c in ipairs(ui.cards) do
-			local selected=pack==c.pack
+			local equipped=pack==c.pack
+			local selected=ui.previewPack and ui.previewPack==c.pack or (not ui.previewPack and equipped)
 			c.edge.Color=selected and accent or C.Stroke
 			c.edge.Transparency=selected and 0.12 or 0.48
 			c.button.BackgroundColor3=selected and C.Surface2:Lerp(accent,0.18) or C.Surface2
-			c.active.Visible=selected
+			c.active.Text=T(equipped and "Em uso" or "Prévia")
+			c.active.Visible=equipped or selected
 		end
 		local previewOnly=ui.previewPack and ui.previewPack~=pack
+		if ui.apply then
+			local enabled=ui.previewPack~=nil and ui.previewPack.clips~=nil and not ui.busy and hum~=nil and hum.RigType==Enum.HumanoidRigType.R15
+			ui.apply.Active=enabled; ui.apply.TextTransparency=enabled and 0 or 0.4
+			ui.apply.BackgroundColor3=enabled and C.Surface2:Lerp(accent,0.43) or C.Surface2
+		end
 		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or previewOnly and "Prévia do pacote" or pack and "Visibilidade incerta" or "Prévia local")
-		statusText.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or previewOnly and "Não aplicado ao avatar." or "Replicação depende do jogo.")
+		statusText.Text=previewOnly and (ui.previewPack.short.." · "..T("Não aplicado ao avatar.")) or T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or "Replicação depende do jogo.")
 		stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
-		ui.clip=ui.previewPack and ui.previewPack.clips and ui.previewPack.clips[ui.slot] or ids[ui.slot]
-		stage.previewClip(ui.clip,ui.playing)
-		stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true)
+		if ui.previewPack then
+			ui.clip=ui.previewPack.clips and ui.previewPack.clips[ui.slot] or nil
+		else ui.clip=ids[ui.slot] end
+		stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true,ui.clip,ui.playing)
 		refreshPlayback(); thumbnails()
 	end
 	function ui.cancel()
-		ui.ticket+=1; ui.busy=false; ui.previewPack=nil
+		ui.ticket+=1; ui.busy=false; ui.applying=false; ui.previewPack=nil
 	end
 	for i,s in ipairs(Ext.motionSlots) do
 		local key=s[1]
@@ -13507,22 +13577,39 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		ui.slots[key]={button=b,value=value,edge=b:FindFirstChildOfClass("UIStroke")}
 	end
 	local function choose(pack)
-		if Destroyed or ui.busy then return end
+		if Destroyed or ui.applying then return end
 		local char=LocalPlayer.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		if not hum or hum.RigType~=Enum.HumanoidRigType.R15 then toast(T("Pacotes de animação precisam de R15"),C.Warn); return end
-		ui.ticket+=1; local ticket=ui.ticket; ui.busy=true
+		ui.ticket+=1; local ticket=ui.ticket
+		ui.previewPack=pack; ui.slot="idle"; ui.playing=true; ui.busy=pack.clips==nil
+		ui.refresh()
+		if pack.clips then return end
+		statusTitle.Text=T("Carregando...")
+		task.spawn(function()
+			local ok,clips=pcall(Ext.resolveMotion,pack)
+			if Destroyed or ui.ticket~=ticket or LocalPlayer.Character~=char then return end
+			ui.busy=false
+			ui.refresh()
+			if not ok or not clips then
+				statusTitle.Text=T("Prévia indisponível")
+				toast(T("Pacote sem clipes disponíveis."),C.Warn)
+			end
+		end)
+	end
+	local function applySelected()
+		local pack=ui.previewPack
+		if Destroyed or ui.busy or not pack or not pack.clips then return end
+		local char=LocalPlayer.Character
+		ui.ticket+=1; local ticket=ui.ticket
+		ui.busy=true; ui.applying=true; ui.refresh()
 		statusTitle.Text=T("Aplicando...")
 		task.spawn(function()
 			local function current() return not Destroyed and ui.ticket==ticket and LocalPlayer.Character==char end
 			local ok,result=pcall(function()
-				if not Ext.resolveMotion(pack) then return "Pacote sem clipes disponíveis." end
-				if not current() then return end
-				ui.previewPack=pack; ui.slot="idle"; ui.playing=true
-				ui.refresh()
 				local readable,allowed=pcall(function() return game:GetService("StarterPlayer").AllowCustomAnimations end)
 				if readable and allowed==false then return "O jogo desativou animações personalizadas." end
-				local groups=Ext.motionNodes(char:FindFirstChild("Animate"))
+				local groups=Ext.motionNodes(char and char:FindFirstChild("Animate"))
 				for _,slot in ipairs(Ext.motionSlots) do
 					if not groups[slot[1]] then return "O jogo não usa animações padrão compatíveis." end
 				end
@@ -13534,9 +13621,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 				return true
 			end)
 			if Destroyed or ui.ticket~=ticket then return end
-			ui.busy=false
+			ui.busy=false; ui.applying=false
 			if not current() then ui.refresh(); return end
-			if ok and result==true then ui.previewPack=nil; ui.slot="idle"; ui.playing=true; toast(T("Animações aplicadas"),accent)
+			if ok and result==true then ui.previewPack=nil; toast(T("Animações aplicadas"),accent)
 			else toast(T(ok and (result or "Aplicação indisponível neste ambiente.") or "Aplicação indisponível neste ambiente."),C.Warn) end
 			ui.refresh()
 		end)
@@ -13553,11 +13640,14 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		card.MouseEnter:Connect(function() tween(edge,0.12,{Transparency=0.1},EASE.Sine) end)
 		card.MouseLeave:Connect(function() tween(edge,0.12,{Transparency=active.Visible and 0.12 or 0.48},EASE.Sine) end)
 	end
-	local reset=button(catalog,UDim2.new(0,9,1,-49),UDim2.new(1,-18,0,40),"Restaurar padrão",function()
+	ui.apply=button(catalog,UDim2.new(0,9,1,-49),UDim2.new(0.5,-13,0,40),"Aplicar",applySelected)
+	ui.apply.Active=false; ui.apply.TextTransparency=0.4
+	local reset=button(catalog,UDim2.new(0.5,4,1,-49),UDim2.new(0.5,-13,0,40),"Restaurar padrão",function()
 		ui.cancel(); local ok=Ext.restoreMotion(); ui.slot="idle"; ui.refresh()
 		if not ok then toast(T("Não foi possível restaurar todas as animações."),C.Warn) end
 	end)
-	icon(reset,"skin_restore","motionRestore",20,accent,UDim2.fromOffset(10,10))
+	reset.TextSize=touch and 16 or 13
+	-- The catalog footer remains two explicit actions; avoid overlapping icon and text.
 	search:GetPropertyChangedSignal("Text"):Connect(function() scroll.CanvasPosition=Vector2.zero; filter() end)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(thumbnails)
 	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(thumbnails)
