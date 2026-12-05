@@ -12739,7 +12739,7 @@ function Ext.avatarStage(accent)
 	corner("full").Parent=staticNotice
 	local model, center, bounds
 	local angle, pitch, zoom, version, worker = 0, 0.055, 1, 0, false
-	local wanted, key, poseConnection, idleTrack, idleAsset
+	local wanted, key, idleTrack, idleAsset
 	local mouseDrag, mouseLast = false, nil
 	local touches = {}
 	local motionScroll
@@ -12755,7 +12755,7 @@ function Ext.avatarStage(accent)
 		local radius=math.max(bounds.X,bounds.Z)*0.58
 		local base=radius+1.12*math.max(bounds.Y*0.57,radius/math.max(0.1,aspect))/math.tan(math.rad(camera.FieldOfView/2))
 		local distance=math.max(radius+0.45,base/zoom)
-		if wanted and wanted.motion then
+		if wanted then
 			-- Fit the complete avatar, including depth and orbit angle, within the
 			-- usable viewport. Reserve a margin for movement at maximum zoom.
 			local verticalFov=math.tan(math.rad(camera.FieldOfView/2))
@@ -12772,8 +12772,7 @@ function Ext.avatarStage(accent)
 					end
 				end
 			end
-			-- The box is deliberately smaller than the visible frame; no close-up
-			-- beyond the safe fit. Do not change the two skin editors' camera.
+			-- Keep the complete avatar within the usable frame for all three editors.
 			distance=math.max(fit*1.10,fit*1.26/zoom,0.5)
 		end
 		local horizontal=math.cos(pitch)*distance
@@ -12783,7 +12782,7 @@ function Ext.avatarStage(accent)
 	end
 	local function changeZoom(factor)
 		if not model then return end
-		zoom=math.clamp(zoom*factor,0.65,wanted and wanted.motion and 1.14 or 2.6)
+		zoom=math.clamp(zoom*factor,0.65,1.14)
 		aim()
 	end
 	local function orbit(delta)
@@ -12947,7 +12946,6 @@ function Ext.avatarStage(accent)
 		releaseMotionScroll()
 		mouseDrag,mouseLast=false,nil
 		table.clear(touches)
-		if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
 		if idleTrack then pcall(function() idleTrack:Stop(0); idleTrack:Destroy() end); idleTrack=nil end
 		if idleAsset then idleAsset:Destroy(); idleAsset=nil end
 		staticNotice.Visible=false
@@ -13003,7 +13001,7 @@ function Ext.avatarStage(accent)
 		return rig
 	end
 	-- Reconstrói a pose neutra e mantém as juntas para animar apenas o modelo isolado.
-	local function normalize(rig,motion)
+	local function normalize(rig)
 		local root=rig:FindFirstChild("HumanoidRootPart")
 		local hum=rig:FindFirstChildOfClass("Humanoid")
 		assert(root and hum,"Rig de preview sem raiz ou Humanoid")
@@ -13028,7 +13026,7 @@ function Ext.avatarStage(accent)
 			elseif d:IsA("RigidConstraint") then
 				local a,b=d.Attachment0,d.Attachment1
 				if not a or not b or not a.Parent:IsA("BasePart") or not b.Parent:IsA("BasePart") or not connect(a.Parent,b.Parent,a.CFrame*b.CFrame:Inverse()) then d:Destroy() end
-			elseif motion and d:IsA("AnimationConstraint") then
+			elseif d:IsA("AnimationConstraint") then
 				-- Avatar Joint Upgrade: estas juntas substituem os Motor6D no R15.
 				-- Não as descarte como constraints de ragdoll. O WorldModel usa
 				-- a ligação cinemática, sem simular forças do personagem real.
@@ -13060,110 +13058,41 @@ function Ext.avatarStage(accent)
 		hum.RequiresNeck=false
 		hum.BreakJointsOnDeath=false
 		hum.AutoRotate=false
-		if not motion then pcall(function() hum.EvaluateStateMachine=false end) end
 		-- Só a raiz e eventuais peças desconectadas ficam ancoradas; os Motor6D
 		-- e os acessórios soldados continuam livres para a animação do viewport.
 		for _,part in ipairs(parts) do part.Anchored=(part==root or not seen[part]) end
 		return root,hum
 	end
-	-- O snapshot do Skin Cloner já contém a geometria e pose observadas no jogo.
-	-- Não recalcular CFrames, remover juntas nem alterar cages/attachments.
-	local function normalizeCloner(rig)
-		local root=rig:FindFirstChild("HumanoidRootPart")
-		local hum=rig:FindFirstChildOfClass("Humanoid")
-		assert(root and root:IsA("BasePart") and hum,"Rig de Skin Cloner incompleto")
-		rig.PrimaryPart=root
-		for _,part in ipairs(rig:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.CanCollide=false; part.CanTouch=false; part.CanQuery=false
-				part.Anchored=part==root
-			elseif part:IsA("AnimationConstraint") then
-				part.IsKinematic=true
-				part.Enabled=true
-			end
-		end
-		hum.AutoRotate=false
-		hum.BreakJointsOnDeath=false
-		rig:PivotTo(CFrame.identity)
-		return root,hum
-	end
-	-- Fallback somente para idle real. Nunca espelha deslocamento, corrida ou salto.
-	local function idleFallback(rig,request,ticket,ids)
-		local source=request.hum
-		local src=source and source.Parent
-		if not src then staticNotice.Visible=true; return end
-		local wantedIds={}
-		for _,id in ipairs(ids) do wantedIds[id]=true end
-		local byName={}
-		for _,joint in ipairs(src:GetDescendants()) do
-			if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
-				byName[joint.Name..":"..joint.Part0.Name..":"..joint.Part1.Name]=joint
-			end
-		end
-		local pairs={}
-		for _,joint in ipairs(rig:GetDescendants()) do
-			if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
-				local from=byName[joint.Name..":"..joint.Part0.Name..":"..joint.Part1.Name]
-				if from then pairs[#pairs+1]={from=from,to=joint} end
-			end
-		end
-		if #pairs==0 then staticNotice.Visible=true; return end
-		local elapsed,allowed=0,false
-		staticNotice.Visible=true
-		poseConnection=RunService.PreSimulation:Connect(function(dt)
-			if Destroyed or version~=ticket or model~=rig or not source.Parent then
-				if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
-				return
-			end
-			elapsed+=dt
-			if elapsed>=0.15 then
-				elapsed=0
-				local root=src:FindFirstChild("HumanoidRootPart")
-				local velocity=root and root.AssemblyLinearVelocity
-				local state=source:GetState()
-				allowed=velocity~=nil and velocity.Magnitude<0.75 and source.MoveDirection.Magnitude<0.05
-					and (state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.Landed)
-				if allowed then
-					local animator=source:FindFirstChildOfClass("Animator")
-					local found,other=false,false
-					if animator then
-						for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
-							if playing.WeightCurrent>0.05 then
-								local id=playing.Animation and playing.Animation.AnimationId:match("%d+$")
-								if id and wantedIds[id] then found=true else other=true end
-							end
-						end
-					end
-					allowed=found and not other
-				end
-				staticNotice.Visible=not allowed
-			end
-			-- Interrompe imediatamente ao sair do chão; mantém a última pose idle.
-			local root=src:FindFirstChild("HumanoidRootPart")
-			local state=source:GetState()
-			if not allowed or not root or root.AssemblyLinearVelocity.Magnitude>=0.75 or source.MoveDirection.Magnitude>=0.05
-				or (state~=Enum.HumanoidStateType.Running and state~=Enum.HumanoidStateType.Landed) then return end
-			for _,pair in ipairs(pairs) do
-				if pair.from.Parent and pair.to.Parent then
-					pair.to.Transform=pair.from.Transform
-				end
-			end
-		end)
-	end
+	-- Reproduz idle exclusivamente no modelo isolado, com as mesmas juntas
+	-- e o mesmo ciclo de carregamento do preview de Animations.
 	local function playIdle(rig,hum,request,ticket)
 		local ids=table.clone(request.idleIds or Ext.avatarIdleIds(request.hum))
-		staticNotice.Visible=true
 		local default=hum.RigType==Enum.HumanoidRigType.R6 and "180435571" or "507766666"
 		if not table.find(ids,default) then ids[#ids+1]=default end
-		local animator=Instance.new("Animator")
-		animator.Parent=hum
+		staticNotice.Visible=true
+		local animator=hum:FindFirstChildOfClass("Animator") or make("Animator",{Parent=hum})
+		pcall(function() animator.PreferLodEnabled=false end)
 		local function current() return not Destroyed and version==ticket and model==rig and rig.Parent==world end
+		local function sampleJoints()
+			local joints={}
+			for _,joint in ipairs(rig:GetDescendants()) do
+				local a,b
+				if joint:IsA("Motor6D") then a,b=joint.Part0,joint.Part1
+				elseif joint:IsA("AnimationConstraint") then
+					local x,y=joint.Attachment0,joint.Attachment1
+					if x and y then a,b=x.Parent,y.Parent end
+				end
+				if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+					joints[#joints+1]={a=a,b=b,cf=a.CFrame:ToObjectSpace(b.CFrame)}
+				end
+			end
+			return joints
+		end
 		task.spawn(function()
+			RunService.Heartbeat:Wait()
 			for _,id in ipairs(ids) do
 				if not current() then return end
-				local asset=Instance.new("Animation")
-				asset.AnimationId="rbxassetid://"..id
-				asset.Parent=rig
+				local asset=make("Animation",{AnimationId="rbxassetid://"..id,Parent=rig})
 				local ok,clip=pcall(function() return animator:LoadAnimation(asset) end)
 				if not current() then
 					if ok and clip then pcall(function() clip:Destroy() end) end
@@ -13172,51 +13101,32 @@ function Ext.avatarStage(accent)
 				if ok and clip then
 					idleTrack,idleAsset=clip,asset
 					local played=pcall(function()
-						clip.Looped=true; clip.Priority=Enum.AnimationPriority.Idle; clip:Play(0.15)
+						clip.Looped=true; clip.Priority=Enum.AnimationPriority.Action4; clip:Play(0,1,1)
 					end)
-					local deadline=os.clock()+2
-					while played and current() and clip.Length==0 and os.clock()<deadline do task.wait(0.1) end
+					local deadline=os.clock()+10
+					while played and current() and clip.Length<=0 and os.clock()<deadline do task.wait(0.05) end
 					if not current() then return end
-					if played and clip.Length>0 and clip.IsPlaying then
-						local initial={}
-						for _,joint in ipairs(rig:GetDescendants()) do
-							if joint:IsA("Motor6D") and joint.Part1 then initial[joint]=joint.Part1.CFrame
-							elseif request.cloner and joint:IsA("AnimationConstraint") and joint.Attachment1 and joint.Attachment1.Parent:IsA("BasePart") then
-								initial[joint]=joint.Attachment1.Parent.CFrame
-							end
-						end
-						local changed=false
-						local motionDeadline=os.clock()+1.5
-						while current() and not changed and os.clock()<motionDeadline do
-							task.wait(0.10)
-							for joint,cf in pairs(initial) do
-								local part
-								if joint.Parent then
-									if joint:IsA("Motor6D") then part=joint.Part1
-									elseif request.cloner and joint:IsA("AnimationConstraint") and joint.Attachment1 then part=joint.Attachment1.Parent end
-								end
-								if part and part:IsA("BasePart") then
-									local delta=cf:ToObjectSpace(part.CFrame)
-									local _,angle=delta:ToAxisAngle()
-									if delta.Position.Magnitude>0.001 or math.abs(angle)>0.001 then changed=true; break end
+					if played and clip.Length>0 then
+						local joints=sampleJoints()
+						local untilTime=os.clock()+math.clamp(clip.Length+0.5,2,5)
+						while current() and os.clock()<untilTime do
+							RunService.Heartbeat:Wait()
+							if not current() then return end
+							for _,entry in ipairs(joints) do
+								local delta=entry.cf:ToObjectSpace(entry.a.CFrame:ToObjectSpace(entry.b.CFrame))
+								local _,rotation=delta:ToAxisAngle()
+								if delta.Position.Magnitude>0.0005 or math.abs(rotation)>0.0005 then
+									staticNotice.Visible=false; return
 								end
 							end
 						end
-						if not current() then return end
-						if changed then staticNotice.Visible=false; return end
 					end
 					pcall(function() clip:Stop(0); clip:Destroy() end)
 					idleTrack,idleAsset=nil,nil
 				end
 				asset:Destroy()
 			end
-			if current() then
-				animator:Destroy()
-				-- Skin Cloner nunca copia a pose viva de outro jogador.
-				if request.cloner then staticNotice.Visible=true; return end
-				for _,id in ipairs(Ext.avatarIdleIds(request.hum)) do if not table.find(ids,id) then ids[#ids+1]=id end end
-				idleFallback(rig,request,ticket,ids)
-			end
+			if current() then warn("[Silly Hub / Skin Preview] Nenhum idle compatível movimentou o rig.") end
 		end)
 	end
 	local function load(request)
@@ -13269,9 +13179,7 @@ function Ext.avatarStage(accent)
 					if ticket~=version or Destroyed then rig:Destroy()
 					else
 						local ready,reason=pcall(function()
-							local root,hum
-							if request.cloner then root,hum=normalizeCloner(rig)
-							else root,hum=normalize(rig,request.motion) end
+							local root,hum=normalize(rig)
 							rig.Parent=world
 							local box,size=rig:GetBoundingBox()
 							model,center,bounds=rig,box.Position,size
@@ -14318,6 +14226,13 @@ Ext.run(function()
 		for _,saved in ipairs(state.hidden or {}) do
 			if saved.inst.Parent then attempt(function() saved.inst.Transparency=saved.transparency end) end
 		end
+		local changes={}
+		for node,record in pairs(state.animationChanges or {}) do
+			if node.Parent and node.AnimationId==record.written then
+				attempt(function() node.AnimationId=record.original; changes[node]=record.written end)
+			end
+		end
+		Ext.refreshMotionTracks(state.hum.Parent,changes)
 		if #failures>0 then error(table.concat(failures,"; "),0) end
 		original=nil
 	end
@@ -14354,6 +14269,13 @@ Ext.run(function()
 		local ids=Ext.avatarIdleIds(hum)
 		local rig=Ext.copyAvatarSnapshot(source)
 		if not rig then return nil end
+		-- Dados independentes da geometria; não copiar nem executar scripts do alvo.
+		for slot,nodes in pairs(Ext.motionNodes(source:FindFirstChild("Animate"))) do
+			for index,node in ipairs(nodes) do
+				local id=Ext.motionId(node)
+				if id and id>0 then rig:SetAttribute("SillyCloneMotion_"..slot.."_"..index,id) end
+			end
+		end
 		for _,d in ipairs(rig:GetDescendants()) do
 			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
 				d:Destroy()
@@ -14387,12 +14309,76 @@ Ext.run(function()
 		local side=name:sub(1,4)=="Left" or name:sub(1,5)=="Right"
 		return side and (name:find("Arm",1,true) or name:find("Hand",1,true) or name:find("Leg",1,true) or name:find("Foot",1,true))~=nil
 	end
+	local function applyCapturedMotion(source,sourceHum,char,hum,state)
+		local failed,tests=0,{}
+		local ok,reason=pcall(function()
+			-- Não substituir um pacote escolhido na aba Animations nem forçar rigs
+			-- incompatíveis. Validar cada clipe pelo Animator antes de escrever.
+			local animator=hum:FindFirstChildOfClass("Animator")
+			local animate=char:FindFirstChild("Animate")
+			local permission,allowed=pcall(function() return game:GetService("StarterPlayer").AllowCustomAnimations end)
+			if animator and animate and animate:IsA("LocalScript") and animate.Enabled and sourceHum.RigType==hum.RigType and not G.motionApplied and permission and allowed then
+				local groups=Ext.motionNodes(animate)
+				local planned={}
+				for slot,nodes in pairs(groups) do
+					for index,node in ipairs(nodes) do
+						local id=source:GetAttribute("SillyCloneMotion_"..slot.."_"..index) or source:GetAttribute("SillyCloneMotion_"..slot.."_1")
+						if type(id)=="number" and id>0 then
+							local written="rbxassetid://"..id
+							if node.AnimationId~=written then
+								if not tests[id] then
+									local asset=Instance.new("Animation"); asset.AnimationId=written
+									tests[id]={asset=asset}
+									local loaded,clip=pcall(function() return animator:LoadAnimation(asset) end)
+									if loaded then tests[id].clip=clip end
+								end
+								planned[#planned+1]={node=node,id=id,written=written,original=node.AnimationId,slot=slot}
+							end
+						end
+					end
+				end
+				local deadline=os.clock()+6
+				while next(tests) and os.clock()<deadline and not Destroyed and hum==localHum() do
+					local pending=false
+					for _,test in pairs(tests) do if test.clip and test.clip.Length<=0 then pending=true; break end end
+					if not pending then break end
+					task.wait(0.1)
+				end
+				local changes={}
+				for _,entry in ipairs(planned) do
+					local test=tests[entry.id]
+					if not Destroyed and hum==localHum() and original==state and entry.node.Parent and entry.node.AnimationId==entry.original and test.clip and test.clip.Length>0 then
+						local changed=pcall(function() entry.node.AnimationId=entry.written end)
+						if changed then state.animationChanges[entry.node]={original=entry.original,written=entry.written}; changes[entry.node]=entry.original
+						else failed+=1 end
+					else failed+=1; warn("[Silly Hub / Skin Cloner / Animação] "..entry.slot..": clipe indisponível ou estado alterado") end
+				end
+				Ext.refreshMotionTracks(char,changes)
+			else
+				if source:GetAttribute("SillyCloneMotion_idle_1") then
+					failed+=1
+					warn("[Silly Hub / Skin Cloner / Animação] Rig, pacote ativo ou permissões incompatíveis.")
+				end
+			end
+		end)
+		for _,test in pairs(tests) do
+			if test.clip then pcall(function() test.clip:Destroy() end) end
+			pcall(function() test.asset:Destroy() end)
+		end
+		if not ok then
+			failed+=1
+			warn("[Silly Hub / Skin Cloner / Animação] "..tostring(reason))
+		end
+		return failed
+	end
 	local function applyClone(source)
 		local hum=localHum()
 		local char=LocalPlayer.Character
 		local sourceHum=source and source:FindFirstChildOfClass("Humanoid")
 		if not hum or not char or not sourceHum then return false,"Avatar indisponível neste executor" end
 		if original and original.hum~=hum then discardOriginal() end
+		local restored,restoreError=pcall(restoreClone)
+		if not restored then return false,tostring(restoreError) end
 		local exactBody=sourceHum.RigType==hum.RigType
 		for _,part in ipairs(char:GetChildren()) do
 			if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(source:FindFirstChild(part.Name),part) then exactBody=false; break end
@@ -14404,8 +14390,25 @@ Ext.run(function()
 		end
 		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
 		local visualHead
-		local prepared,skipped={},0
-		local rigidWanted,rigidPrepared=0,0
+		local prepared,skipped,surfaceFailures={},0,{}
+		local categories={}
+		local function category(inst)
+			if inst:IsA("Accoutrement") then
+				if layered(inst) then return "Layered" end
+				return "Accessory"
+			end
+			return inst.ClassName
+		end
+		local function categoryState(inst)
+			local key=category(inst)
+			if not categories[key] then categories[key]={wanted=0,ready=0} end
+			return categories[key]
+		end
+		local function canReplace(inst)
+			if inst:IsA("Accoutrement") and layered(inst) and not exactBody then return false end
+			local entry=categories[category(inst)]
+			return not entry or entry.wanted==0 or entry.ready>0
+		end
 		local function cleanPrepared()
 			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
 		end
@@ -14517,17 +14520,21 @@ Ext.run(function()
 			end
 			for _,inst in ipairs(source:GetChildren()) do
 				if clothing(inst) or inst:IsA("Accoutrement") then
-					if inst:IsA("Accoutrement") and not layered(inst) then rigidWanted+=1 end
-					-- CharacterMesh é exclusivo de R6; não transplante geometria física.
-					if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then skipped+=1
+					local entry=categoryState(inst)
+					entry.wanted+=1
+					local clone
+					local accepted,reason=pcall(function()
+						if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then return false end
+						clone=copy(inst)
+						if not clone then return false end
+						return not inst:IsA("Accoutrement") or prepareAccessory(inst,clone)
+					end)
+					if accepted and reason then
+						prepared[#prepared+1]={inst=clone,parent=char}; entry.ready+=1
 					else
-						local clone=copy(inst)
-						if clone then
-							prepared[#prepared+1]={inst=clone,parent=char}
-							if inst:IsA("Accoutrement") and not prepareAccessory(inst,clone) then
-								clone:Destroy(); table.remove(prepared); skipped+=1
-							elseif inst:IsA("Accoutrement") and not layered(inst) then rigidPrepared+=1 end
-						else skipped+=1 end
+						if clone then pcall(function() clone:Destroy() end) end
+						skipped+=1
+						warn("[Silly Hub / Skin Cloner / "..category(inst).."] "..inst.Name..": "..tostring(accepted and "incompatível" or reason))
 					end
 				end
 			end
@@ -14538,7 +14545,7 @@ Ext.run(function()
 					for _,inst in ipairs(from:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then
 							local clone=copy(inst)
-							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1 end
+							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1; surfaceFailures[dest]=true end
 						end
 					end
 				end
@@ -14546,10 +14553,8 @@ Ext.run(function()
 		end)
 		if not ok then cleanPrepared(); return false,tostring(err) end
 		if Destroyed or hum~=localHum() then cleanPrepared(); return false,"Avatar indisponível neste executor" end
-		if (#prepared==0 and skipped>0) or (rigidWanted>0 and rigidPrepared==0) then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
-		ok,err=pcall(restoreClone)
-		if not ok then cleanPrepared(); return false,tostring(err) end
-		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={}}
+		
+		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={},animationChanges={}}
 		local state=original
 		local function detach(inst)
 			state.detached[#state.detached+1]={inst=inst,parent=inst.Parent}
@@ -14574,7 +14579,7 @@ Ext.run(function()
 				if inst:IsA("BasePart") and bodyRegion(inst.Name) then
 					local from=source:FindFirstChild(inst.Name) or regionParts[region(inst.Name)]
 					if from and from:IsA("BasePart") then state.colors[#state.colors+1]={inst=inst,color=inst.Color}; inst.Color=from.Color end
-				elseif clothing(inst) or (inst:IsA("Accoutrement") and (exactBody or not layered(inst))) then detach(inst) end
+				elseif (clothing(inst) or inst:IsA("Accoutrement")) and canReplace(inst) then detach(inst) end
 			end
 			if visualHead then
 				state.hidden[#state.hidden+1]={inst=head,transparency=head.Transparency}
@@ -14592,7 +14597,7 @@ Ext.run(function()
 			end
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
-				if copySurfaces(from,dest) then
+				if copySurfaces(from,dest) and not surfaceFailures[dest] then
 					for _,inst in ipairs(dest:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then detach(inst) end
 					end
@@ -14605,8 +14610,11 @@ Ext.run(function()
 				end
 			end
 			for _,record in ipairs(prepared) do
-				state.added[#state.added+1]=record.inst
-				record.inst.Parent=record.parent
+				if surfaceFailures[record.parent] then record.inst:Destroy()
+				else
+					state.added[#state.added+1]=record.inst
+					record.inst.Parent=record.parent
+				end
 			end
 		end)
 		if not ok then
@@ -14614,7 +14622,11 @@ Ext.run(function()
 			local restored,restoreErr=pcall(restoreClone)
 			return false,tostring(err)..(restored and "" or " / "..tostring(restoreErr))
 		end
-		if not exactBody then skipped+=1 end
+		if not exactBody then
+			skipped+=1
+			warn("[Silly Hub / Skin Cloner / Corpo] Geometria ou proporções diferentes; o rig físico original foi preservado.")
+		end
+		skipped+=applyCapturedMotion(source,sourceHum,char,hum,state)
 		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) ou peças incompatíveis." end
 		return true
 	end
@@ -14633,7 +14645,10 @@ Ext.run(function()
 				end)
 				if didApply then
 					forgetClone(); cloneSource,cloneIdleIds=snapshot,ids
-				else snapshot:Destroy() end
+				else
+					snapshot:Destroy()
+					if not original then forgetClone() end
+				end
 				return success,why
 			end
 			if op=="cloneReset" then
