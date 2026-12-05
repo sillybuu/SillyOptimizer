@@ -1226,6 +1226,9 @@ local EN = { -- EN_DICT
 	["BOTÃO FLUTUANTE"] = "FLOATING BUTTON",
 	["Tamanho do botão na tela"] = "Button size on screen",
 	["Opacidade"] = "Opacity",
+	["Paleta de cores"] = "Color palette",
+	["Pastel"] = "Pastel",
+	["Vivas"] = "Vivid",
 	["Deixe o botão mais discreto"] = "Make the button more subtle",
 	["PRESETS NA TELA"] = "PRESETS ON SCREEN",
 	["Mostrar este preset na aba Presets"] = "Show this preset in the Presets tab",
@@ -1249,7 +1252,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
+	hl = { palette = 1, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -3908,7 +3911,16 @@ Ext.run(function()
 		{ "Branco", C.White }, { "Verde", C.Good }, { "Azul", rgb(140, 190, 255) }, { "Roxo", rgb(196, 160, 255) },
 	}
 	local HL_ALPHA = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
+	local VIVID_COLORS = {
+		{ "Salmão", rgb(255, 55, 55) }, { "Pêssego", rgb(255, 128, 0) },
+		{ "Amarelo", rgb(255, 230, 0) }, { "Rosa", rgb(255, 32, 150) },
+		{ "Branco", C.White }, { "Verde", rgb(0, 230, 65) },
+		{ "Azul", rgb(0, 120, 255) }, { "Roxo", rgb(156, 50, 255) },
+	}
 	Ext.HL_COLORS, Ext.HL_ALPHA = HL_COLORS, HL_ALPHA
+	function Ext.hlPalette()
+		return Ext.hl.palette == 2 and VIVID_COLORS or HL_COLORS
+	end
 	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
 	local ESP_PARTS = { "hl", "tag", "box", "line" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
@@ -3920,7 +3932,8 @@ Ext.run(function()
 	end
 
 	local function espCol(k)
-		local c = HL_COLORS[Ext.hl[k .. "Color"]] or HL_COLORS[1]
+		local palette = Ext.hlPalette()
+		local c = palette[Ext.hl[k .. "Color"]] or palette[1]
 		return c[2]
 	end
 	local function espTr(k)
@@ -13832,9 +13845,10 @@ Ext.run(function()
 		Ext.hlSteppers = {}
 		local touch = Env.touch
 		local accent = A
-		local gap = 10
+		local gap, inset = 12, 6
+		local paletteH = touch and 42 or 36
 		local generalH, effectH = touch and 86 or 76, touch and 172 or 156
-		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
+		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 		local cards = {}
 		local drag, releaseConnection
 		local function stopDrag()
@@ -13879,14 +13893,16 @@ Ext.run(function()
 			local card,edge=Ext.card(panel,0,h)
 			card.Name="VisualCard_"..id
 			local headerH=key and (touch and 54 or 50) or h
-			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Size=UDim2.new(1,0,0,headerH),Parent=card},{corner(14)})
+			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=card},{corner(14)})
+			-- O fundo do botão não pode cobrir o UIStroke do cartão.
+			card.ClipsDescendants=false
 			Ext.avatarFeedback(header,accent)
 			local iconSize=touch and 38 or 34
-			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			pictogram(tile,index,fallback,touch and 29 or 27)
 			local tx=iconSize+20
 			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,key and (touch and 12 or 13) or 12),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local status=text({Text=key and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,key and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,key and 15 or (h-40)),TextWrapped=not key,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=key and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
+			local status=text({Text=key and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,key and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,key and 15 or (h-46)),TextWrapped=not key,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=key and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
 			local sw=Switch(header,accent,Active[id]==true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
 			local api={frame=card,accent=accent,switch=sw}
@@ -13897,7 +13913,7 @@ Ext.run(function()
 				lastOn=on
 				local base=on and C.Surface:Lerp(accent,0.09) or C.Surface
 				Ext.avatarVisualTween(card,0.18,{BackgroundColor3=base})
-				Ext.avatarVisualTween(edge,0.18,{Color=on and accent or C.Stroke,Transparency=on and 0.3 or 0.15})
+				Ext.avatarVisualTween(edge,0.18,{Color=on and accent or C.Stroke,Transparency=on and 0.18 or 0.12})
 				Ext.avatarFeedbackState(header,base)
 			end
 			function api.Set(v) sw.Set(v,true); paint(v) end
@@ -13934,14 +13950,17 @@ Ext.run(function()
 			function colors.Set(v,silent)
 				v=math.clamp(math.floor(tonumber(v) or 1),1,#Ext.HL_COLORS)
 				local changed=colors.index~=v; colors.index=v
+				local paletteColors=Ext.hlPalette()
 				for j,entry in ipairs(swatches) do
 					local selected=j==v
-					Ext.avatarFeedbackState(entry.button,Ext.HL_COLORS[j][2],selected and C.White or C.Stroke,selected and 0 or 0.25)
+					local color=paletteColors[j][2]
+					Ext.avatarFeedbackState(entry.button,color,selected and C.White or C.Stroke,selected and 0 or 0.25)
+					entry.check.TextColor3=(0.2126*color.R+0.7152*color.G+0.0722*color.B)>0.53 and C.Black or C.White
 					entry.check.Visible=selected
 				end
 				if changed and not silent then valueChanged(colorKey,v) end
 			end
-			for j,entry in ipairs(Ext.HL_COLORS) do
+			for j,entry in ipairs(Ext.hlPalette()) do
 				local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.new((j-1)/#Ext.HL_COLORS,0,0,0),Size=UDim2.new(1/#Ext.HL_COLORS,0,1,0),Parent=palette})
 				local dot=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=entry[2],BorderSizePixel=0,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.new(0.78,0,0.78,0),Parent=hit},{corner("full"),stroke(C.Stroke,1.5,0.25),make("UIAspectRatioConstraint",{AspectRatio=1,DominantAxis=Enum.DominantAxis.Width}),make("UISizeConstraint",{MaxSize=Vector2.new(touch and 32 or 29,touch and 32 or 29)})})
 				local check=text({Text="✓",Font=F.Heavy,TextSize=13,TextColor3=C.Black,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Visible=false,Parent=dot})
@@ -13993,18 +14012,48 @@ Ext.run(function()
 		cards[5]=makeCard("vis_box","b",2,"target")
 		cards[6]=makeCard("vis_name","n",3,"card")
 		cards[7]=makeCard("vis_lines","l",4,"move")
+		-- Paleta global para os cinco cartões, sem mudar suas cores selecionadas ou opacidades.
+		local paletteRow=make("Frame",{Name="VisualPalette",Position=UDim2.fromOffset(inset,inset),Size=UDim2.new(1,-2*inset,0,paletteH),BackgroundTransparency=1,Parent=panel})
+		local paletteWidth=touch and 190 or 166
+		text({Text="Paleta de cores",Font=F.Semi,TextSize=13,TextColor3=C.Sub,Position=UDim2.fromOffset(4,0),Size=UDim2.new(1,-paletteWidth-12,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=paletteRow})
+		local paletteButtons={}
+		for i,name in ipairs({"Pastel","Vivas"}) do
+			local button=make("TextButton",{Text=T(name),Font=F.Semi,TextSize=13,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(1,-paletteWidth+(i-1)*paletteWidth/2+3,0,2),Size=UDim2.fromOffset(paletteWidth/2-6,paletteH-4),Parent=paletteRow},{corner(10),stroke(C.Stroke,1,0.24)})
+			Ext.avatarFeedback(button,accent)
+			paletteButtons[i]=button
+		end
+		local paletteControl={}
+		function paletteControl.Set(v,silent)
+			v=tonumber(v)==2 and 2 or 1
+			local changed=Ext.hl.palette~=v
+			Ext.hl.palette=v
+			for i,button in ipairs(paletteButtons) do
+				local selected=i==v
+				Ext.avatarFeedbackState(button,selected and C.Surface2:Lerp(accent,0.35) or C.Surface2,selected and accent or C.Stroke,selected and 0.12 or 0.36)
+			end
+			for _,key in ipairs({"oColor","fColor","bColor","nColor","lColor"}) do
+				Ext.hlSteppers[key].Set(Ext.hl[key],true)
+			end
+			if changed and not silent then Ext.hlRestyle(); scheduleSave() end
+		end
+		for i,button in ipairs(paletteButtons) do
+			button.Activated:Connect(function() paletteControl.Set(i,false) end)
+		end
+		Ext.hlSteppers.palette=paletteControl
+		paletteControl.Set(Ext.hl.palette,true)
 		local lastColumns
 		local function layout()
 			local width=panel.AbsoluteSize.X
 			local columns=width>0 and width<440 and 1 or ((touch or (width>0 and width<660)) and 2 or 3)
 			if columns==lastColumns then return end
 			lastColumns=columns
-			local y=2
+			local y=inset+paletteH+gap
 			local function row(first,count,height)
+				local deduction=(gap*(count-1)+2*inset)/count
 				for i=0,count-1 do
 					local item=cards[first+i]
-					item.Position=UDim2.new(i/count,2+(gap-4)*i/count,0,y)
-					item.Size=UDim2.new(1/count,-(gap*(count-1)+4)/count,0,height)
+					item.Position=UDim2.new(i/count,inset+i*(gap-deduction),0,y)
+					item.Size=UDim2.new(1/count,-deduction,0,height)
 				end
 				y+=height+gap
 			end
@@ -14016,7 +14065,7 @@ Ext.run(function()
 				if columns==3 then row(3,3,effectH); row(6,2,effectH)
 				else row(3,2,effectH); row(5,2,effectH); row(7,1,effectH) end
 			end
-			panel.Size=UDim2.new(1,-2,0,y-gap+2)
+			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
 		end
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 		layout()
