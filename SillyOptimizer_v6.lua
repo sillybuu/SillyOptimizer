@@ -295,6 +295,7 @@ local EN = { -- EN_DICT
 	["Replicação depende do jogo."] = "Replication depends on the game.",
 	["Não foi possível restaurar todas as animações."] = "Could not restore every animation.",
 	["Visualize e aplique pacotes de animação do Roblox."] = "Preview and apply Roblox animation packs.",
+	["Clonagem parcial: corpo original preservado."] = "Partial clone: original body retained.",
 	["Animações em uso"] = "Current animations",
 	["Catálogo de animações"] = "Animation catalog",
 	["Pesquisar animações..."] = "Search animations...",
@@ -7758,6 +7759,9 @@ function Ext.subBar(cfg)
 	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 194 or 178)
 	local compactW = cfg.compactWidth or (Env.touch and 76 or 68)
 	local h = G.SUBBAR_H
+	local labelStart = cfg.labelStart or 60
+	local labelInset = labelStart + 8
+	local labeledIconX = cfg.labeledIconX or 32
 	local totalW = activeW + math.max(0, n - 1) * compactW
 	local f = make("Frame", {
 		Position = cfg.position or UDim2.fromOffset(16, G.SUBBAR_TOP),
@@ -7804,7 +7808,7 @@ function Ext.subBar(cfg)
 			local holderSize = Env.touch and 36 or 34
 		local iconHolder = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(i == 1 and 28 or w / 2, h / 2),
+			Position = UDim2.fromOffset(i == 1 and (cfg.labeledIconX or 28) or w / 2, h / 2),
 			Size = UDim2.fromOffset(holderSize, holderSize),
 			BackgroundTransparency = 1, ZIndex = 3, Parent = b,
 		})
@@ -7828,7 +7832,7 @@ function Ext.subBar(cfg)
 		local label = text({
 			Text = it.name, Font = F.Semi, TextSize = Env.touch and 15 or 14,
 			TextColor3 = iconColor, TextTransparency = i == 1 and 0 or 1,
-			Position = UDim2.fromOffset(60, 0), Size = UDim2.new(1, -68, 1, 0),
+			Position = UDim2.fromOffset(labelStart, 0), Size = UDim2.new(1, -labelInset, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = b,
 		})
 		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent }
@@ -7850,10 +7854,10 @@ function Ext.subBar(cfg)
 			local color = navIconColor(it.accent, selected)
 			local style, direction = cfg.noBounce and EASE.Quint or EASE.Back, DIR.Out
 			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, style, direction)
-			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and 32 or w / 2, h / 2) }, style, direction)
+			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and labeledIconX or w / 2, h / 2) }, style, direction)
 			tween(it.label, d * 0.88, {
-				Position = UDim2.fromOffset(labeled and 60 or 0, 0),
-				Size = UDim2.new(1, labeled and -68 or 0, 1, 0),
+				Position = UDim2.fromOffset(labeled and labelStart or 0, 0),
+				Size = UDim2.new(1, labeled and -labelInset or 0, 1, 0),
 				TextTransparency = labeled and 0 or 1,
 				TextColor3 = color,
 			}, EASE.Quint, DIR.Out)
@@ -12749,40 +12753,56 @@ function Ext.avatarStage(accent)
 			motionScroll=nil
 		end
 	end
-	local function aim()
-		if not model or vp.AbsoluteSize.X<=0 or vp.AbsoluteSize.Y<=0 then return end
-		local aspect=vp.AbsoluteSize.X/vp.AbsoluteSize.Y
-		local radius=math.max(bounds.X,bounds.Z)*0.58
-		local base=radius+1.12*math.max(bounds.Y*0.57,radius/math.max(0.1,aspect))/math.tan(math.rad(camera.FieldOfView/2))
-		local distance=math.max(radius+0.45,base/zoom)
-		if wanted then
-			-- Fit the complete avatar, including depth and orbit angle, within the
-			-- usable viewport. Reserve a margin for movement at maximum zoom.
-			local verticalFov=math.tan(math.rad(camera.FieldOfView/2))
-			local horizontalFov=verticalFov*math.max(0.1,aspect)
-			local direction=Vector3.new(math.sin(angle)*math.cos(pitch),math.sin(pitch),-math.cos(angle)*math.cos(pitch))
-			local basis=CFrame.lookAt(direction,Vector3.zero)
-			local half=bounds*0.5
-			local fit=0
-			for _,x in ipairs({-1,1}) do
-				for _,y in ipairs({-1,1}) do
-					for _,z in ipairs({-1,1}) do
-						local q=basis:VectorToObjectSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z))
-						fit=math.max(fit,q.Z+math.max(math.abs(q.X)/horizontalFov,math.abs(q.Y)/verticalFov))
+	-- A câmera segue o volume do corpo, não ferramentas, efeitos ou acessórios distantes.
+	local function avatarBounds(rig)
+		local lo,hi
+		local names={Head=true,Torso=true,UpperTorso=true,LowerTorso=true,
+			["Left Arm"]=true,["Right Arm"]=true,["Left Leg"]=true,["Right Leg"]=true,
+			LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,RightUpperArm=true,RightLowerArm=true,RightHand=true,
+			LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true,RightUpperLeg=true,RightLowerLeg=true,RightFoot=true}
+		for _,part in ipairs(rig:GetChildren()) do
+			if part:IsA("BasePart") and (names[part.Name] or part:GetAttribute("SillyCosmeticHead")) then
+				local half=part.Size*0.5
+				for _,x in ipairs({-1,1}) do
+					for _,y in ipairs({-1,1}) do
+						for _,z in ipairs({-1,1}) do
+							local v=part.CFrame:PointToWorldSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z))
+							lo=lo and Vector3.new(math.min(lo.X,v.X),math.min(lo.Y,v.Y),math.min(lo.Z,v.Z)) or v
+							hi=hi and Vector3.new(math.max(hi.X,v.X),math.max(hi.Y,v.Y),math.max(hi.Z,v.Z)) or v
+						end
 					end
 				end
 			end
-			-- Keep the complete avatar within the usable frame for all three editors.
-			distance=math.max(fit*1.10,fit*1.26/zoom,0.5)
 		end
-		local horizontal=math.cos(pitch)*distance
-		local offset=Vector3.new(math.sin(angle)*horizontal,math.sin(pitch)*distance,-math.cos(angle)*horizontal)
-		camera.CFrame=CFrame.lookAt(center+offset,center)
+		if not lo then local box,size=rig:GetBoundingBox(); return box.Position,size end
+		local size=hi-lo
+		-- Pequena folga para cabelos, roupas e deslocamentos do idle, sem encolher o corpo.
+		return (lo+hi)*0.5,Vector3.new(math.max(0.1,size.X)*1.08,math.max(0.1,size.Y)*1.06,math.max(0.1,size.Z)*1.08)
+	end
+	local function aim()
+		if not model or not center or not bounds or vp.AbsoluteSize.X<=0 or vp.AbsoluteSize.Y<=0 then return end
+		local aspect=vp.AbsoluteSize.X/vp.AbsoluteSize.Y
+		local verticalFov=math.tan(math.rad(camera.FieldOfView/2))
+		local horizontalFov=verticalFov*math.max(0.05,aspect)
+		local direction=Vector3.new(math.sin(angle)*math.cos(pitch),math.sin(pitch),-math.cos(angle)*math.cos(pitch))
+		local basis=CFrame.lookAt(direction,Vector3.zero)
+		local half=bounds*0.5
+		local fit=0
+		for _,x in ipairs({-1,1}) do
+			for _,y in ipairs({-1,1}) do
+				for _,z in ipairs({-1,1}) do
+					local q=basis:VectorToObjectSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z))
+					fit=math.max(fit,q.Z+math.max(math.abs(q.X)/horizontalFov,math.abs(q.Y)/verticalFov))
+				end
+			end
+		end
+		local distance=math.max(fit*1.025,fit*1.075/zoom,0.5)
+		camera.CFrame=CFrame.lookAt(center+direction*distance,center)
 		vp.LightDirection=camera.CFrame.LookVector+Vector3.new(-0.3,-0.5,0)
 	end
 	local function changeZoom(factor)
 		if not model then return end
-		zoom=math.clamp(zoom*factor,0.65,1.14)
+		zoom=math.clamp(zoom*factor,0.65,1.12)
 		aim()
 	end
 	local function orbit(delta)
@@ -13165,8 +13185,10 @@ function Ext.avatarStage(accent)
 		clear()
 		-- Motion has no lower zoom-button overlay. Give the 3D view the full
 		-- available stage below its caption, with equal side/bottom gutters.
-		vp.Position=motion and UDim2.fromOffset(6,32) or UDim2.fromOffset(0,12)
-		vp.Size=motion and UDim2.new(1,-12,1,-40) or UDim2.new(1,0,1,-45)
+		local top=motion and 32 or (revision~=nil and 32 or 12)
+		local bottom=motion and 6 or 43
+		vp.Position=UDim2.fromOffset(5,top)
+		vp.Size=UDim2.new(1,-10,1,-top-bottom)
 		empty.Visible=true
 		empty.Text=T(wanted and "Carregando avatar..." or (player and "Avatar indisponível neste executor" or "Selecione um jogador"))
 		if not wanted or worker then return end
@@ -13181,8 +13203,8 @@ function Ext.avatarStage(accent)
 						local ready,reason=pcall(function()
 							local root,hum=normalize(rig)
 							rig.Parent=world
-							local box,size=rig:GetBoundingBox()
-							model,center,bounds=rig,box.Position,size
+							local focus,size=avatarBounds(rig)
+							model,center,bounds=rig,focus,size
 							caption.Text=T(rig:GetAttribute("SillyCatalogPartial") and "Prévia parcial" or "Pré-visualização")
 							angle,pitch,zoom=0,0.055,1
 							if request.motion then
@@ -13527,7 +13549,7 @@ end
 
 -- A página é criada sob demanda e compartilha o palco dos dois editores de skin.
 function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
-	local ui={row=row, cards={}, slots={}, filters={}, playing=true, slot="idle", filter="Todos", revision=0, ticket=0}
+	local ui={row=row, cards={}, slots={}, filters={}, slot="idle", filter="Todos", revision=0, ticket=0}
 	local touch=Env.touch or Env.lite
 	local previewOpen=false
 	local mobileScrollY=0
@@ -13558,23 +13580,15 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	if touch then
 		left=surface(content,UDim2.new(),UDim2.new(0.44,-5,1,0),accent)
 		left.Visible=false
-		middle=make("Frame",{Name="MobileMotionSlots",Position=UDim2.new(1,-100,0,8),Size=UDim2.new(0,92,1,-122),BackgroundTransparency=1,Parent=left})
+		middle=make("Frame",{Name="MobileMotionSlots",Position=UDim2.new(1,-100,0,8),Size=UDim2.new(0,92,1,-16),BackgroundTransparency=1,Parent=left})
 		catalog=surface(content,UDim2.new(),UDim2.fromScale(1,1),accent)
 	else
 		left=surface(content,UDim2.new(),UDim2.new(0.28,-5,1,0),accent)
 		middle=surface(content,UDim2.new(0.28,4,0,0),UDim2.new(0.24,-8,1,0),accent)
 		catalog=surface(content,UDim2.new(0.52,5,0,0),UDim2.new(0.48,-5,1,0),accent)
 	end
-	local playHeight=touch and 38 or 40
-	local statusHeight=touch and 46 or 64
-	local footerHeight=playHeight+statusHeight+26
-	ui.host=make("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.new(1,-16,1,-footerHeight-12),BackgroundTransparency=1,Parent=left})
-	if touch then ui.host.Size=UDim2.new(1,-108,1,-footerHeight-4) end
-	local playback=make("Frame",{Position=UDim2.new(0,10,1,-footerHeight+2),Size=UDim2.new(1,-20,0,playHeight),BackgroundTransparency=1,Parent=left})
-	local status=make("Frame",{Position=UDim2.new(0,10,1,-statusHeight-9),Size=UDim2.new(1,-20,0,statusHeight),BackgroundColor3=C.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=left},{corner(11),stroke(accent,1,0.63)})
-	icon(status,"players","players",touch and 22 or 28,accent,touch and UDim2.fromOffset(8,11) or UDim2.fromOffset(8,16))
-	local statusTitle=label(status,"Prévia local",touch and UDim2.fromOffset(36,2) or UDim2.fromOffset(43,5),touch and UDim2.new(1,-44,0,20) or UDim2.new(1,-50,0,22),{Font=F.Bold,TextSize=touch and 15 or 14})
-	local statusText=label(status,"Visibilidade no servidor não confirmada.",touch and UDim2.fromOffset(36,22) or UDim2.fromOffset(43,28),touch and UDim2.new(1,-44,0,22) or UDim2.new(1,-50,1,-32),{TextSize=touch and 13 or 12,TextWrapped=not touch,TextColor3=C.Sub,TextTruncate=touch and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+	ui.host=make("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.new(1,-16,1,-16),BackgroundTransparency=1,Parent=left})
+	if touch then ui.host.Size=UDim2.new(1,-116,1,-16) end
 	local function heading(parent,caption,glyph)
 		icon(parent,glyph,glyph,24,accent,UDim2.fromOffset(10,10))
 		label(parent,caption,UDim2.fromOffset(42,5),UDim2.new(1,-50,0,34),{Font=F.Bold,TextSize=touch and 20 or 16})
@@ -13582,16 +13596,6 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	if not touch then heading(middle,"Animações em uso","motionRun") end
 	heading(catalog,"Catálogo de animações","layers")
 	local listHost=make("Frame",{Position=touch and UDim2.new() or UDim2.fromOffset(9,47),Size=touch and UDim2.fromScale(1,1) or UDim2.new(1,-18,1,-55),BackgroundTransparency=1,Parent=middle})
-	local function refreshPlayback()
-		Ext.avatarFeedbackState(ui.play,ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2,ui.playing and accent or C.Stroke,ui.playing and 0.25 or 0.45)
-		Ext.avatarFeedbackState(ui.pause,not ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2,not ui.playing and accent or C.Stroke,not ui.playing and 0.25 or 0.45)
-	end
-	ui.play=button(playback,UDim2.new(),UDim2.new(0.5,-3,1,0),"▶  Play",function()
-		ui.playing=true; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,true,true) end
-	end)
-	ui.pause=button(playback,UDim2.new(0.5,3,0,0),UDim2.new(0.5,-3,1,0),"Ⅱ  Pause",function()
-		ui.playing=false; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,false) end
-	end)
 	local searchHeight=36
 	local searchTop=touch and 38 or 44
 	local filterHeight=touch and 32 or 27
@@ -13601,7 +13605,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	local filterTop=searchTop+searchHeight+7
 	local scrollTop=filterTop+filterStep*filterRows+7
 	local actionHeight=touch and 44 or 40
-	local cardHeight=touch and 108 or 98
+	local cardHeight=touch and 86 or 80
 	local search=make("TextBox",{Text="",PlaceholderText=T("Pesquisar animações..."),ClearTextOnFocus=false,PlaceholderColor3=C.Dim,
 		TextColor3=C.Text,Font=F.Reg,TextSize=touch and 18 or 14,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface,BorderSizePixel=0,
 		Position=UDim2.fromOffset(9,searchTop),Size=UDim2.new(1,-18,0,searchHeight),Parent=catalog},{corner(11),stroke(C.Stroke,1,0.4),pad(37,0,8,0)})
@@ -13675,7 +13679,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		local n=0
 		for _,c in ipairs(ui.cards) do
 			local p=c.pack
-			local visible=(ui.filter=="Todos" or p.group==ui.filter) and (p.name:lower():find(q,1,true)~=nil or T(p.desc):lower():find(q,1,true)~=nil)
+			local visible=(ui.filter=="Todos" or p.group==ui.filter) and (p.name:lower():find(q,1,true)~=nil or p.short:lower():find(q,1,true)~=nil)
 			c.button.Visible=visible; if visible then n+=1 end
 		end
 		for k,b in pairs(ui.filters) do Ext.avatarFeedbackState(b,k==ui.filter and accent:Lerp(C.Surface2,0.4) or C.Surface2,k==ui.filter and accent or C.Stroke,k==ui.filter and 0.25 or 0.45) end
@@ -13688,7 +13692,8 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 			setMobilePreview(false)
 			ui.filter=name; scroll.CanvasPosition=Vector2.zero; filter()
 		end)
-		ui.filters[name].TextSize=touch and 13 or 12
+		ui.filters[name].TextSize=touch and 11 or 12
+		ui.filters[name].TextTruncate=Enum.TextTruncate.AtEnd
 	end
 	function ui.refresh(revision)
 		if Destroyed or not isVisible() then return end
@@ -13713,25 +13718,22 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 			c.active.Text=T(equipped and "Em uso" or "Prévia")
 			c.active.Visible=equipped or selected
 		end
-		local previewOnly=ui.previewPack and ui.previewPack~=pack
 		if ui.apply then
 			local enabled=ui.previewPack~=nil and not ui.busy and hum~=nil and hum.RigType==Enum.HumanoidRigType.R15
 			ui.apply.Active=enabled; ui.apply.TextTransparency=enabled and 0 or 0.4
 			Ext.avatarFeedbackState(ui.apply,enabled and C.Surface2:Lerp(accent,0.43) or C.Surface2,enabled and accent or C.Stroke,enabled and 0.25 or 0.45)
 		end
-		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or ui.applying and "Aplicando..." or ui.busy and "Carregando..." or ui.previewPack and not ui.previewPack.clips and "Prévia indisponível" or previewOnly and "Prévia do pacote" or pack and "Visibilidade incerta" or "Prévia local")
-		statusText.Text=previewOnly and (ui.previewPack.short.." · "..T("Não aplicado ao avatar.")) or T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or "Replicação depende do jogo.")
 		if touch and not ui.previewPack then setMobilePreview(false) end
 		if not touch or previewOpen then
 			stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
 			if ui.previewPack then
 				ui.clip=ui.previewPack.clips and ui.previewPack.clips[ui.slot] or nil
 			else ui.clip=ids[ui.slot] end
-			stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true,ui.clip,ui.playing)
+			stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true,ui.clip,true)
 		else
 			stage.set(nil)
 		end
-		refreshPlayback(); thumbnails()
+		thumbnails()
 	end
 	function ui.cancel()
 		ui.ticket+=1; ui.busy=false; ui.applying=false; ui.previewPack=nil
@@ -13739,14 +13741,15 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	end
 	for i,s in ipairs(Ext.motionSlots) do
 		local key=s[1]
-		local b=button(listHost,UDim2.new(0,0,(i-1)/7,2),UDim2.new(1,0,1/7,-6),"",function()
+		local b=button(listHost,UDim2.new(0,2,(i-1)/7,2),UDim2.new(1,-4,1/7,-5),"",function()
 			ui.slot=key; ui.refresh()
+			if (not touch or previewOpen) and isVisible() then stage.previewClip(ui.clip,true,true) end
 		end)
-		local size=touch and 21 or 27
+		local size=touch and 19 or 27
 		icon(b,s[4],s[4],size,accent,UDim2.new(0,touch and 5 or 9,0.5,-size/2))
 		local value
 		if touch then
-			label(b,Prefs.lang=="pt" and s[3] or s[2],UDim2.fromOffset(29,0),UDim2.new(1,-32,1,0),{Font=F.Semi,TextSize=14})
+			label(b,Prefs.lang=="pt" and s[3] or s[2],UDim2.fromOffset(27,0),UDim2.new(1,-30,1,0),{Font=F.Semi,TextSize=12})
 		else
 			label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,44,0,3),UDim2.new(1,-50,0.5,-2),{Font=F.Bold,TextSize=13})
 			value=label(b,"—",UDim2.new(0,44,0.5,0),UDim2.new(1,-50,0.5,-3),{TextColor3=C.Sub,TextSize=12})
@@ -13759,18 +13762,19 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		if not hum or hum.RigType~=Enum.HumanoidRigType.R15 then toast(T("Pacotes de animação precisam de R15"),C.Warn); return end
 		ui.ticket+=1; local ticket=ui.ticket
-		ui.previewPack=pack; ui.slot="idle"; ui.playing=true; ui.busy=pack.clips==nil
+		ui.previewPack=pack; ui.slot="idle"; ui.busy=pack.clips==nil
 		setMobilePreview(true)
 		ui.refresh()
-		if pack.clips then return end
-		statusTitle.Text=T("Carregando...")
+		if pack.clips then
+			if isVisible() then stage.previewClip(ui.clip,true,true) end
+			return
+		end
 		task.spawn(function()
 			local ok,clips=pcall(Ext.resolveMotion,pack)
 			if Destroyed or ui.ticket~=ticket or LocalPlayer.Character~=char then return end
 			ui.busy=false
 			ui.refresh()
 			if not ok or not clips then
-				statusTitle.Text=T("Prévia indisponível")
 				toast(T("Pacote sem clipes disponíveis."),C.Warn)
 			end
 		end)
@@ -13781,7 +13785,6 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		local char=LocalPlayer.Character
 		ui.ticket+=1; local ticket=ui.ticket
 		ui.busy=true; ui.applying=true; ui.refresh()
-		statusTitle.Text=T("Aplicando...")
 		task.spawn(function()
 			local function current() return not Destroyed and ui.ticket==ticket and LocalPlayer.Character==char end
 			local ok,result=pcall(function()
@@ -13813,10 +13816,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	for index,pack in ipairs(Ext.motionPacks) do
 		local edge=stroke(C.Stroke,1,0.48)
 		local card=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,LayoutOrder=index,Parent=grid},{corner(11),edge})
-		local art=make("ImageLabel",{Image="",BackgroundTransparency=1,Position=UDim2.fromOffset(4,5),Size=UDim2.new(0.39,-5,1,-10),ScaleType=Enum.ScaleType.Fit,Parent=card})
-		label(card,pack.short,UDim2.new(0.39,5,0,7),UDim2.new(0.61,-10,0,26),{Font=F.Heavy,TextSize=touch and 19 or 14})
-		label(card,pack.desc,UDim2.new(0.39,5,0,35),UDim2.new(0.61,-10,1,-42),{TextSize=touch and 16 or 12,TextColor3=C.Sub,TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
-		local active=label(card,"Em uso",UDim2.fromOffset(5,3),UDim2.fromOffset(55,15),{TextColor3=accent,Font=F.Bold,TextSize=10,Visible=false})
+		local art=make("ImageLabel",{Image="",BackgroundTransparency=1,Position=UDim2.fromOffset(7,6),Size=UDim2.new(0.38,-8,1,-12),ScaleType=Enum.ScaleType.Fit,Parent=card})
+		label(card,pack.short,UDim2.new(0.38,4,0,4),UDim2.new(0.62,-10,1,-25),{Font=F.Heavy,TextSize=touch and 16 or 14,TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Center})
+		local active=label(card,"Em uso",UDim2.new(0.38,4,1,-20),UDim2.new(0.62,-10,0,16),{TextColor3=accent,Font=F.Semi,TextSize=10,Visible=false})
 		ui.cards[#ui.cards+1]={pack=pack,button=card,edge=edge,image=art,active=active}
 		card.Activated:Connect(function() choose(pack) end)
 		Ext.avatarFeedback(card,accent)
@@ -14656,9 +14658,10 @@ Ext.run(function()
 		end
 		if not exactBody then
 			skipped+=1
-			warn("[Silly Hub / Skin Cloner / Corpo] Geometria ou proporções diferentes; o rig físico original foi preservado.")
+			warn("[Silly Hub / Skin Cloner / Corpo] "..(sourceHum.RigType~=hum.RigType and "Rigs diferentes" or "Geometria ou escala diferente").."; a substituição corporal completa requer um personagem autorizado para HumanoidDescription.")
 		end
 		skipped+=applyCapturedMotion(source,sourceHum,char,hum,state)
+		if not exactBody then return true,T("Clonagem parcial: corpo original preservado.").." ("..skipped..")" end
 		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) ou peças incompatíveis." end
 		return true
 	end
@@ -14979,8 +14982,10 @@ Ext.run(function()
 		items = Ext.universalNav,
 		itemW = Env.touch and 184 or 174,
 		persistentLabels = {[4]=true,[5]=true,[6]=true},
-		compactWidth = Env.touch and 62 or 56,
-		activeWidth = Env.touch and 158 or 146,
+		compactWidth = Env.touch and 54 or 56,
+		activeWidth = Env.touch and 170 or 160,
+		labelStart = 48,
+		labeledIconX = 25,
 		accent = A,
 		parent = page,
 		position = UDim2.fromOffset(20, barY),
