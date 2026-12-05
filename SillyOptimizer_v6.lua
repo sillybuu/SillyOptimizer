@@ -6165,9 +6165,9 @@ local function Switch(parent, accent, initial)
 		api.value = v
 		tween(trackF, 0.25, { BackgroundColor3 = v and accent or C.Off }, EASE.Quad)
 		tween(knob, 0.1, { Size = Env.touch and UDim2.fromOffset(31, 26) or UDim2.fromOffset(28, 22) }, EASE.Quad)
-		tween(knob, 0.38, { Position = UDim2.new(0, v and (Env.touch and 36 or 32) or (Env.touch and 16 or 14), 0.5, 0) }, EASE.Back)
+		tween(knob, 0.20, { Position = UDim2.new(0, v and (Env.touch and 36 or 32) or (Env.touch and 16 or 14), 0.5, 0) }, EASE.Quint)
 		task.delay(0.1, function()
-			tween(knob, 0.25, { Size = Env.touch and UDim2.fromOffset(26, 26) or UDim2.fromOffset(22, 22) }, EASE.Back)
+			tween(knob, 0.16, { Size = Env.touch and UDim2.fromOffset(26, 26) or UDim2.fromOffset(22, 22) }, EASE.Quint)
 		end)
 		if not silent and api.onChange then
 			api.onChange(v)
@@ -6764,10 +6764,10 @@ Hooks.toast = toast
 --------------------------------------------------------------------------
 -- JANELA
 --------------------------------------------------------------------------
-G.WIN_W, G.WIN_H = 1060, (Env.touch and 580 or 640)
+G.WIN_W, G.WIN_H = 1060, (Env.touch and 520 or 640)
 G.Side = { expanded = 220, compact = Env.touch and 80 or 72, labelX = 64 }
 G.HEAD_H = 100
-G.TAB_H, G.TAB_GAP = (Env.touch and 52 or 54), 5
+G.TAB_H, G.TAB_GAP = (Env.touch and 46 or 54), (Env.touch and 4 or 5)
 -- Medidas compartilhadas da navegação horizontal.
 -- O topo das páginas começa depois da barra + respiro, evitando que a faixa
 -- do cabeçalho fique por baixo dos botões animados.
@@ -7139,11 +7139,30 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local title=text({Name="PageTitle",Text=tab.title,Font=F.Heavy,TextSize=Env.touch and 26 or 28,
 		TextScaled=true,TextWrapped=false,TextXAlignment=align,TextTruncate=Enum.TextTruncate.None,
 		Position=UDim2.fromOffset(left,G.SUBBAR_TOP+1),Size=UDim2.new(1,-left-right,0,32),Parent=page})
-	make("UITextSizeConstraint",{MinTextSize=16,MaxTextSize=Env.touch and 26 or 28,Parent=title})
+	make("UITextSizeConstraint",{MinTextSize=20,MaxTextSize=Env.touch and 26 or 28,Parent=title})
 	local subtitle=text({Name=tab.id=="universal" and "UniversalSubtitle" or "Subtitle",Text=tab.sub,
 		TextSize=13,TextColor3=C.Sub,TextXAlignment=align,TextYAlignment=Enum.TextYAlignment.Top,
 		TextWrapped=true,Position=UDim2.fromOffset(left,G.SUBBAR_TOP+33),
 		Size=UDim2.new(1,-left-right,0,G.SUBBAR_H-32),Parent=page})
+	local function fitHeading()
+		local scale=page.AbsoluteSize.X/math.max(1,G.WIN_W-(G.Side.mode and G.Side.compact or G.Side.expanded))
+		-- Medir a escala real da raiz, inclusive em telas pequenas.
+		if G.FitScale then scale=G.FitScale.Scale end
+		if scale<=0 or title.AbsoluteSize.X<=0 then return end
+		local available=title.AbsoluteSize.X/scale
+		if tab.id~="universal" then
+			local full=T(tab.title)
+			local ok,metrics=pcall(function()
+				return game:GetService("TextService"):GetTextSize(full,20,title.Font,Vector2.new(10000,100))
+			end)
+			local measured=ok and metrics.X or #full*10
+			local caption=measured<=available-4 and full or T(tab.name)
+			if title.Text~=caption then title.Text=caption end
+		end
+		subtitle.Visible=available>=180
+	end
+	page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHeading)
+	task.defer(fitHeading)
 	return title,motif,motifScale,motifParts,bodyY
 end
 
@@ -7476,16 +7495,14 @@ for gi, grp in ipairs(GROUPS) do
 	})
 	corner(13).Parent = b
 	b.BackgroundColor3 = C.Surface2
-	local badge, badgeText = Pill(b, "", grp.accent, 8)
-	badge.AnchorPoint = Vector2.new(0, 0.5)
-	badge.Position = UDim2.fromOffset(sideLabelX, G.TAB_H - 12)
-	badge.Size = UDim2.fromOffset(0, 16)
-	badge.AutomaticSize = Enum.AutomaticSize.X
-	badge.ClipsDescendants = true
-	make("UISizeConstraint",{MaxSize=Vector2.new(G.Side.expanded-16-sideLabelX-4,20),Parent=badge})
-	badgeText.TextSize = 9
-	badgeText.TextTruncate = Enum.TextTruncate.AtEnd
-	badge.Visible = false
+	local badge = make("Frame", {
+		Name="ActiveCount", AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-8,0.5,0),
+		Size=UDim2.fromOffset(30,22), BackgroundColor3=C.Surface2:Lerp(grp.accent,0.40),
+		BorderSizePixel=0, Visible=false, ZIndex=5, Parent=b,
+	}, {corner("full"),stroke(grp.accent,1,0.35)})
+	local badgeText = text({Text="", Font=F.Bold, TextSize=14, TextColor3=C.Text,
+		TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center,
+		Size=UDim2.fromScale(1,1), ZIndex=6, Parent=badge})
 	local sc = make("UIScale", { Parent = b })
 	b.MouseEnter:Connect(function()
 		if Env.touch then return end
@@ -7524,10 +7541,14 @@ end
 function G.Side.rowText(ui)
 	local side = G.Side
 	local hasBadge = ui.badgeText.Text ~= ""
+	local compact = not side.labelsVisible
+	local width = math.max(22, 10 + #ui.badgeText.Text * 8)
 	ui.label.Visible = side.labelsVisible or side.moving
-	ui.badge.Visible = side.labelsVisible and hasBadge
-	ui.label.Position = UDim2.fromOffset(side.labelX, hasBadge and 3 or 0)
-	ui.label.Size = UDim2.new(1, -side.labelX-3, hasBadge and 0 or 1, hasBadge and 24 or 0)
+	ui.badge.Visible = hasBadge
+	ui.badge.Size = UDim2.fromOffset(width,22)
+	ui.badge.Position = compact and UDim2.new(1,-2,0,11) or UDim2.new(1,-7,0.5,0)
+	ui.label.Position = UDim2.fromOffset(side.labelX,0)
+	ui.label.Size = UDim2.new(1,-side.labelX-(hasBadge and width+14 or 8),1,0)
 end
 
 Ext.run(function()
@@ -7777,7 +7798,7 @@ function Ext.subBar(cfg)
 		end)
 		b.InputEnded:Connect(function(input)
 			if isPress(input) then
-				tween(pressScale, 0.22, { Scale = api.index == i and 1 or 1.018 }, EASE.Back)
+				tween(pressScale, 0.22, { Scale = api.index == i and 1 or 1.018 }, EASE.Quint)
 				task.delay(0.12, function()
 					if Destroyed or not b.Parent then return end
 					tween(pressScale, 0.14, { Scale = 1 })
@@ -7797,7 +7818,7 @@ function Ext.subBar(cfg)
 			local labeled = selected or (cfg.persistentLabels and cfg.persistentLabels[k])
 			local w = labeled and activeW or compactW
 			local color = navIconColor(it.accent, selected)
-			local style, direction = cfg.noBounce and EASE.Quint or EASE.Back, DIR.Out
+			local style, direction = EASE.Quint, DIR.Out
 			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, style, direction)
 			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and labeledIconX or w / 2, h / 2) }, style, direction)
 			tween(it.label, d * 0.88, {
@@ -9991,11 +10012,11 @@ function Ext.slider(parent, cfg, accent)
 	local decimals = cfg.decimals or (step < 1 and 1 or 0)
 	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
 	local touch = Env.touch
-	local buttonSize = touch and 40 or 34
+	local buttonSize = touch and 44 or 34
 	local controlY = touch and 25 or 22
-	local fieldWidth = touch and 68 or 62
+	local fieldWidth = touch and 62 or 62
 	local controlsWidth = fieldWidth + buttonSize * 2 + 18
-	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, touch and 72 or 64), BackgroundTransparency = 1, Parent = parent })
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, touch and 80 or 64), BackgroundTransparency = 1, Parent = parent })
 	text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	local box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
@@ -10018,7 +10039,7 @@ function Ext.slider(parent, cfg, accent)
 	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = rail }, { corner("full") })
 	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
 	make("UIStroke", { Color = C.Black, Transparency = 0.8, Thickness = 1, Parent = knob })
-	local rangeY = controlY + buttonSize - 9
+	local rangeY = controlY + buttonSize - 7
 	text({Text=tostring(min),TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(2,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
 	text({Text=tostring(max),TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-controlsWidth-42,0,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
 
@@ -10210,7 +10231,7 @@ function Ext.toggleCard(parent, order, cfg)
 	end)
 	hit.InputEnded:Connect(function(i)
 		if isPress(i) then
-			tween(scale, 0.35, { Scale = 1 }, EASE.Back)
+			tween(scale, 0.18, { Scale = 1 }, EASE.Quint)
 		end
 	end)
 
@@ -10223,7 +10244,7 @@ function Ext.toggleCard(parent, order, cfg)
 		cfg.slider.scroller = cfg.scroller
 		api.slider = Ext.slider(card, cfg.slider, accent)
 		api.slider.frame.Position = inline and UDim2.new(0.49,10,0,8) or UDim2.fromOffset(10,HEAD+5)
-		api.slider.frame.Size = inline and UDim2.new(0.51,-20,0,touch and 72 or 64) or UDim2.new(1,-20,0,touch and 72 or 64)
+		api.slider.frame.Size = inline and UDim2.new(0.51,-20,0,touch and 80 or 64) or UDim2.new(1,-20,0,touch and 80 or 64)
 	end
 	return api
 end
@@ -10300,7 +10321,7 @@ Ext.run(function()
 	body.ScrollingEnabled = false
 	local dashboard = make("Frame", {
 		Position = UDim2.fromOffset(18, 6),
-		Size = UDim2.new(1, -36, 0, Env.touch and 484 or 540),
+		Size = Env.touch and UDim2.new(1,-36,1,-12) or UDim2.new(1,-36,0,540),
 		BackgroundTransparency = 1,
 		Parent = body,
 	}, { list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top) })
@@ -10309,11 +10330,18 @@ Ext.run(function()
 		BackgroundTransparency = 1,
 		Parent = dashboard,
 	}, { list(Enum.FillDirection.Vertical, 10) })
-	local right = make("Frame", {
+	local right = make(Env.touch and "ScrollingFrame" or "Frame", {
 		Size = UDim2.new(Env.touch and 0.38 or 0.34, -5, 1, 0),
-		BackgroundTransparency = 1,
+		BackgroundTransparency = 1, BorderSizePixel=0,
 		Parent = dashboard,
 	}, { list(Enum.FillDirection.Vertical, 10) })
+	if Env.touch then
+		right.CanvasSize=UDim2.new()
+		right.AutomaticCanvasSize=Enum.AutomaticSize.Y
+		right.ScrollingDirection=Enum.ScrollingDirection.Y
+		right.ScrollBarThickness=0
+		right.Active=true
+	end
 
 	local function card(parent, order, height, color)
 		local cardColor = color or C.Surface
@@ -13579,6 +13607,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	end
 	-- O catálogo mantém a mesma quantidade de colunas e altura de linha nos dois estados.
 	-- Assim a seleção não altera a posição vertical nem interrompe a navegação.
+	local reflowFilters
+	local filterLayoutRevision=0
+	local filterReflowing=false
 	local function setMobilePreview(open)
 		if not touch or previewOpen==open then return end
 		previewOpen=open
@@ -13586,6 +13617,18 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		left.Visible=open
 		catalog.Position=open and UDim2.new(0.44,5,0,0) or UDim2.new()
 		catalog.Size=open and UDim2.new(0.56,-5,1,0) or UDim2.fromScale(1,1)
+		if reflowFilters then
+			filterLayoutRevision+=1
+			local revision=filterLayoutRevision
+			filterReflowing=true
+			reflowFilters()
+			task.defer(function()
+				RunService.Heartbeat:Wait()
+				if Destroyed or revision~=filterLayoutRevision or not scroll.Parent then return end
+				mobileScrollY=scroll.CanvasPosition.Y
+				filterReflowing=false
+			end)
+		end
 		if not open and stage.frame.Parent==ui.host then stage.set(nil) end
 	end
 	local empty=label(catalog,"Nenhuma animação encontrada",UDim2.fromOffset(12,scrollTop+8),UDim2.new(1,-24,0,40),{TextColor3=C.Sub,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,Visible=false})
@@ -13644,6 +13687,22 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		ui.filters[name].TextSize=touch and 11 or 12
 		ui.filters[name].TextTruncate=Enum.TextTruncate.AtEnd
 	end
+	reflowFilters=function()
+		local columns=touch and not previewOpen and 6 or 3
+		local rows=math.ceil(6/columns)
+		filterHost.Size=UDim2.new(1,-18,0,filterStep*rows)
+		local top=filterTop+filterStep*rows+7
+		scroll.Position=UDim2.fromOffset(9,top)
+		scroll.Size=UDim2.new(1,-18,1,-top-actionHeight-24)
+		empty.Position=UDim2.fromOffset(12,top+8)
+		for i,name in ipairs({"Todos","Populares","Realistas","Fantasia","Divertidos","Esportivos"}) do
+			local b=ui.filters[name]
+			b.Position=UDim2.new(((i-1)%columns)/columns,2,0,math.floor((i-1)/columns)*filterStep)
+			b.Size=UDim2.new(1/columns,-4,0,filterHeight)
+			b.TextSize=touch and 14 or 12
+		end
+	end
+	reflowFilters()
 	function ui.refresh(revision)
 		if Destroyed or not isVisible() then return end
 		ui.revision=revision or ui.revision
@@ -13782,7 +13841,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	-- The catalog footer remains two explicit actions; avoid overlapping icon and text.
 	search:GetPropertyChangedSignal("Text"):Connect(function() setMobilePreview(false); scroll.CanvasPosition=Vector2.zero; filter() end)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-		if touch and previewOpen and isVisible() and math.abs(scroll.CanvasPosition.Y-mobileScrollY)>=6 then
+		if touch and previewOpen and not filterReflowing and isVisible() and math.abs(scroll.CanvasPosition.Y-mobileScrollY)>=6 then
 			setMobilePreview(false)
 		end
 		thumbnails()
@@ -14043,8 +14102,9 @@ Ext.run(function()
 		paletteControl.Set(Ext.hl.palette,true)
 		local lastColumns
 		local function layout()
-			local width=panel.AbsoluteSize.X
-			local columns=width>0 and width<440 and 1 or ((touch or (width>0 and width<660)) and 2 or 3)
+			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
+			if width<=0 then return end
+			local columns=width<440 and 1 or ((touch or width<660) and 2 or 3)
 			if columns==lastColumns then return end
 			lastColumns=columns
 			local y=inset+paletteH+gap
@@ -14109,9 +14169,9 @@ Ext.run(function()
 	end
 	collect(2, function()
 		local touch = Env.touch
-		local head = touch and 88 or 80
-		local flightHead = touch and 82 or 74
-		local flightHeight = flightHead + (touch and 78 or 70)
+		local head = touch and 96 or 80
+		local flightHead = touch and 86 or 74
+		local flightHeight = flightHead + (touch and 88 or 70)
 		local top, bottom, gap = 29, 8, 9
 		local function group(title, icon, height)
 			local panel = make("Frame", {Name="MovementSection",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,top+height+bottom),BackgroundColor3=C.Surface:Lerp(C.Surface2,0.38),BorderSizePixel=0,Parent=body},{corner(17),stroke(C.Stroke,1,0.26)})
@@ -15104,7 +15164,13 @@ Ext.run(function()
 			TextColor3=C.Warn,Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,Parent=motionRow})
 		return false
 	end
+	local transitionTween,transitionTarget,transitionOrigin
 	local function show(k)
+		local previous=mode
+		if previous==k then return end
+		if transitionTween then transitionTween:Cancel(); transitionTween=nil end
+		if transitionTarget and transitionTarget.Parent then transitionTarget.Position=transitionOrigin end
+		transitionTarget=nil
 		mode=k
 		motionRow.Visible=k==6
 		local skinMode=k>=4
@@ -15127,6 +15193,13 @@ Ext.run(function()
 			if not mountMotionPage() then return end
 		end
 		sync()
+		if previous and not Prefs.reduceMotion and G.isOpen and page.Visible then
+			local target=skinMode and skinBody or body
+			transitionTarget=target; transitionOrigin=target.Position
+			local direction=k>previous and 1 or -1
+			target.Position=transitionOrigin+UDim2.fromOffset(12*direction,0)
+			transitionTween=tween(target,0.24,{Position=transitionOrigin},EASE.Quint,DIR.Out)
+		end
 	end
 	bar = Ext.subBar({
 		items = Ext.universalNav,
@@ -16685,21 +16758,24 @@ local function refreshBadges()
 	nExp += countActive(G.MOVEMENT_OPTIONS)
 	local nPro = countActive(G.PROTECT_LIST)
 	local nNet = countActive(G.NETWORK_OPTIONS)
-	local audioOn = Audio.needed() or Audio.mult.voice ~= 1
-	local optimize = State.preset and State.preset.name or (nOpt > 0 and tostring(nOpt) or "")
-	if G.FarmSince then
-		optimize = optimize ~= "" and (optimize .. " · Farm") or "Farm"
+	-- Contagem numérica derivada do estado existente, sem depender do nome do preset.
+	local nAudio=0
+	for _,value in pairs(Audio.mult) do if value~=1 then nAudio+=1 end end
+	if Audio.limiter then nAudio+=1 end
+	if Audio.eq>1 then nAudio+=1 end
+	if Audio.muted then nAudio+=1 end
+	local nFarm=0
+	for _,opt in ipairs(G.FARM_OPTIONS) do
+		if Active[opt.id] and opt.tab~="protect" then nFarm+=1 end
 	end
-	if nNet > 0 then
-		optimize = optimize ~= "" and (optimize .. " · " .. nNet .. " rede") or (nNet .. " rede")
-	end
+	local function number(n) return n>0 and tostring(n) or "" end
 	local values = {
-		optimize = optimize,
-		visual = nVis > 0 and tostring(nVis) or "",
-		custom = nExp > 0 and tostring(nExp) or "",
-		audio = audioOn and "ON" or "",
-		server = (Ext.friendsInGame or 0) > 0 and tostring(Ext.friendsInGame) or "",
-		protect = nPro > 0 and tostring(nPro) or "",
+		optimize = number(nOpt+nNet+nFarm),
+		visual = number(nVis),
+		custom = number(nExp),
+		audio = number(nAudio),
+		server = number(Ext.friendsInGame or 0),
+		protect = number(nPro),
 	}
 	for gi, ui in ipairs(G.MainUI) do
 		local v = values[GROUPS[gi].id] or ""
