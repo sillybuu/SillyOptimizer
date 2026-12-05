@@ -1272,28 +1272,39 @@ function Ext.bootPhase(name)
 	boot.phase, boot.phaseStart, boot.last = name, now, now
 end
 
-local function b64decode(data)
-	local map = {}
-	local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	for i = 1, #chars do
-		map[string.byte(chars, i)] = i - 1
+local b64decode
+do
+	local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local lookup = {}
+	for i = 1, #alphabet do
+		lookup[alphabet:byte(i)] = i - 1
 	end
-	local out, buf, bits = {}, 0, 0
-	for i = 1, #data do
-		if i % 8192 == 0 then Ext.bootSlice() end
-		local v = map[string.byte(data, i)]
-		if v then
-			buf = buf * 64 + v
-			bits += 6
-			if bits >= 8 then
-				bits -= 8
-				local byte = math.floor(buf / 2 ^ bits) % 256
-				out[#out + 1] = string.char(byte)
-				buf = buf % 2 ^ bits
+	function b64decode(data)
+		-- Cada bloco contém quartetos completos, salvo a cauda do último.
+		data = data:gsub("[^A-Za-z0-9+/]", "")
+		local blocks, bytes = {}, {}
+		for first = 1, #data, 8192 do
+			local last = math.min(first + 8191, #data)
+			local count = 0
+			for i = first, last - 3, 4 do
+				local a, b, c, d = data:byte(i, i + 3)
+				a, b, c, d = lookup[a], lookup[b], lookup[c], lookup[d]
+				count = count + 1
+				bytes[count] = string.char(a * 4 + math.floor(b / 16),
+					(b % 16) * 16 + math.floor(c / 4), (c % 4) * 64 + d)
 			end
+			local tail = first + count * 4
+			if tail + 1 <= last then
+				local a, b, c = data:byte(tail, last)
+				local firstByte = lookup[a] * 4 + math.floor(lookup[b] / 16)
+				count = count + 1
+				bytes[count] = c and string.char(firstByte, (lookup[b] % 16) * 16 + math.floor(lookup[c] / 4)) or string.char(firstByte)
+			end
+			blocks[#blocks + 1] = table.concat(bytes, "", 1, count)
+			Ext.bootSlice()
 		end
+		return table.concat(blocks)
 	end
-	return table.concat(out)
 end
 
 -- grava os ícones e devolve o "content id" de cada um (só com executor)
@@ -1329,6 +1340,12 @@ function Ext.loadIcons(onLogo)
 			pcall(Env.writefile, path, b64decode(data))
 		end
 		local ok, id = pcall(Env.getcustomasset, path)
+		-- Um PNG existente, mas ilegível, precisa ser recriado a partir do recurso incorporado.
+		if not fresh and not (ok and type(id) == "string" and id ~= "") then
+			if pcall(Env.writefile, path, b64decode(data)) then
+				ok, id = pcall(Env.getcustomasset, path)
+			end
+		end
 		if ok and type(id) == "string" and id ~= "" then
 			Ext.iconIds[name] = id
 			n += 1
@@ -2127,12 +2144,12 @@ Ext.run(function()
 		if Destroyed then return end
 		Splash.step("Tudo pronto", 1)
 		if Destroyed or not overlay.Parent then return end
-		G.Boot.origin = core.AbsolutePosition + core.AbsoluteSize * 0.5
 		for _, animation in ipairs(motion) do animation:Cancel() end
 		if Prefs.reduceMotion then overlay:Destroy(); return end
 		if Prefs.openOnStart and Prefs.keyOk == "buu" then
 			-- Entrega a tela ao intro: não deixe o splash opaco encobrir a abertura.
 			G.Boot.splash = overlay
+			G.Boot.origin = core.AbsolutePosition + core.AbsoluteSize * 0.5
 			G.Boot.logoSize = core.AbsoluteSize.X
 			return
 		end
@@ -13020,9 +13037,17 @@ Ext.run(function()
 	local cloneIdleIds=transferred and transferred.idleIds
 	if G.RestartEnvelope then G.RestartEnvelope.skinOriginal=nil end
 	local reapplyTicket=0
+	local reapplyTimer
+	local function cancelReapply()
+		reapplyTicket+=1
+		if reapplyTimer then
+			task.cancel(reapplyTimer)
+			reapplyTimer=nil
+		end
+	end
 	local appearanceConnections={}
 	local function clearAppearanceWatch()
-		reapplyTicket+=1
+		cancelReapply()
 		for _,c in ipairs(appearanceConnections) do c:Disconnect() end
 		table.clear(appearanceConnections)
 	end
@@ -13671,10 +13696,12 @@ Ext.run(function()
 	end
 	scheduleReapply=function(char,delay,force)
 		if Destroyed or not cloneSource or not char then return end
-		reapplyTicket+=1
+		cancelReapply()
 		local ticket,source=reapplyTicket,cloneSource
-		task.delay(delay or 0.35,function()
-			if Destroyed or ticket~=reapplyTicket or cloneSource~=source or LocalPlayer.Character~=char then return end
+		reapplyTimer=task.delay(delay or 0.35,function()
+			if ticket~=reapplyTicket then return end
+			reapplyTimer=nil
+			if Destroyed or cloneSource~=source or LocalPlayer.Character~=char then return end
 			if busy then scheduleReapply(char,0.35,force); return end
 			local hum=char:FindFirstChildOfClass("Humanoid")
 			if not hum or not char:FindFirstChild("Head") or not char:FindFirstChild("HumanoidRootPart") or hum.Health<=0 then return end
@@ -14401,6 +14428,7 @@ Ext.run(function()
 		local first = opening and boot.openingNow == true and boot.pendingIntro == true
 		if opening then boot.pendingIntro = false end
 		local origin = first and boot.origin or nil
+		local logoSize = first and boot.logoSize or nil
 		boot.origin, boot.logoSize = nil, nil
 		if Prefs.reduceMotion or boot.skipWindowMotion then
 			boot.skipWindowMotion = nil
@@ -14417,9 +14445,13 @@ Ext.run(function()
 		local extent = Vector2.new(G.WIN_W,G.WIN_H)
 		local center = extent*0.5
 		local start = center
+		local scale = math.max(0.01,G.FitScale.Scale)
+		local side = logoSize and math.clamp(logoSize/scale,1,math.min(extent.X,extent.Y)) or 52
+		local half = side*0.5
+		local startSize = Vector2.new(side,side)
 		if origin and Root.AbsoluteSize.X > 1 and Root.AbsoluteSize.Y > 1 then
-			local localOrigin = (origin-Root.AbsolutePosition)/math.max(0.01,G.FitScale.Scale)
-			start = Vector2.new(math.clamp(localOrigin.X,26,extent.X-26),math.clamp(localOrigin.Y,26,extent.Y-26))
+			local localOrigin = (origin-Root.AbsolutePosition)/scale
+			start = Vector2.new(math.clamp(localOrigin.X,half,extent.X-half),math.clamp(localOrigin.Y,half,extent.Y-half))
 		end
 		fullLayout()
 		Root.Visible = true
@@ -14511,8 +14543,9 @@ Ext.run(function()
 							local count=t>=1 and e.max or math.floor(e.count*t)
 							if count~=e.lastMax then obj.MaxVisibleGraphemes=count; e.lastMax=obj.MaxVisibleGraphemes end
 						end
-						if e.tint and obj.TextColor3==e.lastColor then
-							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t)); e.lastColor=obj.TextColor3
+						if e.tint and t~=e.lastTintTime and obj.TextColor3==e.lastColor then
+							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t))
+							e.lastColor,e.lastTintTime=obj.TextColor3,t
 						end
 					end
 				end
@@ -14523,7 +14556,7 @@ Ext.run(function()
 		local function paint()
 			local p=intro.progress
 			local geometry=smooth(p/split)
-			local size=Vector2.new(52,52):Lerp(extent,geometry)
+			local size=startSize:Lerp(extent,geometry)
 			local offset=start:Lerp(center,geometry)-size*0.5
 			local full=p>=split
 			-- No intro, os controles esperam a expansão; no toggle, aparecem juntos no recorte.
@@ -14552,7 +14585,7 @@ Ext.run(function()
 				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
 				local direction=intro.opening and 1 or -1
 				local duration=first and 1.10 or (intro.opening and 0.30 or 0.24)
-				intro.progress=math.clamp(intro.progress+direction*math.min(dt,1/30)/duration,0,1)
+				intro.progress=math.clamp(intro.progress+direction*dt/duration,0,1)
 				paint()
 				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
 			end)
