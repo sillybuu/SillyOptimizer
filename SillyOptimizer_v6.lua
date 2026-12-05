@@ -14350,8 +14350,8 @@ if not FabUI.glow then
 	FabUI.glow.Position = UDim2.fromScale(0.5, 0.5)
 	FabUI.glow.ZIndex = 1
 end
--- Uma única janela real: recorte geométrico, dimensões internas fixas e
--- revelação reversível. Nenhum clone de superfície ou UIScale animado.
+-- Uma única janela real: revelação hierárquica somente no início;
+-- abertura e fechamento normais usam apenas o recorte geométrico reversível.
 Ext.run(function()
 	local function releaseSplash()
 		local splash = G.Boot.splash
@@ -14398,7 +14398,7 @@ Ext.run(function()
 
 	function Ext.playWindowMotion(opening)
 		local boot = G.Boot
-		local first = opening and boot.pendingIntro == true
+		local first = opening and boot.openingNow == true and boot.pendingIntro == true
 		if opening then boot.pendingIntro = false end
 		local origin = first and boot.origin or nil
 		boot.origin, boot.logoSize = nil, nil
@@ -14407,9 +14407,12 @@ Ext.run(function()
 			restoreIntro()
 			return false
 		end
-		-- Cliques rápidos invertem a mesma linha do tempo, sem saltar para o fim.
-		if boot.intro then boot.intro.opening = opening; return true end
-		local intro = {props={}, labels={}, viewport=viewportSize(), opening=opening, progress=opening and 0 or 1}
+		-- A transição comum pode ser invertida; o intro não é reproduzido ao contrário.
+		if boot.intro then
+			if not boot.intro.first then boot.intro.opening = opening; return true end
+			restoreIntro()
+		end
+		local intro = {props={}, labels={}, viewport=viewportSize(), first=first, opening=opening, progress=opening and 0 or 1}
 		boot.intro = intro
 		local extent = Vector2.new(G.WIN_W,G.WIN_H)
 		local center = extent*0.5
@@ -14482,7 +14485,7 @@ Ext.run(function()
 			end
 			visit(Window,0,0,top,top+height)
 		end
-		collect()
+		if first then collect() end
 		revealEnd = math.max(0.24,revealEnd)
 		local function fadeStep(elapsed)
 			for _, e in ipairs(intro.props) do
@@ -14515,7 +14518,7 @@ Ext.run(function()
 				end
 			end
 		end
-		local split=0.40
+		local split=first and 0.40 or 1
 		local lastGeometry, lastReveal
 		local function paint()
 			local p=intro.progress
@@ -14523,19 +14526,19 @@ Ext.run(function()
 			local size=Vector2.new(52,52):Lerp(extent,geometry)
 			local offset=start:Lerp(center,geometry)-size*0.5
 			local full=p>=split
-			-- Enquanto o recorte é menor, nenhum texto ou controle é exibido pela metade.
+			-- No intro, os controles esperam a expansão; no toggle, aparecem juntos no recorte.
 			if geometry~=lastGeometry then
 				G.WindowClip.ClipsDescendants=not full
 				G.WindowClip.Size=UDim2.fromOffset(size.X,size.Y)
 				G.WindowClip.Position=UDim2.fromOffset(offset.X,offset.Y)
 				G.Holder.Position=UDim2.fromOffset(-offset.X,-offset.Y)
-				G.Sidebar.Visible=full
-				G.Content.Visible=full
+				G.Sidebar.Visible=not first or full
+				G.Content.Visible=not first or full
 				lastGeometry=geometry
 			end
-			local reveal=math.clamp((p-split)/(1-split),0,1)
+			local reveal=first and math.clamp((p-split)/(1-split),0,1) or p
 			if reveal~=lastReveal then
-				fadeStep(reveal*revealEnd)
+				if first then fadeStep(reveal*revealEnd) end
 				for _, shadow in ipairs(G.Shadows) do
 					shadow.frame.BackgroundTransparency=1-(1-shadow.shown)*smooth(reveal)
 				end
@@ -14548,7 +14551,7 @@ Ext.run(function()
 			local ok,err=pcall(function()
 				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
 				local direction=intro.opening and 1 or -1
-				local duration=intro.opening and 1.10 or 0.48
+				local duration=first and 1.10 or (intro.opening and 0.30 or 0.24)
 				intro.progress=math.clamp(intro.progress+direction*math.min(dt,1/30)/duration,0,1)
 				paint()
 				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
@@ -16541,7 +16544,7 @@ end)
 
 if not Destroyed then
 	G.Boot.ready = true
-	G.Boot.pendingIntro = not G.IsThemeRestart
+	G.Boot.pendingIntro = not G.IsThemeRestart and not G.RestartUiState and Prefs.openOnStart == true
 	fitWindow()
 	tween(G.FabPop, 0.30, { Scale = 1 }, EASE.Sine)
 	if G.syncMonitor then G.syncMonitor() end
