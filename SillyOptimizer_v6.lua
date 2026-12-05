@@ -14269,8 +14269,8 @@ Ext.run(function()
 		local CAS = game:GetService("ContextActionService")
 		local actionName = "SillyHubAuthorizedFreecam"
 		local function allowed()
-			-- A experiência precisa autorizar esta câmera, ou estar em teste no Studio.
-			return RunService:IsStudio() or Workspace:GetAttribute("AllowSillyFreecam") == true
+			-- Respeita uma desativação explícita; o atributo personalizado não é obrigatório.
+			return Workspace:GetAttribute("AllowSillyFreecam") ~= false
 		end
 		local function stop()
 			local session = free.session
@@ -14417,6 +14417,7 @@ Ext.run(function()
 			cam.CameraType=Enum.CameraType.Scriptable
 			if cam.CameraType~=Enum.CameraType.Scriptable then stop(); return false,T("A câmera já está sob controle do jogo.") end
 			session.lastFrame=cam.CFrame
+			session.initialFrame=true
 			connect(cam:GetPropertyChangedSignal("CameraType"),function()
 				if cam.CameraType~=Enum.CameraType.Scriptable then session.lost=true; turnOff() end
 			end)
@@ -14424,7 +14425,12 @@ Ext.run(function()
 				if free.session~=session then return end
 				if Destroyed or not allowed() or Workspace.CurrentCamera~=cam or cam.CameraType~=Enum.CameraType.Scriptable then turnOff(); return end
 				-- If another controller takes over, yield instead of reasserting the camera.
-				if (cam.CFrame.Position-session.lastFrame.Position).Magnitude>0.05 or cam.CFrame.LookVector:Dot(session.lastFrame.LookVector)<0.9999 then
+				if session.initialFrame then
+					session.initialFrame=false
+					local p,y=cam.CFrame:ToOrientation()
+					session.pos=cam.CFrame.Position; session.pitch=math.clamp(p,-1.5,1.5); session.yaw=y
+					session.lastFrame=cam.CFrame
+				elseif (cam.CFrame.Position-session.lastFrame.Position).Magnitude>0.05 or cam.CFrame.LookVector:Dot(session.lastFrame.LookVector)<0.9999 then
 					session.lost=true; turnOff(); return
 				end
 				overlay.Visible=not G.isOpen
