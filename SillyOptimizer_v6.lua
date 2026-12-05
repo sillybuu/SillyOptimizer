@@ -12723,22 +12723,43 @@ function Ext.avatarStage(accent)
 		if trackToDestroy then pcall(function() trackToDestroy:Stop(0); trackToDestroy:Destroy() end) end
 		if assetToDestroy then assetToDestroy:Destroy() end
 	end
+	-- Native playback on the isolated rig. Never use the live character's tracks.
 	local function updateMotion()
 		clearMotion()
 		if not model or not wanted or not wanted.motion then return end
 		local rig,ticket,id=model,motionSerial,motionId
+		caption.Size=UDim2.new(1,-18,0,22)
 		if not id then caption.Text=T("Prévia indisponível"); return end
-		local hum=rig:FindFirstChildOfClass("Humanoid")
-		if not hum then caption.Text=T("Prévia indisponível"); return end
-		local animator=hum:FindFirstChildOfClass("Animator") or make("Animator",{Parent=hum})
-		-- Isolated WorldModel, independent of all live character tracks.
-		pcall(function() animator.PreferLodEnabled=false end)
-		motionLoading=true
-		caption.Text=T("Carregando...")
 		local function current()
 			return not Destroyed and model==rig and rig.Parent==world and motionSerial==ticket and wanted and wanted.motion
 		end
+		local function failed(reason)
+			if not current() then return end
+			clearMotion()
+			caption.Text=T("Prévia indisponível")
+			warn("[Silly Hub / Animations Preview] "..tostring(id)..": "..tostring(reason))
+		end
+		local hum=rig:FindFirstChildOfClass("Humanoid")
+		if not hum then failed("Missing Humanoid"); return end
+		local joints={}
+		for _,joint in ipairs(rig:GetDescendants()) do
+			if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
+				joints[#joints+1]={joint=joint,a=joint.Part0,b=joint.Part1}
+			elseif joint:IsA("AnimationConstraint") then
+				local a,b=joint.Attachment0,joint.Attachment1
+				if a and b and a.Parent:IsA("BasePart") and b.Parent:IsA("BasePart") then
+					joints[#joints+1]={joint=joint,a=a.Parent,b=b.Parent}
+				end
+			end
+		end
+		if #joints==0 then failed("Preview rig contains no animation joints"); return end
+		local animator=hum:FindFirstChildOfClass("Animator") or make("Animator",{Parent=hum})
+		pcall(function() animator.PreferLodEnabled=false end)
+		motionLoading=true
+		caption.Text=T("Carregando...")
 		task.spawn(function()
+			-- The model and Animator must already be parented before loading.
+			RunService.Heartbeat:Wait()
 			if not current() then return end
 			local asset=make("Animation",{AnimationId="rbxassetid://"..id,Parent=rig})
 			local ok,clip=pcall(function() return animator:LoadAnimation(asset) end)
@@ -12746,51 +12767,42 @@ function Ext.avatarStage(accent)
 				if ok and clip then pcall(function() clip:Destroy() end) end
 				asset:Destroy(); return
 			end
-			if not ok or not clip then
-				asset:Destroy(); motionLoading=false; caption.Text=T("Prévia indisponível"); return
-			end
+			if not ok or not clip then asset:Destroy(); failed(clip or "LoadAnimation returned no track"); return end
 			motionTrack,motionAsset=clip,asset
-			local played=pcall(function()
+			local played,reason=pcall(function()
 				clip.Looped=true
-				clip.Priority=Enum.AnimationPriority.Action
+				clip.Priority=Enum.AnimationPriority.Action4
 				clip:Play(0,1,1)
 			end)
-			local deadline=os.clock()+8
-			while current() and played and clip.Length<=0 and os.clock()<deadline do task.wait(0.08) end
+			if not played then failed(reason); return end
+			local deadline=os.clock()+10
+			while current() and clip.Length<=0 and os.clock()<deadline do task.wait(0.05) end
 			if not current() then return end
-			if not played or clip.Length<=0 then
-				clearMotion(); caption.Text=T("Prévia indisponível"); return
-			end
-			-- Pausing during loading must not prevent the first pose from being evaluated.
-			RunService.Heartbeat:Wait()
-			if not current() then return end
-			motionLoading=false
-			local speedOk=pcall(function() clip:AdjustSpeed(motionPlaying and 1 or 0) end)
-			if not speedOk then clearMotion(); caption.Text=T("Prévia indisponível"); return end
-			caption.Text=T("Pré-visualização")
-			if not motionPlaying then return end
-			-- Length alone does not prove the viewport is evaluating the rig.
+			if clip.Length<=0 then failed("AnimationTrack.Length remained zero (asset unavailable or loading failed)"); return end
+			-- Check actual relative limb poses, not just IsPlaying or Length. This
+			-- supports both R15 joint systems and does not rely on a live pose.
 			local initial={}
-			for _,joint in ipairs(rig:GetDescendants()) do
-				if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 then
-					initial[joint]=joint.Part0.CFrame:ToObjectSpace(joint.Part1.CFrame)
+			for i,entry in ipairs(joints) do initial[i]=entry.a.CFrame:ToObjectSpace(entry.b.CFrame) end
+			local moved=false
+			local untilTime=os.clock()+math.clamp(clip.Length+0.5,2,5)
+			while current() and motionPlaying and not moved and os.clock()<untilTime do
+				RunService.Heartbeat:Wait()
+				if not current() then return end
+				for i,entry in ipairs(joints) do
+					local delta=initial[i]:ToObjectSpace(entry.a.CFrame:ToObjectSpace(entry.b.CFrame))
+					local _,rotation=delta:ToAxisAngle()
+					if delta.Position.Magnitude>0.0005 or math.abs(rotation)>0.0005 then moved=true; break end
 				end
 			end
-			local moving=false
-			local checkUntil=os.clock()+2
-			while current() and motionPlaying and not moving and os.clock()<checkUntil do
-				task.wait(0.1)
-				for joint,cf in pairs(initial) do
-					if joint.Parent and joint.Part0 and joint.Part1 then
-						local delta=cf:ToObjectSpace(joint.Part0.CFrame:ToObjectSpace(joint.Part1.CFrame))
-						local _,rotation=delta:ToAxisAngle()
-						if delta.Position.Magnitude>0.001 or math.abs(rotation)>0.001 then moving=true; break end
-					end
-				end
+			if not current() then return end
+			if motionPlaying and not moved then
+				failed("Track loaded but no joint moved; time="..tostring(clip.TimePosition).." length="..tostring(clip.Length).." joints="..#joints)
+				return
 			end
-			if current() and motionPlaying and not moving then
-				clearMotion(); caption.Text=T("Prévia indisponível")
-			end
+			local speedOk,speedError=pcall(function() clip:AdjustSpeed(motionPlaying and 1 or 0) end)
+			if not speedOk then failed(speedError); return end
+			motionLoading=false
+			caption.Text=T("Pré-visualização")
 		end)
 	end
 	local function clear()
@@ -12804,6 +12816,7 @@ function Ext.avatarStage(accent)
 		staticNotice.Visible=false
 		controls.Visible=false
 		caption.Text=T("Pré-visualização")
+		caption.Size=UDim2.fromOffset(121,22)
 		if model then model:Destroy(); model=nil end
 	end
 	-- O rig isolado conserva a aparência local, mas não executa scripts do jogo.
@@ -12853,7 +12866,7 @@ function Ext.avatarStage(accent)
 		return rig
 	end
 	-- Reconstrói a pose neutra e mantém as juntas para animar apenas o modelo isolado.
-	local function normalize(rig)
+	local function normalize(rig,motion)
 		local root=rig:FindFirstChild("HumanoidRootPart")
 		local hum=rig:FindFirstChildOfClass("Humanoid")
 		assert(root and hum,"Rig de preview sem raiz ou Humanoid")
@@ -12878,6 +12891,16 @@ function Ext.avatarStage(accent)
 			elseif d:IsA("RigidConstraint") then
 				local a,b=d.Attachment0,d.Attachment1
 				if not a or not b or not a.Parent:IsA("BasePart") or not b.Parent:IsA("BasePart") or not connect(a.Parent,b.Parent,a.CFrame*b.CFrame:Inverse()) then d:Destroy() end
+			elseif motion and d:IsA("AnimationConstraint") then
+				-- Avatar Joint Upgrade: estas juntas substituem os Motor6D no R15.
+				-- Não as descarte como constraints de ragdoll. O WorldModel usa
+				-- a ligação cinemática, sem simular forças do personagem real.
+				local a,b=d.Attachment0,d.Attachment1
+				if a and b and a.Parent:IsA("BasePart") and b.Parent:IsA("BasePart") and connect(a.Parent,b.Parent,a.CFrame*b.CFrame:Inverse()) then
+					d.IsKinematic=true
+					d.Enabled=true
+					d.Transform=CFrame.identity
+				else d:Destroy() end
 			elseif d:IsA("Constraint") then
 				-- O palco não precisa de forças, ragdoll nem constraints físicas do jogo.
 				d:Destroy()
@@ -12900,7 +12923,7 @@ function Ext.avatarStage(accent)
 		hum.RequiresNeck=false
 		hum.BreakJointsOnDeath=false
 		hum.AutoRotate=false
-		pcall(function() hum.EvaluateStateMachine=false end)
+		if not motion then pcall(function() hum.EvaluateStateMachine=false end) end
 		-- Só a raiz e eventuais peças desconectadas ficam ancoradas; os Motor6D
 		-- e os acessórios soldados continuam livres para a animação do viewport.
 		for _,part in ipairs(parts) do part.Anchored=(part==root or not seen[part]) end
@@ -13085,7 +13108,7 @@ function Ext.avatarStage(accent)
 					if ticket~=version or Destroyed then rig:Destroy()
 					else
 						local ready,reason=pcall(function()
-							local root,hum=normalize(rig)
+							local root,hum=normalize(rig,request.motion)
 							rig.Parent=world
 							local box,size=rig:GetBoundingBox()
 							model,center,bounds=rig,box.Position,size
