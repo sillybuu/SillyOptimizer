@@ -12599,22 +12599,13 @@ function Ext.avatarIdleIds(hum)
 	return ids
 end
 
--- Skin Cloner: use a descrição aplicada no jogo, não a montagem parcial de um snapshot.
-function Ext.skinCloneDescription(hum)
-	if not hum or not hum.Parent then return nil end
-	local ok,desc=pcall(function() return hum:GetAppliedDescription() end)
-	if not ok or not desc then return nil end
-	return desc
-end
-
+-- Skin Cloner: a fonte é o personagem já montado no servidor, não o cache
+-- HumanoidDescription (que não inclui alterações feitas diretamente pelo jogo).
 function Ext.buildSkinCloneRig(hum,rigType)
-	local desc=Ext.skinCloneDescription(hum)
-	if not desc then return nil end
-	local ok,rig=pcall(function()
-		return Players:CreateHumanoidModelFromDescriptionAsync(desc,rigType)
-	end)
-	desc:Destroy()
-	if not ok or not rig then return nil end
+	local source=hum and hum.Parent
+	if not source or hum.RigType~=rigType or not source:FindFirstChild("HumanoidRootPart") then return nil end
+	local rig=Ext.copyAvatarSnapshot(source)
+	if not rig then return nil end
 	local built=rig:FindFirstChildOfClass("Humanoid")
 	if not built or built.RigType~=rigType or not rig:FindFirstChild("HumanoidRootPart") then rig:Destroy(); return nil end
 	local body=rigType==Enum.HumanoidRigType.R6 and {"Head","Torso","Left Arm","Right Arm","Left Leg","Right Leg"} or
@@ -12622,6 +12613,17 @@ function Ext.buildSkinCloneRig(hum,rigType)
 	for _,name in ipairs(body) do
 		local part=rig:FindFirstChild(name)
 		if not part or not part:IsA("BasePart") then rig:Destroy(); return nil end
+	end
+	-- Preservar juntas, WrapLayers, FaceControls, meshes, texturas e encaixes.
+	-- Eliminar somente objetos não visuais e ligações externas ao snapshot.
+	for _,d in ipairs(rig:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+			d:Destroy()
+		elseif d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+			if (d.Part0 and not d.Part0:IsDescendantOf(rig)) or (d.Part1 and not d.Part1:IsDescendantOf(rig)) then d:Destroy() end
+		elseif d:IsA("Constraint") then
+			if (d.Attachment0 and not d.Attachment0:IsDescendantOf(rig)) or (d.Attachment1 and not d.Attachment1:IsDescendantOf(rig)) then d:Destroy() end
+		end
 	end
 	return rig
 end
@@ -12977,7 +12979,7 @@ function Ext.avatarStage(accent)
 		for _,part in ipairs(parts) do part.Anchored=(part==root or not seen[part]) end
 		return root,hum
 	end
-	-- O modelo do Skin Cloner já vem montado pelo motor na pose de referência.
+	-- O snapshot do Skin Cloner já contém a geometria e pose observadas no jogo.
 	-- Não recalcular CFrames, remover juntas nem alterar cages/attachments.
 	local function normalizeCloner(rig)
 		local root=rig:FindFirstChild("HumanoidRootPart")
@@ -12987,7 +12989,6 @@ function Ext.avatarStage(accent)
 		for _,part in ipairs(rig:GetDescendants()) do
 			if part:IsA("BasePart") then
 				part.CanCollide=false; part.CanTouch=false; part.CanQuery=false
-				part.LocalTransparencyModifier=0
 				part.Anchored=part==root
 			elseif part:IsA("AnimationConstraint") then
 				part.IsKinematic=true
@@ -13133,10 +13134,7 @@ function Ext.avatarStage(accent)
 	end
 	local function load(request)
 		if not request.cloner then return snapshot(request) end
-		local rig=Ext.buildSkinCloneRig(request.hum,request.rigType)
-		if not rig then return nil end
-		sanitize(rig)
-		return rig
+		return Ext.buildSkinCloneRig(request.hum,request.rigType)
 	end
 	local api={frame=frame,caption=caption}
 	function api.previewClip(id,playing,retry)
@@ -13149,12 +13147,12 @@ function Ext.avatarStage(accent)
 			else pcall(function() motionTrack:AdjustSpeed(playing and 1 or 0) end) end
 		end
 	end
-	function api.set(player,head,leg,revision,idleIds,selection,motion,clipId,playing)
+	function api.set(player,head,leg,revision,idleIds,selection,motion,clipId,playing,clonerRevision)
 		local char=player and player.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local selectionKey={}
 		if selection then for _,item in ipairs(Ext.catalogItems) do if item.asset and selection[item.id] then selectionKey[#selectionKey+1]=item.id end end end
-		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),tostring(motion),table.concat(selectionKey,",")},":")
+		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),tostring(motion),table.concat(selectionKey,","),tostring(clonerRevision)},":")
 		if key==nextKey and wanted and wanted.hum==hum and wanted.revision==revision and (worker or model) then
 			if motion then api.previewClip(clipId,playing) end
 			return
@@ -13997,17 +13995,57 @@ Ext.run(function()
 	local appearanceRevision=0
 	local busy,idle=false,make("BindableEvent",{Parent=Gui})
 	local paint, roster, run
+	local targetRevision,targetEpoch=0,0
+	local targetAppearance={}
 	local function watchTarget(player)
 		if selected==player and targetConnection then return end
+		targetEpoch+=1
 		if targetConnection then targetConnection:Disconnect(); targetConnection=nil end
+		for _,conn in pairs(targetAppearance) do conn:Disconnect() end
+		table.clear(targetAppearance)
 		selected=player
-		if player then
-			targetConnection=player.CharacterAdded:Connect(function(char)
-				char:WaitForChild("Humanoid",8)
-				char:WaitForChild("HumanoidRootPart",8)
-				if not Destroyed and selected==player and player.Character==char then paint() end
+		if not player then return end
+		local epoch=targetEpoch
+		local function bind(char)
+			if Destroyed or targetEpoch~=epoch or selected~=player or player.Character~=char then return end
+			for _,conn in pairs(targetAppearance) do conn:Disconnect() end
+			table.clear(targetAppearance)
+			local queued=false
+			local function refresh()
+				if queued then return end
+				queued=true
+				task.delay(0.16,function()
+					queued=false
+					if Destroyed or targetEpoch~=epoch or selected~=player or player.Character~=char then return end
+					targetRevision+=1
+					if mode==5 then paint() end
+				end)
+			end
+			local visualProperties={Color=true,Size=true,Transparency=true,TextureID=true,TextureId=true,Texture=true,MeshId=true,MeshType=true,Scale=true,Offset=true,ShirtTemplate=true,PantsTemplate=true,Graphic=true,ColorMap=true,NormalMap=true,RoughnessMap=true,MetalnessMap=true}
+			local function visual(inst)
+				return inst:IsA("Accoutrement") or inst:IsA("Clothing") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors") or inst:IsA("CharacterMesh") or inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("DataModelMesh") or inst:IsA("SurfaceAppearance") or inst:IsA("WrapLayer") or inst:IsA("WrapTarget")
+			end
+			local function observe(inst)
+				if not visual(inst) or targetAppearance[inst] then return end
+				targetAppearance[inst]=inst.Changed:Connect(function(prop)
+					if visualProperties[prop] then refresh() end
+				end)
+			end
+			for _,inst in ipairs(char:GetDescendants()) do observe(inst) end
+			targetAppearance[#targetAppearance+1]=char.DescendantAdded:Connect(function(inst) if visual(inst) then observe(inst); refresh() end end)
+			targetAppearance[#targetAppearance+1]=char.DescendantRemoving:Connect(function(inst)
+				local conn=targetAppearance[inst]
+				if conn then conn:Disconnect(); targetAppearance[inst]=nil end
+				if visual(inst) then refresh() end
 			end)
+			refresh()
 		end
+		targetConnection=player.CharacterAdded:Connect(function(char)
+			char:WaitForChild("Humanoid",8)
+			char:WaitForChild("HumanoidRootPart",8)
+			bind(char)
+		end)
+		if player.Character then bind(player.Character) end
 	end
 	local function enabled(button,on)
 		button.inst.Active=on
@@ -14188,6 +14226,9 @@ Ext.run(function()
 		for _,saved in ipairs(state.colors) do
 			if saved.inst.Parent then attempt(function() saved.inst.Color=saved.color end) end
 		end
+		for _,saved in ipairs(state.visualProperties or {}) do
+			if saved.inst.Parent then attempt(function() saved.inst[saved.key]=saved.value end) end
+		end
 		for _,saved in ipairs(state.hidden or {}) do
 			if saved.inst.Parent then attempt(function() saved.inst.Transparency=saved.transparency end) end
 		end
@@ -14227,9 +14268,6 @@ Ext.run(function()
 		local ids=Ext.avatarIdleIds(hum)
 		local rig=Ext.buildSkinCloneRig(hum,hum.RigType)
 		if not rig then return nil end
-		for _,d in ipairs(rig:GetDescendants()) do
-			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then d:Destroy() end
-		end
 		return rig,ids
 	end
 	local function clothing(inst)
@@ -14243,7 +14281,7 @@ Ext.run(function()
 		if a:IsA("MeshPart") and a.MeshId~=b.MeshId then return false end
 		local ma,mb=a:FindFirstChildOfClass("SpecialMesh"),b:FindFirstChildOfClass("SpecialMesh")
 		if (ma~=nil)~=(mb~=nil) then return false end
-		if ma and (ma.MeshId~=mb.MeshId or ma.MeshType~=mb.MeshType or (ma.Scale-mb.Scale).Magnitude>0.025) then return false end
+		if ma and (ma.MeshId~=mb.MeshId or ma.MeshType~=mb.MeshType or (ma.Scale-mb.Scale).Magnitude>0.025 or (ma.Offset-mb.Offset).Magnitude>0.025) then return false end
 		local wa,wb=a:FindFirstChildWhichIsA("WrapTarget",true),b:FindFirstChildWhichIsA("WrapTarget",true)
 		if (wa~=nil)~=(wb~=nil) then return false end
 		if wa then
@@ -14269,8 +14307,6 @@ Ext.run(function()
 		for _,part in ipairs(source:GetChildren()) do
 			if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
 		end
-		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
-		local exactHead=sameBodyPart(sourceHead,head)
 		local prepared,skipped={},0
 		local function cleanPrepared()
 			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
@@ -14303,7 +14339,11 @@ Ext.run(function()
 				local fitted=false
 				for _,a in ipairs(handle:GetChildren()) do
 					local match=a:IsA("Attachment") and body:FindFirstChild(a.Name)
-					if match and match:IsA("Attachment") then c0,c1=match.CFrame,a.CFrame; fitted=true; break end
+					local sourceAttachment=nativePart:FindFirstChild(a.Name)
+					if match and match:IsA("Attachment") and sourceAttachment and sourceAttachment:IsA("Attachment") then
+						c0=match.CFrame*sourceAttachment.CFrame:Inverse()*c0
+						fitted=true; break
+					end
 				end
 				if not fitted then return false end
 			end
@@ -14345,12 +14385,15 @@ Ext.run(function()
 					end
 				end
 			end
-			-- Não sobrepor uma segunda cabeça/cage ao rig real.
-			if exactHead then
-				for _,inst in ipairs(sourceHead:GetChildren()) do
-					if inst:IsA("Decal") or inst:IsA("Texture") then
-						local clone=copy(inst)
-						if clone then prepared[#prepared+1]={inst=clone,parent=head} else skipped+=1 end
+			-- Copiar as superfícies reais, não o rosto padrão de uma descrição.
+			for _,from in ipairs(source:GetChildren()) do
+				local dest=char:FindFirstChild(from.Name)
+				if from:IsA("BasePart") and bodyRegion(from.Name) and sameBodyPart(from,dest) then
+					for _,inst in ipairs(from:GetChildren()) do
+						if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("SurfaceAppearance") then
+							local clone=copy(inst)
+							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1 end
+						end
 					end
 				end
 			end
@@ -14360,7 +14403,7 @@ Ext.run(function()
 		if #prepared==0 and skipped>0 then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
 		ok,err=pcall(restoreClone)
 		if not ok then cleanPrepared(); return false,tostring(err) end
-		original={hum=hum,added={},detached={},colors={},hidden={}}
+		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={}}
 		local state=original
 		local function detach(inst)
 			state.detached[#state.detached+1]={inst=inst,parent=inst.Parent}
@@ -14373,8 +14416,23 @@ Ext.run(function()
 					if from and from:IsA("BasePart") then state.colors[#state.colors+1]={inst=inst,color=inst.Color}; inst.Color=from.Color end
 				elseif clothing(inst) or (inst:IsA("Accoutrement") and (exactBody or not layered(inst))) then detach(inst) end
 			end
-			if exactHead then
-				for _,inst in ipairs(head:GetChildren()) do if inst:IsA("Decal") or inst:IsA("Texture") then detach(inst) end end
+			local function copyProperty(dest,from,key)
+				local read,old,new=pcall(function() return dest[key],from[key] end)
+				if read and old~=new then
+					local changed=pcall(function() dest[key]=new end)
+					if changed then state.visualProperties[#state.visualProperties+1]={inst=dest,key=key,value=old} else skipped+=1 end
+				end
+			end
+			for _,from in ipairs(source:GetChildren()) do
+				local dest=char:FindFirstChild(from.Name)
+				if from:IsA("BasePart") and bodyRegion(from.Name) and sameBodyPart(from,dest) then
+					for _,inst in ipairs(dest:GetChildren()) do
+						if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("SurfaceAppearance") then detach(inst) end
+					end
+					if dest:IsA("MeshPart") then copyProperty(dest,from,"TextureID") end
+					local dm,fm=dest:FindFirstChildOfClass("SpecialMesh"),from:FindFirstChildOfClass("SpecialMesh")
+					if dm and fm then copyProperty(dm,fm,"TextureId"); copyProperty(dm,fm,"VertexColor") end
+				end
 			end
 			for _,record in ipairs(prepared) do
 				state.added[#state.added+1]=record.inst
@@ -14490,7 +14548,7 @@ Ext.run(function()
 		if busy then return end
 		if mode==4 then
 			stage.set(LocalPlayer,pending.sk_headless==true,pending.sk_korblox==true,appearanceRevision,cloneIdleIds,pending)
-		else stage.set(selected) end
+		else stage.set(selected,nil,nil,nil,nil,nil,nil,nil,nil,targetRevision) end
 	end
 	local thumbnailsQueued=false
 	local function visibleThumbnails()
