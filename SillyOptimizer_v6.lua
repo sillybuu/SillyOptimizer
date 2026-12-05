@@ -13416,7 +13416,9 @@ function Ext.refreshMotionTracks(char,changes)
 		end
 	end)
 end
-function Ext.restoreMotion()
+function Ext.restoreMotion(keepPreference)
+	G.motionRespawnEpoch=(G.motionRespawnEpoch or 0)+1
+	if not keepPreference then G.motionWanted=nil end
 	local state=G.motionApplied
 	G.motionApplied=nil
 	if not state then return true end
@@ -13446,6 +13448,16 @@ function Ext.applyMotion(char,pack)
 	if not groups.swimidle then return false,"O jogo não usa animações padrão compatíveis." end
 	local old=G.motionApplied
 	local nextState={char=char,bundle=pack.bundle,nodes={}}
+	local animator=hum:FindFirstChildOfClass("Animator")
+	-- Capture only tracks present BEFORE changing the Animate configuration.
+	-- A new native track may already be playing when the property changes finish.
+	local priorTracks={}
+	pcall(function()
+		for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
+			local anim=playing.Animation
+			if anim then priorTracks[#priorTracks+1]={track=playing,node=anim,id=Ext.motionId(anim)} end
+		end
+	end)
 	local undo={}
 	local ok=pcall(function()
 		for key,nodes in pairs(groups) do
@@ -13471,7 +13483,30 @@ function Ext.applyMotion(char,pack)
 		end
 	end
 	G.motionApplied=nextState
-	Ext.refreshMotionTracks(char,undo)
+	G.motionWanted=pack
+	G.motionRespawnEpoch=(G.motionRespawnEpoch or 0)+1
+	-- Retire only obsolete locomotion tracks captured before the write.
+	-- Leave tracks outside the changed locomotion IDs and new tracks alone.
+	local replaced,retained={},{}
+	for node,record in pairs(nextState.nodes) do
+		local prior=undo[node]
+		local oldId=prior and tonumber(prior:match("%d+$"))
+		local newId=tonumber(record.written:match("%d+$"))
+		if oldId and prior~=record.written then replaced[oldId]=true end
+		if newId then retained[newId]=true end
+	end
+	for _,entry in ipairs(priorTracks) do
+		local record=nextState.nodes[entry.node]
+		local changed=record and undo[entry.node]~=record.written
+		if changed or (entry.id and replaced[entry.id] and not retained[entry.id]) then
+			pcall(function() entry.track:Stop(0.12) end)
+		end
+	end
+	-- Catalog packs can legitimately share walk/run IDs; this is a known
+	-- replication edge case. Keep the official IDs rather than inventing clips.
+	if pack.clips.walk==pack.clips.run then
+		warn("[Silly Hub / Animations] "..pack.short..": Walk/Run share an asset ID; remote blending may differ.")
+	end
 	return true
 end
 
@@ -13518,6 +13553,48 @@ function Ext.motionAssetsReady(pack,char,current)
 		entry.asset:Destroy()
 	end
 	return ok and ready==true
+end
+
+-- Restore the explicitly equipped package once per new character, only when
+-- the normal Animate hierarchy and the existing Animator are available.
+function Ext.reapplyMotionOnRespawn(char,onComplete)
+	local pack=G.motionWanted
+	if not pack or not char then return end
+	local epoch=G.motionRespawnEpoch
+	local function current()
+		return not Destroyed and LocalPlayer.Character==char and G.motionWanted==pack and G.motionRespawnEpoch==epoch
+	end
+	task.spawn(function()
+		local ok,result=pcall(function()
+			local deadline=os.clock()+12
+			while current() and os.clock()<deadline do
+				local hum=char:FindFirstChildOfClass("Humanoid")
+				local animate=char:FindFirstChild("Animate")
+				if hum and hum.Health>0 and animate and animate:IsA("LocalScript") and animate.Enabled and hum:FindFirstChildOfClass("Animator") then
+					if hum.RigType~=Enum.HumanoidRigType.R15 then return "R15 required" end
+					local readable,allowed=pcall(function() return game:GetService("StarterPlayer").AllowCustomAnimations end)
+					if readable and allowed==false then return "Custom animations disabled" end
+					local groups=Ext.motionNodes(animate)
+					local complete=groups.swimidle~=nil
+					for _,slot in ipairs(Ext.motionSlots) do if not groups[slot[1]] then complete=false; break end end
+					if complete then
+						if not pack.clips or not Ext.motionAssetsReady(pack,char,current) then return "Clips unavailable" end
+						if not current() then return end
+						local applied,reason=Ext.applyMotion(char,pack)
+						return applied and true or (reason or "Apply failed")
+					end
+				end
+				task.wait(0.2)
+			end
+			if current() then return "Animate initialization timed out" end
+		end)
+		if Destroyed or LocalPlayer.Character~=char then return end
+		if ok and result==true then
+			if G.motionWanted==pack and onComplete then onComplete() end
+		elseif current() then
+			warn("[Silly Hub / Animations respawn] "..tostring(result))
+		end
+	end)
 end
 
 -- A página é criada sob demanda e compartilha o palco dos dois editores de skin.
@@ -13788,6 +13865,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		if Destroyed or ui.busy or not pack then return end
 		local char=LocalPlayer.Character
 		ui.ticket+=1; local ticket=ui.ticket
+		G.motionRespawnEpoch=(G.motionRespawnEpoch or 0)+1
 		ui.busy=true; ui.applying=true; ui.refresh()
 		task.spawn(function()
 			local function current() return not Destroyed and ui.ticket==ticket and LocalPlayer.Character==char end
@@ -14554,7 +14632,7 @@ Ext.run(function()
 			local animator=hum:FindFirstChildOfClass("Animator")
 			local animate=char:FindFirstChild("Animate")
 			local permission,allowed=pcall(function() return game:GetService("StarterPlayer").AllowCustomAnimations end)
-			if animator and animate and animate:IsA("LocalScript") and animate.Enabled and sourceHum.RigType==hum.RigType and not G.motionApplied and permission and allowed then
+			if animator and animate and animate:IsA("LocalScript") and animate.Enabled and sourceHum.RigType==hum.RigType and not G.motionApplied and not G.motionWanted and permission and allowed then
 				local groups=Ext.motionNodes(animate)
 				local planned={}
 				for slot,nodes in pairs(groups) do
@@ -15073,7 +15151,10 @@ Ext.run(function()
 	end
 	track(LocalPlayer.CharacterAdded:Connect(function(char)
 		if motionPage then motionPage.cancel() end
-		Ext.restoreMotion()
+		Ext.restoreMotion(true)
+		Ext.reapplyMotionOnRespawn(char,function()
+			appearanceRevision+=1; paint()
+		end)
 		cancelReapply()
 		if original and original.hum.Parent~=char then discardOriginal() end
 		task.spawn(function()
