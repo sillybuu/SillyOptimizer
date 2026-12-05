@@ -289,6 +289,7 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel."] = "Drag the window by the logo or free header areas; camera and game controls remain available outside the panel.",
 	["Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado."] = "Skin previews: live poses in both panels, centered root and platform contact without accumulated displacement.",
 	["Modificações removidas"] = "Modifications removed",
 	["Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria."] = "Skin Changer and Skin Cloner: independent base appearance and modifications; each reset affects only its own category.",
@@ -1734,12 +1735,6 @@ local Gui = make("ScreenGui", {
 	DisplayOrder = 1000,
 })
 mount(Gui)
-G.InputShield = make("TextButton", {
-	Name = "SillyOptimizerInputShield", Text = "", AutoButtonColor = false,
-	Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0, 0),
-	BackgroundTransparency = 1, BorderSizePixel = 0, Active = true, Selectable = false,
-	Modal = true, Visible = false, ZIndex = 1, Parent = Gui,
-})
 G.GlassDimmer = make("Frame", {
 	Name = "LiquidGlassBackdropTint", Size = UDim2.fromScale(1, 1), Position = UDim2.fromScale(0, 0),
 	BackgroundColor3 = rgb(3, 3, 4), BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -1905,28 +1900,37 @@ local function startedInside(gui, input)
 	-- a posição do toque pode vir com ou sem a barra do topo, aceita as duas
 	return inside(y) or inside(y - G.TopInset) or inside(y + G.TopInset)
 end
-local function makeDraggable(handle, target, onRelease)
-	local dragInput, startPos, startInput, moved, checked
-	handle.InputBegan:Connect(function(input)
-		if dragInput or not isPress(input) then
-			return
-		end
-		if input.UserInputState ~= Enum.UserInputState.Begin then
-			return
-		end
-		dragInput, moved, checked = input, false, input.UserInputType ~= Enum.UserInputType.Touch
-		startInput, startPos = input.Position, target.Position
-	end)
+local function makeDraggable(handles, target, onRelease, canDrag)
+	local dragInput, startPos, startInput, moved, checked, activeHandle
+	if typeof(handles) == "Instance" then handles = { handles } end
+	-- Uma única sessão de arraste por alvo, mesmo com várias áreas de início.
+	for _, handle in ipairs(handles) do
+		track(handle.InputBegan:Connect(function(input)
+			if dragInput or not isPress(input) or (canDrag and not canDrag()) then
+				return
+			end
+			if input.UserInputState ~= Enum.UserInputState.Begin then
+				return
+			end
+			activeHandle = handle
+			dragInput, moved, checked = input, false, input.UserInputType ~= Enum.UserInputType.Touch
+			startInput, startPos = input.Position, target.Position
+		end))
+	end
 	track(UserInputService.InputChanged:Connect(function(input)
 		if not dragInput then
+			return
+		end
+		if canDrag and not canDrag() then
+			dragInput, activeHandle = nil, nil
 			return
 		end
 		local isTouch = dragInput.UserInputType == Enum.UserInputType.Touch
 		if (isTouch and input == dragInput) or (not isTouch and input.UserInputType == Enum.UserInputType.MouseMovement) then
 			if not checked then
 				checked = true
-				if not startedInside(handle, dragInput) then
-					dragInput = nil -- o dedo veio de fora (câmera): ignora
+				if not startedInside(activeHandle, dragInput) then
+					dragInput, activeHandle = nil, nil -- o dedo veio de fora (câmera): ignora
 					return
 				end
 			end
@@ -1950,12 +1954,13 @@ local function makeDraggable(handle, target, onRelease)
 			same = input.UserInputType == dragInput.UserInputType
 		end
 		if same then
-			dragInput = nil
-			if onRelease then
+			dragInput, activeHandle = nil, nil
+			if onRelease and (not canDrag or canDrag()) then
 				onRelease(moved)
 			end
 		end
 	end))
+	return function() dragInput, activeHandle = nil, nil end
 end
 
 local destroyAll -- definido no fim
@@ -6601,6 +6606,7 @@ end
 local Window = make("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = C.Bg,
+	Active = true, -- bloqueia interação atrás da janela, não fora dela
 	BorderSizePixel = 0,
 	Parent = G.Holder,
 }, { corner(22), stroke(C.Stroke, 1.1, 0.42) })
@@ -7661,14 +7667,40 @@ Ext.run(function()
 	end}
 end)
 
--- área de arrastar a janela (faixa fina no topo + logo)
-G.DragStrip = make("Frame", {
-	Position = UDim2.fromOffset(0, 0),
-	Size = UDim2.new(1, -60, 0, 12),
-	BackgroundTransparency = 1,
-	Active = true,
-	Parent = G.Content,
-})
+-- Arraste apenas nas áreas não interativas do cabeçalho. Nenhuma faixa cobre
+-- as subabas, o corpo rolável ou os controles. As áreas acompanham o UIScale.
+G.WindowDragHandles = { G.Brand }
+Ext.run(function()
+	local function addHandle(parent, x, y, h)
+		if h <= 0 then return end
+		local handle = make("Frame", {
+			Name = "WindowDragArea", Position = UDim2.fromOffset(x, y),
+			Size = UDim2.new(1, -x, 0, h), BackgroundTransparency = 1,
+			BorderSizePixel = 0, Active = true, Selectable = false, ZIndex = 4,
+			Parent = parent,
+		})
+		table.insert(G.WindowDragHandles, handle)
+	end
+	addHandle(G.Content, 0, 0, G.SUBBAR_TOP)
+	for i, tab in ipairs(TABS) do
+		local page, body = G.Pages[i], G.Bodies[i]
+		local gi = G.groupOf[i]
+		local group = GROUPS[gi]
+		local nav = group.id == "home" and G.HomeNav or G.SubBars[gi]
+		if nav then
+			local right = nav.frame.Position.X.Offset + nav.frame.Size.X.Offset + 4
+			-- Espaço livre ao lado da navegação; o selo Home é decorativo.
+			addHandle(page, right, G.SUBBAR_TOP, G.SUBBAR_H)
+		end
+		if tab.id ~= "home" then
+			local top = #group.subs > 1 and G.SUB_Y or G.SUBBAR_TOP
+			local bottom = body.Position.Y.Offset
+			if tab.id == "universal" then bottom = G.universalBarY
+			elseif G.settingsIndex[tab.id] then bottom = G.SUB_Y + G.settingsHeadH end
+			addHandle(page, 0, top, bottom - top)
+		end
+	end
+end)
 
 selectTab = function(i, instant)
 	G.Side.hideTip()
@@ -14252,7 +14284,7 @@ Ext.run(function()
 		G.Holder.Position = UDim2.new(0.5,offset.X,0.5,offset.Y)
 		G.AnimScale.Scale = initial
 		intro.shield = make("TextButton", {Name="StartupIntroShield", Text="", Size=UDim2.fromScale(1,1),
-			BackgroundTransparency=1, AutoButtonColor=false, Active=true, Selectable=false, ZIndex=49, Parent=Gui})
+			BackgroundTransparency=1, AutoButtonColor=false, Active=true, Selectable=false, ZIndex=49, Parent=G.Holder})
 		-- A mesma logo do Hub faz a ponte entre o splash e a barra lateral.
 		local asset = Ext.iconIds.sidebar_galaxy
 		if asset then
@@ -14334,11 +14366,11 @@ setOpen = function(v)
 	end
 	if not v then Ext.cancelStartupIntro() end
 	G.isOpen = v
+	if not v and G.cancelWindowDrag then G.cancelWindowDrag() end
 	if Ext.skinMenuChanged then Ext.skinMenuChanged() end
 	G.Side.hideTip()
 	if G.syncMonitor then G.syncMonitor() end
 	syncLiquidGlass(v)
-	if G.InputShield then G.InputShield.Visible = v end
 	if G.SpectateOverlay then G.SpectateOverlay.Visible = G.SpectateActive == true and not v end
 	G.openSerial += 1
 	local my = G.openSerial
@@ -14646,16 +14678,14 @@ function Ext.takeShot()
 		end
 	end)
 end
-makeDraggable(G.DragStrip, Root, function(moved)
+G.cancelWindowDrag = makeDraggable(G.WindowDragHandles, Root, function(moved)
 	if moved then
 		clampInside(Root, 80)
 	end
+end, function()
+	return not Destroyed and G.isOpen and Root.Visible and Gui.Enabled and not G.Boot.intro and not G.ThemeSwitching
 end)
-makeDraggable(G.Brand, Root, function(moved)
-	if moved then
-		clampInside(Root, 80)
-	end
-end)
+G.WindowDragHandles = nil
 
 track(UserInputService.InputBegan:Connect(function(input, processed)
 	if processed or input.UserInputType ~= Enum.UserInputType.Keyboard then
@@ -15303,6 +15333,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel.",
 			"Inicialização em fatias cooperativas, diagnóstico de tempo no console e abertura única com expansão a partir da logo e revelação de textos.",
 			"Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado.",
 			"Skin Cloner: cabeças e rostos em malha, acessórios legados e captura completa; Headless reconhece acessórios que cobrem a cabeça.",
