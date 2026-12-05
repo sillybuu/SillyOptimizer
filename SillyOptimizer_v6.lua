@@ -13529,6 +13529,8 @@ end
 function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	local ui={row=row, cards={}, slots={}, filters={}, playing=true, slot="idle", filter="Todos", revision=0, ticket=0}
 	local touch=Env.touch or Env.lite
+	local previewOpen=false
+	local mobileScrollY=0
 	local function label(parent,value,pos,size,opts)
 		local p={Parent=parent,Text=value,Position=pos,Size=size,TextSize=touch and 16 or 13,TextTruncate=Enum.TextTruncate.AtEnd}
 		for k,v in pairs(opts or {}) do p[k]=v end
@@ -13550,39 +13552,36 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		b.Activated:Connect(callback)
 		return b
 	end
-	-- Desktop: três painéis. Touch: dois painéis superiores e catálogo em largura total.
+	-- Desktop: três painéis originais. Mobile: catálogo fixo e prévia contextual.
 	local content=make("Frame",{Name="AnimationContent",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),BackgroundTransparency=1,Parent=row})
-	if touch then
-		content=make("ScrollingFrame",{Name="AnimationMobileLayout",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
-			BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,1200),ScrollBarThickness=5,ScrollBarImageColor3=accent,
-			ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=content})
-	end
 	local left,middle,catalog
 	if touch then
-		left=surface(content,UDim2.fromOffset(3,3),UDim2.new(0.45,-11,0,510),accent)
-		middle=surface(content,UDim2.new(0.45,3,0,3),UDim2.new(0.55,-15,0,510),accent)
-		catalog=surface(content,UDim2.fromOffset(3,525),UDim2.new(1,-15,0,660),accent)
+		left=surface(content,UDim2.new(),UDim2.new(0.44,-5,1,0),accent)
+		left.Visible=false
+		middle=make("Frame",{Name="MobileMotionSlots",Position=UDim2.new(1,-100,0,8),Size=UDim2.new(0,92,1,-122),BackgroundTransparency=1,Parent=left})
+		catalog=surface(content,UDim2.new(),UDim2.fromScale(1,1),accent)
 	else
 		left=surface(content,UDim2.new(),UDim2.new(0.28,-5,1,0),accent)
 		middle=surface(content,UDim2.new(0.28,4,0,0),UDim2.new(0.24,-8,1,0),accent)
 		catalog=surface(content,UDim2.new(0.52,5,0,0),UDim2.new(0.48,-5,1,0),accent)
 	end
-	local playHeight=touch and 48 or 40
-	local statusHeight=touch and 76 or 64
+	local playHeight=touch and 38 or 40
+	local statusHeight=touch and 46 or 64
 	local footerHeight=playHeight+statusHeight+26
 	ui.host=make("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.new(1,-16,1,-footerHeight-12),BackgroundTransparency=1,Parent=left})
+	if touch then ui.host.Size=UDim2.new(1,-108,1,-footerHeight-4) end
 	local playback=make("Frame",{Position=UDim2.new(0,10,1,-footerHeight+2),Size=UDim2.new(1,-20,0,playHeight),BackgroundTransparency=1,Parent=left})
 	local status=make("Frame",{Position=UDim2.new(0,10,1,-statusHeight-9),Size=UDim2.new(1,-20,0,statusHeight),BackgroundColor3=C.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=left},{corner(11),stroke(accent,1,0.63)})
-	icon(status,"players","players",28,accent,UDim2.fromOffset(8,16))
-	local statusTitle=label(status,"Prévia local",UDim2.fromOffset(43,5),UDim2.new(1,-50,0,22),{Font=F.Bold,TextSize=touch and 17 or 14})
-	local statusText=label(status,"Visibilidade no servidor não confirmada.",UDim2.fromOffset(43,28),UDim2.new(1,-50,1,-32),{TextSize=touch and 14 or 12,TextWrapped=true,TextColor3=C.Sub,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+	icon(status,"players","players",touch and 22 or 28,accent,touch and UDim2.fromOffset(8,11) or UDim2.fromOffset(8,16))
+	local statusTitle=label(status,"Prévia local",touch and UDim2.fromOffset(36,2) or UDim2.fromOffset(43,5),touch and UDim2.new(1,-44,0,20) or UDim2.new(1,-50,0,22),{Font=F.Bold,TextSize=touch and 15 or 14})
+	local statusText=label(status,"Visibilidade no servidor não confirmada.",touch and UDim2.fromOffset(36,22) or UDim2.fromOffset(43,28),touch and UDim2.new(1,-44,0,22) or UDim2.new(1,-50,1,-32),{TextSize=touch and 13 or 12,TextWrapped=not touch,TextColor3=C.Sub,TextTruncate=touch and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
 	local function heading(parent,caption,glyph)
 		icon(parent,glyph,glyph,24,accent,UDim2.fromOffset(10,10))
 		label(parent,caption,UDim2.fromOffset(42,5),UDim2.new(1,-50,0,34),{Font=F.Bold,TextSize=touch and 20 or 16})
 	end
-	heading(middle,"Animações em uso","motionRun")
+	if not touch then heading(middle,"Animações em uso","motionRun") end
 	heading(catalog,"Catálogo de animações","layers")
-	local listHost=make("Frame",{Position=UDim2.fromOffset(9,47),Size=UDim2.new(1,-18,1,-55),BackgroundTransparency=1,Parent=middle})
+	local listHost=make("Frame",{Position=touch and UDim2.new() or UDim2.fromOffset(9,47),Size=touch and UDim2.fromScale(1,1) or UDim2.new(1,-18,1,-55),BackgroundTransparency=1,Parent=middle})
 	local function refreshPlayback()
 		Ext.avatarFeedbackState(ui.play,ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2,ui.playing and accent or C.Stroke,ui.playing and 0.25 or 0.45)
 		Ext.avatarFeedbackState(ui.pause,not ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2,not ui.playing and accent or C.Stroke,not ui.playing and 0.25 or 0.45)
@@ -13593,33 +13592,48 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	ui.pause=button(playback,UDim2.new(0.5,3,0,0),UDim2.new(0.5,-3,1,0),"Ⅱ  Pause",function()
 		ui.playing=false; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,false) end
 	end)
-	local searchHeight=touch and 46 or 36
-	local filterHeight=touch and 42 or 27
+	local searchHeight=36
+	local searchTop=touch and 38 or 44
+	local filterHeight=touch and 32 or 27
 	local filterStep=filterHeight+5
-	local filterTop=44+searchHeight+7
-	local scrollTop=filterTop+filterStep*2+7
-	local actionHeight=touch and 50 or 40
+	local filterRows=touch and 1 or 2
+	local filterColumns=touch and 6 or 3
+	local filterTop=searchTop+searchHeight+7
+	local scrollTop=filterTop+filterStep*filterRows+7
+	local actionHeight=touch and 44 or 40
+	local cardHeight=touch and 108 or 98
 	local search=make("TextBox",{Text="",PlaceholderText=T("Pesquisar animações..."),ClearTextOnFocus=false,PlaceholderColor3=C.Dim,
 		TextColor3=C.Text,Font=F.Reg,TextSize=touch and 18 or 14,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface,BorderSizePixel=0,
-		Position=UDim2.fromOffset(9,44),Size=UDim2.new(1,-18,0,searchHeight),Parent=catalog},{corner(11),stroke(C.Stroke,1,0.4),pad(37,0,8,0)})
+		Position=UDim2.fromOffset(9,searchTop),Size=UDim2.new(1,-18,0,searchHeight),Parent=catalog},{corner(11),stroke(C.Stroke,1,0.4),pad(37,0,8,0)})
 	Ext.avatarSearchFeedback(search,accent)
-	local searchIcon=icon(catalog,"motionSearch","motionSearch",20,accent,UDim2.fromOffset(20,44+math.floor((searchHeight-20)/2)))
+	local searchIcon=icon(catalog,"motionSearch","motionSearch",20,accent,UDim2.fromOffset(20,searchTop+math.floor((searchHeight-20)/2)))
 	searchIcon.ZIndex=search.ZIndex+1
-	local filterHost=make("Frame",{Position=UDim2.fromOffset(9,filterTop),Size=UDim2.new(1,-18,0,filterStep*2),BackgroundTransparency=1,Parent=catalog})
+	local filterHost=make("Frame",{Position=UDim2.fromOffset(9,filterTop),Size=UDim2.new(1,-18,0,filterStep*filterRows),BackgroundTransparency=1,Parent=catalog})
 	local scroll=make("ScrollingFrame",{Name="AnimationCatalogScroll",Position=UDim2.fromOffset(9,scrollTop),Size=UDim2.new(1,-18,1,-scrollTop-actionHeight-24),BackgroundTransparency=1,
 		BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollBarThickness=touch and 5 or 4,ScrollBarImageColor3=accent,
 		ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=catalog})
 	-- A real inset on each edge keeps UIStroke inside the scroll viewport.
 	-- The fixed gutter also keeps the scrollbar clear of the right-hand card.
 	local grid=make("Frame",{Position=UDim2.fromOffset(3,3),Size=UDim2.new(1,-15,0,0),BackgroundTransparency=1,Parent=scroll})
-	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,touch and 124 or 98),CellPadding=UDim2.fromOffset(10,10),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
+	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,cardHeight),CellPadding=UDim2.fromOffset(10,10),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
 	local function sizeCatalog()
 		local visibleCount=0
 		for _,entry in ipairs(ui.cards) do if entry.button.Visible then visibleCount+=1 end end
 		local rows=math.ceil(visibleCount/2)
-		local height=rows>0 and rows*(touch and 124 or 98)+(rows-1)*10 or 0
+		local height=rows>0 and rows*cardHeight+(rows-1)*10 or 0
 		grid.Size=UDim2.new(1,-15,0,height)
 		scroll.CanvasSize=UDim2.fromOffset(0,height+8)
+	end
+	-- O catálogo mantém a mesma quantidade de colunas e altura de linha nos dois estados.
+	-- Assim a seleção não altera a posição vertical nem interrompe a navegação.
+	local function setMobilePreview(open)
+		if not touch or previewOpen==open then return end
+		previewOpen=open
+		mobileScrollY=scroll.CanvasPosition.Y
+		left.Visible=open
+		catalog.Position=open and UDim2.new(0.44,5,0,0) or UDim2.new()
+		catalog.Size=open and UDim2.new(0.56,-5,1,0) or UDim2.fromScale(1,1)
+		if not open and stage.frame.Parent==ui.host then stage.set(nil) end
 	end
 	local empty=label(catalog,"Nenhuma animação encontrada",UDim2.fromOffset(12,scrollTop+8),UDim2.new(1,-24,0,40),{TextColor3=C.Sub,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,Visible=false})
 	local function readSlots()
@@ -13670,10 +13684,11 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		thumbnails()
 	end
 	for i,name in ipairs({"Todos","Populares","Realistas","Fantasia","Divertidos","Esportivos"}) do
-		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%3)/3,2,0,math.floor((i-1)/3)*filterStep),UDim2.new(1/3,-4,0,filterHeight),name,function()
+		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%filterColumns)/filterColumns,2,0,math.floor((i-1)/filterColumns)*filterStep),UDim2.new(1/filterColumns,-4,0,filterHeight),name,function()
+			setMobilePreview(false)
 			ui.filter=name; scroll.CanvasPosition=Vector2.zero; filter()
 		end)
-		ui.filters[name].TextSize=touch and 17 or 12
+		ui.filters[name].TextSize=touch and 13 or 12
 	end
 	function ui.refresh(revision)
 		if Destroyed or not isVisible() then return end
@@ -13688,7 +13703,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 			if not found and ids[key] then
 				for _,p in ipairs(Ext.motionPacks) do if p.clips and p.clips[key]==ids[key] then found=p; break end end
 			end
-			r.value.Text=found and found.short or (ids[key] and T("Original") or "—")
+			if r.value then r.value.Text=found and found.short or (ids[key] and T("Original") or "—") end
 			Ext.avatarFeedbackState(r.button,key==ui.slot and C.Surface2:Lerp(accent,0.21) or C.Surface2,key==ui.slot and accent or C.Stroke,key==ui.slot and 0.2 or 0.45)
 		end
 		for _,c in ipairs(ui.cards) do
@@ -13706,25 +13721,36 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or ui.applying and "Aplicando..." or ui.busy and "Carregando..." or ui.previewPack and not ui.previewPack.clips and "Prévia indisponível" or previewOnly and "Prévia do pacote" or pack and "Visibilidade incerta" or "Prévia local")
 		statusText.Text=previewOnly and (ui.previewPack.short.." · "..T("Não aplicado ao avatar.")) or T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or "Replicação depende do jogo.")
-		stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
-		if ui.previewPack then
-			ui.clip=ui.previewPack.clips and ui.previewPack.clips[ui.slot] or nil
-		else ui.clip=ids[ui.slot] end
-		stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true,ui.clip,ui.playing)
+		if touch and not ui.previewPack then setMobilePreview(false) end
+		if not touch or previewOpen then
+			stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
+			if ui.previewPack then
+				ui.clip=ui.previewPack.clips and ui.previewPack.clips[ui.slot] or nil
+			else ui.clip=ids[ui.slot] end
+			stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true,ui.clip,ui.playing)
+		else
+			stage.set(nil)
+		end
 		refreshPlayback(); thumbnails()
 	end
 	function ui.cancel()
 		ui.ticket+=1; ui.busy=false; ui.applying=false; ui.previewPack=nil
+		setMobilePreview(false)
 	end
 	for i,s in ipairs(Ext.motionSlots) do
 		local key=s[1]
 		local b=button(listHost,UDim2.new(0,0,(i-1)/7,2),UDim2.new(1,0,1/7,-6),"",function()
 			ui.slot=key; ui.refresh()
 		end)
-		local size=touch and 33 or 27
-		icon(b,s[4],s[4],size,accent,UDim2.new(0,9,0.5,-size/2))
-		label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,touch and 52 or 44,0,3),UDim2.new(1,touch and -60 or -50,0.5,-2),{Font=F.Bold,TextSize=touch and 19 or 13})
-		local value=label(b,"—",UDim2.new(0,touch and 52 or 44,0.5,0),UDim2.new(1,touch and -60 or -50,0.5,-3),{TextColor3=C.Sub,TextSize=touch and 16 or 12})
+		local size=touch and 21 or 27
+		icon(b,s[4],s[4],size,accent,UDim2.new(0,touch and 5 or 9,0.5,-size/2))
+		local value
+		if touch then
+			label(b,Prefs.lang=="pt" and s[3] or s[2],UDim2.fromOffset(29,0),UDim2.new(1,-32,1,0),{Font=F.Semi,TextSize=14})
+		else
+			label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,44,0,3),UDim2.new(1,-50,0.5,-2),{Font=F.Bold,TextSize=13})
+			value=label(b,"—",UDim2.new(0,44,0.5,0),UDim2.new(1,-50,0.5,-3),{TextColor3=C.Sub,TextSize=12})
+		end
 		ui.slots[key]={button=b,value=value,edge=b:FindFirstChildOfClass("UIStroke")}
 	end
 	local function choose(pack)
@@ -13734,6 +13760,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		if not hum or hum.RigType~=Enum.HumanoidRigType.R15 then toast(T("Pacotes de animação precisam de R15"),C.Warn); return end
 		ui.ticket+=1; local ticket=ui.ticket
 		ui.previewPack=pack; ui.slot="idle"; ui.playing=true; ui.busy=pack.clips==nil
+		setMobilePreview(true)
 		ui.refresh()
 		if pack.clips then return end
 		statusTitle.Text=T("Carregando...")
@@ -13802,8 +13829,13 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	end)
 	reset.TextSize=touch and 16 or 13
 	-- The catalog footer remains two explicit actions; avoid overlapping icon and text.
-	search:GetPropertyChangedSignal("Text"):Connect(function() scroll.CanvasPosition=Vector2.zero; filter() end)
-	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(thumbnails)
+	search:GetPropertyChangedSignal("Text"):Connect(function() setMobilePreview(false); scroll.CanvasPosition=Vector2.zero; filter() end)
+	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		if touch and previewOpen and isVisible() and math.abs(scroll.CanvasPosition.Y-mobileScrollY)>=6 then
+			setMobilePreview(false)
+		end
+		thumbnails()
+	end)
 	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(thumbnails)
 	gridLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(thumbnails)
 	filter()
