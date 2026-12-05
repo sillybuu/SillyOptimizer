@@ -6760,8 +6760,9 @@ G.SUBBAR_H = Env.touch and 64 or 60
 G.SUBBAR_GAP = 10
 G.SUB_Y = G.SUBBAR_TOP + G.SUBBAR_H + G.SUBBAR_GAP
 G.compactHeadH = Env.touch and 52 or 48
-G.universalBarY = G.SUB_Y + G.compactHeadH
-G.universalBodyY = G.universalBarY + G.SUBBAR_H + 8
+G.universalBarH = Env.touch and 54 or 50
+G.universalBarY = G.SUBBAR_TOP + G.SUBBAR_H + 6
+G.universalBodyY = G.universalBarY + G.universalBarH + 8
 -- A navegação e o cabeçalho consultam exatamente os mesmos pictogramas.
 Ext.universalNav = {
 	{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
@@ -7151,8 +7152,24 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPag
 		return title, nil, nil, nil, topOffset + 104
 	end
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab, compactPage)
-	if tab.id == "universal" or compactPage then
-		-- Título e subtítulo empilhados, com a mesma altura e o mesmo tile do Universal.
+	if tab.id == "universal" then
+		-- A primeira linha é compartilhada pela navegação Universal/Murder e pelo título.
+		-- A segunda linha contém somente as seis subabas, liberando espaço vertical.
+		local mid = G.SUBBAR_TOP + G.SUBBAR_H / 2
+		motif.AnchorPoint = Vector2.new(0,0.5)
+		motif.Position = UDim2.fromOffset(294,mid)
+		motif.BackgroundTransparency = 1
+		motif:FindFirstChildOfClass("UIStroke").Transparency = 1
+		local title = text({Text=tab.title,Font=F.Heavy,TextSize=21,
+			Position=UDim2.fromOffset(344,mid-18),Size=UDim2.fromOffset(160,36),
+			TextTruncate=Enum.TextTruncate.AtEnd,Parent=page})
+		text({Name="UniversalSubtitle",Text=tab.sub,TextSize=12,TextColor3=C.Sub,
+			Position=UDim2.fromOffset(514,mid-18),Size=UDim2.new(1,-534,0,36),
+			TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,Parent=page})
+		return title,motif,motifScale,motifParts,G.universalBodyY
+	end
+	if compactPage then
+		-- Cabeçalhos compactos das demais páginas permanecem inalterados.
 		motif.Position = UDim2.new(1,-22,0,topOffset+1)
 		local title = text({ Text=tab.title, Font=F.Heavy, TextSize=23,
 			Position=UDim2.fromOffset(22,topOffset), Size=UDim2.new(1,-86,0,28),
@@ -7758,7 +7775,7 @@ function Ext.subBar(cfg)
 	local n = #cfg.items
 	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 194 or 178)
 	local compactW = cfg.compactWidth or (Env.touch and 76 or 68)
-	local h = G.SUBBAR_H
+	local h = cfg.height or G.SUBBAR_H
 	local labelStart = cfg.labelStart or 60
 	local labelInset = labelStart + 8
 	local labeledIconX = cfg.labeledIconX or 32
@@ -10035,42 +10052,37 @@ function Ext.slider(parent, cfg, accent)
 	local min, max, step = cfg.min, cfg.max, cfg.step or 1
 	local decimals = cfg.decimals or (step < 1 and 1 or 0)
 	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
-	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, Env.touch and 72 or 60), BackgroundTransparency = 1, Parent = parent })
-	text({ Text = cfg.label, Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, -84, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
+	local touch = Env.touch
+	local buttonSize = touch and 40 or 34
+	local controlY = touch and 25 or 22
+	local fieldWidth = touch and 68 or 62
+	local controlsWidth = fieldWidth + buttonSize * 2 + 18
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, touch and 72 or 64), BackgroundTransparency = 1, Parent = parent })
+	text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	local box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 0),
-		Size = Env.touch and UDim2.fromOffset(82, 28) or UDim2.fromOffset(72, 24),
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		ClearTextOnFocus = false,
-		Font = F.Bold,
-		TextSize = 12,
-		TextColor3 = accent,
-		Text = "",
-		Parent = holder,
-	}, { corner(8) })
-	local function stepButton(glyph, anchorX)
+		Position = UDim2.new(1, -(buttonSize * 2 + 12), 0, controlY),
+		Size = UDim2.fromOffset(fieldWidth, buttonSize),
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, ClearTextOnFocus = false,
+		Font = F.Bold, TextSize = 15, TextColor3 = C.Text, Text = "", Parent = holder,
+	}, { corner(9), stroke(C.Stroke,1,0.22) })
+	local function stepButton(glyph, offset)
 		return make("TextButton", {
-			Text = glyph,
-			Font = F.Bold,
-			TextSize = 20,
-			TextColor3 = accent,
-			AutoButtonColor = false,
-			BackgroundColor3 = C.Surface2,
-			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(anchorX, 0),
-			Position = UDim2.new(anchorX, 0, 0, Env.touch and 36 or 30),
-			Size = Env.touch and UDim2.fromOffset(34, 34) or UDim2.fromOffset(30, 30),
-			Parent = holder,
-		}, { corner(10) })
+			Text = glyph, Font = F.Bold, TextSize = 20, TextColor3 = accent,
+			AutoButtonColor = false, BackgroundColor3 = C.Surface2, BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, offset, 0, controlY),
+			Size = UDim2.fromOffset(buttonSize, buttonSize), Parent = holder,
+		}, { corner(9), stroke(C.Stroke,1,0.4) })
 	end
-	local minus, plus = stepButton("-", 0), stepButton("+", 1)
-	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(Env.touch and 42 or 38, Env.touch and 36 or 30), Size = UDim2.new(1, -(Env.touch and 84 or 76), 0, Env.touch and 34 or 30), Parent = holder })
+	local minus, plus = stepButton("−", -(buttonSize+6)), stepButton("+", 0)
+	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, controlY-5), Size = UDim2.new(1, -controlsWidth, 0, buttonSize-1), Parent = holder })
 	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, 8), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
 	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = rail }, { corner("full") })
-	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = Env.touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
+	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
 	make("UIStroke", { Color = C.Black, Transparency = 0.8, Thickness = 1, Parent = knob })
+	local rangeY = controlY + buttonSize - 9
+	text({Text=tostring(min),TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(2,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
+	text({Text=tostring(max),TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-controlsWidth-42,0,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
 
 	local function paint()
 		local f = (api.value - min) / (max - min)
@@ -10184,32 +10196,28 @@ end
 -- caixa com título, descrição, status e switch; com "slider" na config ganha o controle deslizante embaixo
 function Ext.toggleCard(parent, order, cfg)
 	local accent = cfg.accent
-	local HEAD = Env.touch and 90 or 78
-	local card, st = Ext.card(parent, order, cfg.slider and (Env.touch and 184 or 164) or HEAD)
+	local touch = Env.touch
+	local inline = cfg.inlineSlider == true
+	local HEAD = cfg.headHeight or (touch and 86 or 80)
+	local card, st = Ext.card(parent, order, cfg.height or HEAD)
 	local scale = card:FindFirstChildOfClass("UIScale")
-	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, HEAD), Parent = card })
+	local header = make("Frame", {BackgroundTransparency=1,Size=inline and UDim2.new(0.49,-5,0,HEAD) or UDim2.new(1,0,0,HEAD),Parent=card})
+	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1,1), Parent = header })
 	local mark = make("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 0, 0, HEAD / 2),
-		Size = UDim2.fromOffset(3, HEAD - 32),
-		BackgroundColor3 = accent,
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = card,
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(3, HEAD - 30), BackgroundColor3 = accent,
+		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = header,
 	}, { corner("full") })
-	local hasIcon = cfg.icon ~= nil and Ext.iconIds[cfg.icon] ~= nil
-	local tx = hasIcon and (Env.touch and 76 or 66) or 18
-	if hasIcon then
-		local iconTile = Env.touch and 44 or 38
-		local tile = make("Frame", { Position = UDim2.fromOffset(16, Env.touch and 23 or 20), Size = UDim2.fromOffset(iconTile, iconTile), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = card }, { corner(12) })
-		Ext.icon(tile, cfg.icon, Env.touch and 28 or 22, accent)
-	end
-	text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx, Env.touch and 14 or 14), Size = UDim2.new(1, -(tx + 88), 0, Env.touch and 22 or 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
-	text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(tx, Env.touch and 39 or 34), Size = UDim2.new(1, -(tx + 88), 0, Env.touch and 18 or 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
-	local dot = make("Frame", { Position = UDim2.fromOffset(tx, Env.touch and 73 or 59), Size = UDim2.fromOffset(Env.touch and 7 or 6, Env.touch and 7 or 6), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = card }, { corner("full") })
-	local sl = text({ Text = "Desligado", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(tx + 13, Env.touch and 66 or 54), Size = UDim2.new(1, -(tx + 100), 0, Env.touch and 18 or 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = card })
-	local sw = Switch(card, accent, false)
-	sw.frame.Position = UDim2.new(1, -16, 0, HEAD / 2)
+	local tx = touch and 58 or 54
+	local tileSize = touch and 40 or 36
+	local tile = make("Frame", { Position = UDim2.fromOffset(10, math.floor((HEAD-tileSize)/2)), Size = UDim2.fromOffset(tileSize,tileSize), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = header }, { corner(11) })
+	Ext.icon(tile,cfg.icon,touch and 27 or 23,accent)
+	local rightWidth = touch and 76 or 70
+	text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx,8), Size = UDim2.new(1,-tx-rightWidth,0,21), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
+	text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(tx,touch and 34 or 31), Size = UDim2.new(1,-tx-rightWidth-3,0,touch and 46 or 40), TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, Parent = header })
+	local sl = text({ Text = "Desligado", Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, TextXAlignment=Enum.TextXAlignment.Center, Position = UDim2.new(1,-rightWidth,0,HEAD-29), Size = UDim2.fromOffset(rightWidth-4,18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
+	local sw = Switch(header, accent, false)
+	sw.frame.Position = UDim2.new(1, -math.floor((rightWidth-(touch and 52 or 46))/2)-2, 0, math.floor(HEAD*0.39))
 
 	local api = { frame = card, accent = accent, switch = sw }
 	local on = false
@@ -10233,7 +10241,6 @@ function Ext.toggleCard(parent, order, cfg)
 		if lastColor ~= color then
 			lastColor = color
 			tween(sl, 0.25, { TextColor3 = color })
-			tween(dot, 0.25, { BackgroundColor3 = color })
 		end
 	end
 	function api.Set(v)
@@ -10270,11 +10277,15 @@ function Ext.toggleCard(parent, order, cfg)
 	end)
 
 	if cfg.slider then
-		make("Frame", { Position = UDim2.fromOffset(16, HEAD), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = C.Stroke, BorderSizePixel = 0, Parent = card })
-		cfg.slider.scroller = parent
+		if inline then
+			make("Frame", {Position=UDim2.new(0.49,0,0,10),Size=UDim2.new(0,1,1,-20),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=card})
+		else
+			make("Frame", {Position=UDim2.fromOffset(10,HEAD),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=card})
+		end
+		cfg.slider.scroller = cfg.scroller
 		api.slider = Ext.slider(card, cfg.slider, accent)
-		api.slider.frame.Position = UDim2.fromOffset(16, HEAD + 14)
-		api.slider.frame.Size = UDim2.new(1, -32, 0, Env.touch and 72 or 60)
+		api.slider.frame.Position = inline and UDim2.new(0.49,10,0,8) or UDim2.fromOffset(10,HEAD+5)
+		api.slider.frame.Size = inline and UDim2.new(0.51,-20,0,touch and 72 or 64) or UDim2.new(1,-20,0,touch and 72 or 64)
 	end
 	return api
 end
@@ -13938,10 +13949,11 @@ Ext.run(function()
 		end
 	end)
 
-	-- MOVEMENT: WalkSpeed e Fly em caixas com controle deslizante; Infinite Jump e NoClip em caixas simples
-	local function moveCard(id, icon, slider)
+	-- MOVEMENT: grupos compactos, mantendo os controles e callbacks originais.
+	local function moveCard(parent, id, icon, slider, height, headHeight, inline)
 		local opt = G.ById[id]
-		local card = Ext.toggleCard(body, nextOrder(), {
+		local card = Ext.toggleCard(parent, 0, {
+			height = height, headHeight = headHeight, inlineSlider = inline, scroller = body,
 			title = opt.title,
 			desc = opt.desc,
 			accent = A,
@@ -13974,14 +13986,30 @@ Ext.run(function()
 		}
 	end
 	collect(2, function()
-		Section(body, nextOrder(), "VELOCIDADE", A)
-		moveCard("mv_speed", "zap", sliderCfg("mv_speed", "Quantia de boost", "speed", 16, 300))
-		Section(body, nextOrder(), "VOO", A)
-		moveCard("mv_fly", "plane", sliderCfg("mv_fly", "Fly speed", "flySpeed", 10, 300))
-		moveCard("mv_cfly", "move", sliderCfg("mv_cfly", "CFly speed", "cflySpeed", 10, 300))
-		Section(body, nextOrder(), "OUTROS", A)
-		moveCard("mv_jump", "arrowup")
-		moveCard("mv_noclip", "ghost")
+		local touch = Env.touch
+		local head = touch and 88 or 80
+		local flightHead = touch and 82 or 74
+		local flightHeight = flightHead + (touch and 78 or 70)
+		local top, bottom, gap = 29, 8, 9
+		local function group(title, icon, height)
+			local panel = make("Frame", {Name="MovementSection",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,top+height+bottom),BackgroundColor3=C.Surface:Lerp(C.Surface2,0.38),BorderSizePixel=0,Parent=body},{corner(17),stroke(C.Stroke,1,0.26)})
+			local iconHost=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.fromOffset(20,21),Parent=panel})
+			Ext.icon(iconHost,icon,18,A)
+			text({Text=title,Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(36,3),Size=UDim2.new(1,-48,0,21),Parent=panel})
+			return panel
+		end
+		local function place(api, column, paired, height)
+			api.frame.Position = paired and UDim2.new(column==1 and 0 or 0.5,column==1 and 8 or gap/2,0,top) or UDim2.fromOffset(8,top)
+			api.frame.Size = paired and UDim2.new(0.5,-8-gap/2,0,height) or UDim2.new(1,-16,0,height)
+		end
+		local speed = group("VELOCIDADE","zap",head)
+		place(moveCard(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),head,head,true),1,false,head)
+		local flight = group("VOO","plane",flightHeight)
+		place(moveCard(flight,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false),1,true,flightHeight)
+		place(moveCard(flight,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false),2,true,flightHeight)
+		local others=group("OUTROS","layers",head)
+		place(moveCard(others,"mv_jump","arrowup",nil,head,head,false),1,true,head)
+		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
 	end)
 
 	-- CÂMERA: FOV, câmera sem colisão e zoom
@@ -14964,7 +14992,7 @@ Ext.run(function()
 		layout.catalog.row.Visible=k==4
 		layout.clone.row.Visible=k==5
 		for i, holder in ipairs(header.motifParts) do holder.Visible=i==k end
-		header.title.Text=T(k==4 and "Skin Changer" or k==5 and "Skin Cloner" or k==6 and "Animations" or tab.title)
+		header.title.Text=T(Ext.universalNav[k].name)
 		subtitle.Text=T(k==4 and "Personalize a aparência do seu avatar." or k==5 and "Escolha um jogador para experimentar seu visual." or k==6 and "Visualize e aplique pacotes de animação do Roblox." or tab.sub)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
@@ -14980,6 +15008,7 @@ Ext.run(function()
 	end
 	bar = Ext.subBar({
 		items = Ext.universalNav,
+		height = G.universalBarH,
 		itemW = Env.touch and 184 or 174,
 		persistentLabels = {[4]=true,[5]=true,[6]=true},
 		compactWidth = Env.touch and 54 or 56,
