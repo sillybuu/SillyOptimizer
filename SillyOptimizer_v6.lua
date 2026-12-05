@@ -12667,6 +12667,27 @@ function Ext.avatarStage(accent)
 		local radius=math.max(bounds.X,bounds.Z)*0.58
 		local base=radius+1.12*math.max(bounds.Y*0.57,radius/math.max(0.1,aspect))/math.tan(math.rad(camera.FieldOfView/2))
 		local distance=math.max(radius+0.45,base/zoom)
+		if wanted and wanted.motion then
+			-- Fit the complete avatar, including depth and orbit angle, within the
+			-- usable viewport. Reserve a margin for movement at maximum zoom.
+			local verticalFov=math.tan(math.rad(camera.FieldOfView/2))
+			local horizontalFov=verticalFov*math.max(0.1,aspect)
+			local direction=Vector3.new(math.sin(angle)*math.cos(pitch),math.sin(pitch),-math.cos(angle)*math.cos(pitch))
+			local basis=CFrame.lookAt(direction,Vector3.zero)
+			local half=bounds*0.5
+			local fit=0
+			for _,x in ipairs({-1,1}) do
+				for _,y in ipairs({-1,1}) do
+					for _,z in ipairs({-1,1}) do
+						local q=basis:VectorToObjectSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z))
+						fit=math.max(fit,q.Z+math.max(math.abs(q.X)/horizontalFov,math.abs(q.Y)/verticalFov))
+					end
+				end
+			end
+			-- The box is deliberately smaller than the visible frame; no close-up
+			-- beyond the safe fit. Do not change the two skin editors' camera.
+			distance=math.max(fit*1.10,fit*1.26/zoom,0.5)
+		end
 		local horizontal=math.cos(pitch)*distance
 		local offset=Vector3.new(math.sin(angle)*horizontal,math.sin(pitch)*distance,-math.cos(angle)*horizontal)
 		camera.CFrame=CFrame.lookAt(center+offset,center)
@@ -12674,7 +12695,7 @@ function Ext.avatarStage(accent)
 	end
 	local function changeZoom(factor)
 		if not model then return end
-		zoom=math.clamp(zoom*factor,0.65,2.6)
+		zoom=math.clamp(zoom*factor,0.65,wanted and wanted.motion and 1.14 or 2.6)
 		aim()
 	end
 	local function orbit(delta)
@@ -13147,6 +13168,10 @@ function Ext.avatarStage(accent)
 		key=nextKey
 		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,motion=motion,catalog=revision~=nil and not motion,cloner=revision==nil and not motion,idleIds=idleIds,selection=selection and table.clone(selection)}
 		clear()
+		-- Motion has no lower zoom-button overlay. Give the 3D view the full
+		-- available stage below its caption, with equal side/bottom gutters.
+		vp.Position=motion and UDim2.fromOffset(6,32) or UDim2.fromOffset(0,12)
+		vp.Size=motion and UDim2.new(1,-12,1,-40) or UDim2.new(1,0,1,-45)
 		empty.Visible=true
 		empty.Text=T(wanted and "Carregando avatar..." or (player and "Avatar indisponível neste executor" or "Selecione um jogador"))
 		if not wanted or worker then return end
@@ -13299,8 +13324,9 @@ function Ext.resolveMotion(pack)
 			local result={}
 			for _,item in ipairs(details.Items or {}) do
 				if item.Type=="Asset" and type(item.Id)=="number" then
-					local info=marketplace:GetProductInfoAsync(item.Id,Enum.InfoType.Asset)
-					local key=map[info.AssetTypeId]
+					local read,info=pcall(function() return marketplace:GetProductInfoAsync(item.Id,Enum.InfoType.Asset) end)
+					if not read then read,info=pcall(function() return marketplace:GetProductInfo(item.Id,Enum.InfoType.Asset) end) end
+					local key=read and info and map[info.AssetTypeId]
 					if key then result[key]=item.Id end
 				end
 			end
@@ -13310,35 +13336,75 @@ function Ext.resolveMotion(pack)
 		if not ok or not assets then return nil end
 		pack.assets=assets
 	end
-	local desc=Instance.new("HumanoidDescription")
-	for key,id in pairs(pack.assets) do
-		desc[key:sub(1,1):upper()..key:sub(2).."Animation"]=id
+	local function complete(clips)
+		for _,slot in ipairs(Ext.motionSlots) do if not clips[slot[1]] then return false end end
+		return clips.swimidle~=nil
 	end
+	local desc=Instance.new("HumanoidDescription")
+	for key,id in pairs(pack.assets) do desc[key:sub(1,1):upper()..key:sub(2).."Animation"]=id end
 	local ok,rig=pcall(function()
 		return Players:CreateHumanoidModelFromDescriptionAsync(desc,Enum.HumanoidRigType.R15)
 	end)
 	desc:Destroy()
-	if not ok or not rig then return nil end
-	local valid,clips=pcall(function()
-		local animate=rig:FindFirstChild("R15Anim") or rig:FindFirstChild("Animate")
-		local nodes=Ext.motionNodes(animate)
-		local result={}
-		for _,slot in ipairs(Ext.motionSlots) do
-			local key=slot[1]
-			local node=nodes[key] and nodes[key][1]
-			local id=Ext.motionId(node)
-			if not id or id==0 or id==pack.assets[key] then return nil end
-			result[key]=id
+	if ok and rig then
+		local valid,clips=pcall(function()
+			local animate=rig:FindFirstChild("R15Anim") or rig:FindFirstChild("Animate")
+			local nodes=Ext.motionNodes(animate)
+			local result={}
+			for _,slot in ipairs(Ext.motionSlots) do
+				local key=slot[1]
+				result[key]=Ext.motionId(nodes[key] and nodes[key][1])
+			end
+			result.idle2=Ext.motionId(nodes.idle and nodes.idle[2]) or result.idle
+			result.idle3=Ext.motionId(nodes.idle and nodes.idle[3])
+			result.swimidle=Ext.motionId(nodes.swimidle and nodes.swimidle[1])
+			if not complete(result) then return nil end
+			-- Do not present the generic default Animate as a different bundle.
+			if result.idle==507766666 or result.idle==507766388 or result.walk==507777826 then return nil end
+			return result
+		end)
+		rig:Destroy()
+		if valid and clips then pack.clips=clips; return clips end
+	end
+	-- Some bundles expose avatar items rather than raw clip IDs. Read only
+	-- Animation instances from assets the normal Roblox loader permits.
+	-- Never parent or execute the returned asset, and never bypass a denial.
+	local clips={}
+	for _,slot in ipairs(Ext.motionSlots) do
+		local key=slot[1]
+		local loaded,asset=pcall(function() return game:GetService("InsertService"):LoadAsset(pack.assets[key]) end)
+		if not loaded or not asset then return nil end
+		local parsed,result=pcall(function()
+			local found={}
+			for _,obj in ipairs(asset:GetDescendants()) do
+				if obj:IsA("Animation") then
+					local id=Ext.motionId(obj)
+					if id and id>0 then found[#found+1]={id=id,name=obj.Name:lower()} end
+				end
+			end
+			table.sort(found,function(a,b) return a.name<b.name end)
+			return found
+		end)
+		asset:Destroy()
+		if not parsed or #result==0 then return nil end
+		if key=="swim" then
+			for _,entry in ipairs(result) do
+				if entry.name:find("idle",1,true) then clips.swimidle=clips.swimidle or entry.id
+				else clips.swim=clips.swim or entry.id end
+			end
+		elseif key=="idle" then
+			local idle={}
+			for _,entry in ipairs(result) do if not entry.name:find("pose",1,true) then idle[#idle+1]=entry.id end end
+			clips.idle,clips.idle2,clips.idle3=idle[1],idle[2] or idle[1],idle[3]
+		else
+			-- A single clip is unambiguous. For multi-clip wrappers require a
+			-- named match to avoid applying an unrelated pose.
+			if #result==1 then clips[key]=result[1].id
+			else for _,entry in ipairs(result) do if entry.name:find(key,1,true) then clips[key]=entry.id; break end end end
 		end
-		result.idle2=Ext.motionId(nodes.idle[2]) or result.idle
-		result.swimidle=Ext.motionId(nodes.swimidle and nodes.swimidle[1])
-		if not result.swimidle then return nil end
-		-- Um rig que recebeu apenas o Animate genérico não identifica este pacote.
-		if result.idle==507766666 or result.idle==507766388 or result.walk==507777826 then return nil end
-		return result
-	end)
-	rig:Destroy()
-	if valid and clips then pack.clips=clips; return clips end
+		if not clips[key] then return nil end
+	end
+	if complete(clips) then pack.clips=clips; return clips end
 	return nil
 end
 
@@ -13494,28 +13560,31 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		return b
 	end
 	-- Desktop: três painéis. Touch: dois painéis superiores e catálogo em largura total.
-	local content=row
+	local content=make("Frame",{Name="AnimationContent",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),BackgroundTransparency=1,Parent=row})
 	if touch then
 		content=make("ScrollingFrame",{Name="AnimationMobileLayout",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
-			BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,1070),ScrollBarThickness=5,ScrollBarImageColor3=accent,
-			ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=row})
+			BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,1200),ScrollBarThickness=5,ScrollBarImageColor3=accent,
+			ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=content})
 	end
 	local left,middle,catalog
 	if touch then
-		left=surface(content,UDim2.fromOffset(0,0),UDim2.new(0.45,-8,0,465),accent)
-		middle=surface(content,UDim2.new(0.45,2,0,0),UDim2.new(0.55,-12,0,465),accent)
-		catalog=surface(content,UDim2.fromOffset(0,475),UDim2.new(1,-10,0,585),accent)
+		left=surface(content,UDim2.fromOffset(3,3),UDim2.new(0.45,-11,0,510),accent)
+		middle=surface(content,UDim2.new(0.45,3,0,3),UDim2.new(0.55,-15,0,510),accent)
+		catalog=surface(content,UDim2.fromOffset(3,525),UDim2.new(1,-15,0,660),accent)
 	else
 		left=surface(content,UDim2.new(),UDim2.new(0.28,-5,1,0),accent)
 		middle=surface(content,UDim2.new(0.28,4,0,0),UDim2.new(0.24,-8,1,0),accent)
 		catalog=surface(content,UDim2.new(0.52,5,0,0),UDim2.new(0.48,-5,1,0),accent)
 	end
-	ui.host=make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.new(1,-12,1,-126),BackgroundTransparency=1,Parent=left})
-	local playback=make("Frame",{Position=UDim2.new(0,10,1,-118),Size=UDim2.new(1,-20,0,40),BackgroundTransparency=1,Parent=left})
-	local status=make("Frame",{Position=UDim2.new(0,8,1,-69),Size=UDim2.new(1,-16,0,61),BackgroundColor3=C.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=left},{corner(11),stroke(accent,1,0.63)})
+	local playHeight=touch and 48 or 40
+	local statusHeight=touch and 76 or 64
+	local footerHeight=playHeight+statusHeight+26
+	ui.host=make("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.new(1,-16,1,-footerHeight-12),BackgroundTransparency=1,Parent=left})
+	local playback=make("Frame",{Position=UDim2.new(0,10,1,-footerHeight+2),Size=UDim2.new(1,-20,0,playHeight),BackgroundTransparency=1,Parent=left})
+	local status=make("Frame",{Position=UDim2.new(0,10,1,-statusHeight-9),Size=UDim2.new(1,-20,0,statusHeight),BackgroundColor3=C.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=left},{corner(11),stroke(accent,1,0.63)})
 	icon(status,"players","players",28,accent,UDim2.fromOffset(8,16))
 	local statusTitle=label(status,"Prévia local",UDim2.fromOffset(43,5),UDim2.new(1,-50,0,22),{Font=F.Bold,TextSize=touch and 17 or 14})
-	local statusText=label(status,"Visibilidade no servidor não confirmada.",UDim2.fromOffset(43,28),UDim2.new(1,-50,0,30),{TextSize=touch and 14 or 12,TextWrapped=true,TextColor3=C.Sub,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+	local statusText=label(status,"Visibilidade no servidor não confirmada.",UDim2.fromOffset(43,28),UDim2.new(1,-50,1,-32),{TextSize=touch and 14 or 12,TextWrapped=true,TextColor3=C.Sub,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
 	local function heading(parent,caption,glyph)
 		icon(parent,glyph,glyph,24,accent,UDim2.fromOffset(10,10))
 		label(parent,caption,UDim2.fromOffset(42,5),UDim2.new(1,-50,0,34),{Font=F.Bold,TextSize=touch and 20 or 16})
@@ -13533,18 +13602,34 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	ui.pause=button(playback,UDim2.new(0.5,3,0,0),UDim2.new(0.5,-3,1,0),"Ⅱ  Pause",function()
 		ui.playing=false; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,false) end
 	end)
+	local searchHeight=touch and 46 or 36
+	local filterHeight=touch and 42 or 27
+	local filterStep=filterHeight+5
+	local filterTop=44+searchHeight+7
+	local scrollTop=filterTop+filterStep*2+7
+	local actionHeight=touch and 50 or 40
 	local search=make("TextBox",{Text="",PlaceholderText=T("Pesquisar animações..."),ClearTextOnFocus=false,PlaceholderColor3=C.Dim,
 		TextColor3=C.Text,Font=F.Reg,TextSize=touch and 18 or 14,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface,BorderSizePixel=0,
-		Position=UDim2.fromOffset(9,44),Size=UDim2.new(1,-18,0,36),Parent=catalog},{corner(11),stroke(C.Stroke,1,0.4),pad(37,0,8,0)})
-	local searchIcon=icon(catalog,"motionSearch","motionSearch",20,accent,UDim2.fromOffset(20,52))
+		Position=UDim2.fromOffset(9,44),Size=UDim2.new(1,-18,0,searchHeight),Parent=catalog},{corner(11),stroke(C.Stroke,1,0.4),pad(37,0,8,0)})
+	local searchIcon=icon(catalog,"motionSearch","motionSearch",20,accent,UDim2.fromOffset(20,44+math.floor((searchHeight-20)/2)))
 	searchIcon.ZIndex=search.ZIndex+1
-	local filterHost=make("Frame",{Position=UDim2.fromOffset(9,86),Size=UDim2.new(1,-18,0,60),BackgroundTransparency=1,Parent=catalog})
-	local scroll=make("ScrollingFrame",{Name="AnimationCatalogScroll",Position=UDim2.fromOffset(9,152),Size=UDim2.new(1,-18,1,-208),BackgroundTransparency=1,
-		BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollBarImageColor3=accent,
+	local filterHost=make("Frame",{Position=UDim2.fromOffset(9,filterTop),Size=UDim2.new(1,-18,0,filterStep*2),BackgroundTransparency=1,Parent=catalog})
+	local scroll=make("ScrollingFrame",{Name="AnimationCatalogScroll",Position=UDim2.fromOffset(9,scrollTop),Size=UDim2.new(1,-18,1,-scrollTop-actionHeight-24),BackgroundTransparency=1,
+		BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollBarThickness=touch and 5 or 4,ScrollBarImageColor3=accent,
 		ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=catalog})
-	local grid=make("Frame",{Size=UDim2.new(1,-6,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=scroll})
-	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,touch and 108 or 98),CellPadding=UDim2.fromOffset(8,8),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
-	local empty=label(catalog,"Nenhuma animação encontrada",UDim2.fromOffset(12,160),UDim2.new(1,-24,0,40),{TextColor3=C.Sub,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,Visible=false})
+	-- A real inset on each edge keeps UIStroke inside the scroll viewport.
+	-- The fixed gutter also keeps the scrollbar clear of the right-hand card.
+	local grid=make("Frame",{Position=UDim2.fromOffset(3,3),Size=UDim2.new(1,-15,0,0),BackgroundTransparency=1,Parent=scroll})
+	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,touch and 124 or 98),CellPadding=UDim2.fromOffset(10,10),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
+	local function sizeCatalog()
+		local visibleCount=0
+		for _,entry in ipairs(ui.cards) do if entry.button.Visible then visibleCount+=1 end end
+		local rows=math.ceil(visibleCount/2)
+		local height=rows>0 and rows*(touch and 124 or 98)+(rows-1)*10 or 0
+		grid.Size=UDim2.new(1,-15,0,height)
+		scroll.CanvasSize=UDim2.fromOffset(0,height+8)
+	end
+	local empty=label(catalog,"Nenhuma animação encontrada",UDim2.fromOffset(12,scrollTop+8),UDim2.new(1,-24,0,40),{TextColor3=C.Sub,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,Visible=false})
 	local function readSlots()
 		local char=LocalPlayer.Character
 		local groups=Ext.motionNodes(char and char:FindFirstChild("Animate"))
@@ -13589,10 +13674,11 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 		for k,b in pairs(ui.filters) do b.BackgroundColor3=k==ui.filter and accent:Lerp(C.Surface2,0.4) or C.Surface2 end
 		empty.Visible=n==0
+		sizeCatalog()
 		thumbnails()
 	end
 	for i,name in ipairs({"Todos","Populares","Realistas","Fantasia","Divertidos","Esportivos"}) do
-		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%3)/3,2,0,math.floor((i-1)/3)*30),UDim2.new(1/3,-4,0,27),name,function()
+		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%3)/3,2,0,math.floor((i-1)/3)*filterStep),UDim2.new(1/3,-4,0,filterHeight),name,function()
 			ui.filter=name; scroll.CanvasPosition=Vector2.zero; filter()
 		end)
 		ui.filters[name].TextSize=touch and 17 or 12
@@ -13625,11 +13711,11 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 		local previewOnly=ui.previewPack and ui.previewPack~=pack
 		if ui.apply then
-			local enabled=ui.previewPack~=nil and ui.previewPack.clips~=nil and not ui.busy and hum~=nil and hum.RigType==Enum.HumanoidRigType.R15
+			local enabled=ui.previewPack~=nil and not ui.busy and hum~=nil and hum.RigType==Enum.HumanoidRigType.R15
 			ui.apply.Active=enabled; ui.apply.TextTransparency=enabled and 0 or 0.4
 			ui.apply.BackgroundColor3=enabled and C.Surface2:Lerp(accent,0.43) or C.Surface2
 		end
-		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or previewOnly and "Prévia do pacote" or pack and "Visibilidade incerta" or "Prévia local")
+		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or ui.applying and "Aplicando..." or ui.busy and "Carregando..." or ui.previewPack and not ui.previewPack.clips and "Prévia indisponível" or previewOnly and "Prévia do pacote" or pack and "Visibilidade incerta" or "Prévia local")
 		statusText.Text=previewOnly and (ui.previewPack.short.." · "..T("Não aplicado ao avatar.")) or T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or "Replicação depende do jogo.")
 		stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
 		if ui.previewPack then
@@ -13675,7 +13761,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	end
 	local function applySelected()
 		local pack=ui.previewPack
-		if Destroyed or ui.busy or not pack or not pack.clips then return end
+		if Destroyed or ui.busy or not pack then return end
 		local char=LocalPlayer.Character
 		ui.ticket+=1; local ticket=ui.ticket
 		ui.busy=true; ui.applying=true; ui.refresh()
@@ -13683,6 +13769,10 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		task.spawn(function()
 			local function current() return not Destroyed and ui.ticket==ticket and LocalPlayer.Character==char end
 			local ok,result=pcall(function()
+				-- Application must not depend on the result of the preview renderer.
+				-- A missing catalog resolution can be retried by the Apply action.
+				if not pack.clips and not Ext.resolveMotion(pack) then return "Pacote sem clipes disponíveis." end
+				if not current() then return end
 				local readable,allowed=pcall(function() return game:GetService("StarterPlayer").AllowCustomAnimations end)
 				if readable and allowed==false then return "O jogo desativou animações personalizadas." end
 				local groups=Ext.motionNodes(char and char:FindFirstChild("Animate"))
@@ -13716,9 +13806,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		card.MouseEnter:Connect(function() tween(edge,0.12,{Transparency=0.1},EASE.Sine) end)
 		card.MouseLeave:Connect(function() tween(edge,0.12,{Transparency=active.Visible and 0.12 or 0.48},EASE.Sine) end)
 	end
-	ui.apply=button(catalog,UDim2.new(0,9,1,-49),UDim2.new(0.5,-13,0,40),"Aplicar",applySelected)
+	ui.apply=button(catalog,UDim2.new(0,10,1,-actionHeight-10),UDim2.new(0.5,-15,0,actionHeight),"Aplicar",applySelected)
 	ui.apply.Active=false; ui.apply.TextTransparency=0.4
-	local reset=button(catalog,UDim2.new(0.5,4,1,-49),UDim2.new(0.5,-13,0,40),"Restaurar padrão",function()
+	local reset=button(catalog,UDim2.new(0.5,5,1,-actionHeight-10),UDim2.new(0.5,-15,0,actionHeight),"Restaurar padrão",function()
 		ui.cancel(); local ok=Ext.restoreMotion(); ui.slot="idle"; ui.refresh()
 		if not ok then toast(T("Não foi possível restaurar todas as animações."),C.Warn) end
 	end)
