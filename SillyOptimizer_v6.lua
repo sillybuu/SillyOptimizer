@@ -1252,7 +1252,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { palette = 1, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
+	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -3918,8 +3918,13 @@ Ext.run(function()
 		{ "Azul", rgb(0, 120, 255) }, { "Roxo", rgb(156, 50, 255) },
 	}
 	Ext.HL_COLORS, Ext.HL_ALPHA = HL_COLORS, HL_ALPHA
-	function Ext.hlPalette()
-		return Ext.hl.palette == 2 and VIVID_COLORS or HL_COLORS
+	function Ext.hlPaletteIndex(key)
+		local choice = Ext.hl[key .. "Palette"]
+		if choice == 1 or choice == 2 then return choice end
+		return Ext.hl.palette == 2 and 2 or 1
+	end
+	function Ext.hlPalette(key)
+		return Ext.hlPaletteIndex(key) == 2 and VIVID_COLORS or HL_COLORS
 	end
 	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
 	local ESP_PARTS = { "hl", "tag", "box", "line" }
@@ -3928,11 +3933,11 @@ Ext.run(function()
 	-- Team check: só vale em jogos com times (Team definido); sem time, ninguém é aliado
 	function ESP.mate(plr)
 		local mine = LocalPlayer.Team
-		return Active.vis_team == true and mine ~= nil and plr.Team == mine
+		return Active.vis_team == true and mine ~= nil and not LocalPlayer.Neutral and not plr.Neutral and plr.Team == mine
 	end
 
 	local function espCol(k)
-		local palette = Ext.hlPalette()
+		local palette = Ext.hlPalette(k)
 		local c = palette[Ext.hl[k .. "Color"]] or palette[1]
 		return c[2]
 	end
@@ -4111,6 +4116,9 @@ Ext.run(function()
 		it.tconn = plr:GetPropertyChangedSignal("Team"):Connect(function()
 			espSync(it)
 		end)
+		it.nconn = plr:GetPropertyChangedSignal("Neutral"):Connect(function()
+			espSync(it)
+		end)
 		if plr.Character then
 			espChar(plr, plr.Character)
 		end
@@ -4126,6 +4134,9 @@ Ext.run(function()
 		end
 		if it.tconn then
 			it.tconn:Disconnect()
+		end
+		if it.nconn then
+			it.nconn:Disconnect()
 		end
 		for _, k in ipairs(ESP_PARTS) do
 			drop(it, k)
@@ -4171,6 +4182,9 @@ Ext.run(function()
 			table.insert(ESP.conns, Players.PlayerAdded:Connect(espTrack))
 			table.insert(ESP.conns, Players.PlayerRemoving:Connect(espUntrack))
 			table.insert(ESP.conns, LocalPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+				Ext.hlRestyle()
+			end))
+			table.insert(ESP.conns, LocalPlayer:GetPropertyChangedSignal("Neutral"):Connect(function()
 				Ext.hlRestyle()
 			end))
 		end
@@ -7039,20 +7053,9 @@ Ext.run(function() -- rodapé do menu lateral: [tecla] abre e fecha
 		AutomaticSize = Enum.AutomaticSize.X,
 		Parent = cap,
 	})
-	local hint = text({
-		LayoutOrder = 2,
-		Text = "abre e fecha",
-		TextSize = 11,
-		TextColor3 = C.Dim,
-		Size = UDim2.fromOffset(0, 22),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Parent = foot,
-	})
 	G.Side.footerLayout = foot:FindFirstChildOfClass("UIListLayout")
 	refreshKeyCap = function()
 		capLabel.Text = Env.touch and "Mobile" or "PC"
-		hint.Text = Env.touch and T("Botão flutuante") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre e fecha"))
-		hint.Visible = G.Side.labelsVisible == true
 	end
 end)
 
@@ -7496,11 +7499,11 @@ for gi, grp in ipairs(GROUPS) do
 	corner(13).Parent = b
 	b.BackgroundColor3 = C.Surface2
 	local badge = make("Frame", {
-		Name="ActiveCount", AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-8,0.5,0),
-		Size=UDim2.fromOffset(30,22), BackgroundColor3=C.Surface2:Lerp(grp.accent,0.40),
+		Name="ActiveCount", AnchorPoint=Vector2.new(1,0.5), Position=UDim2.fromOffset(sideLabelX+24,G.TAB_H-12),
+		Size=UDim2.fromOffset(24,16), BackgroundColor3=C.Surface:Lerp(grp.accent,0.16),
 		BorderSizePixel=0, Visible=false, ZIndex=5, Parent=b,
-	}, {corner("full"),stroke(grp.accent,1,0.35)})
-	local badgeText = text({Text="", Font=F.Bold, TextSize=14, TextColor3=C.Text,
+	}, {corner(6)})
+	local badgeText = text({Text="", Font=F.Bold, TextSize=10, TextColor3=grp.accent:Lerp(C.Text,0.28),
 		TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center,
 		Size=UDim2.fromScale(1,1), ZIndex=6, Parent=badge})
 	local sc = make("UIScale", { Parent = b })
@@ -7542,13 +7545,13 @@ function G.Side.rowText(ui)
 	local side = G.Side
 	local hasBadge = ui.badgeText.Text ~= ""
 	local compact = not side.labelsVisible
-	local width = math.max(22, 10 + #ui.badgeText.Text * 8)
+	local width = math.max(20, 12 + #ui.badgeText.Text * 6)
 	ui.label.Visible = side.labelsVisible or side.moving
 	ui.badge.Visible = hasBadge
-	ui.badge.Size = UDim2.fromOffset(width,22)
-	ui.badge.Position = compact and UDim2.new(1,-2,0,11) or UDim2.new(1,-7,0.5,0)
-	ui.label.Position = UDim2.fromOffset(side.labelX,0)
-	ui.label.Size = UDim2.new(1,-side.labelX-(hasBadge and width+14 or 8),1,0)
+	ui.badge.Size = UDim2.fromOffset(width,16)
+	ui.badge.Position = compact and UDim2.new(1,-3,0,12) or UDim2.fromOffset(side.labelX+width,G.TAB_H-12)
+	ui.label.Position = UDim2.fromOffset(side.labelX,hasBadge and 3 or 0)
+	ui.label.Size = UDim2.new(1,-side.labelX-3,hasBadge and 0 or 1,hasBadge and 24 or 0)
 end
 
 Ext.run(function()
@@ -12719,7 +12722,7 @@ function Ext.avatarStage(accent)
 		TextXAlignment=Enum.TextXAlignment.Center,BackgroundColor3=C.Surface,BackgroundTransparency=0.18,Visible=false,Parent=frame})
 	corner("full").Parent=staticNotice
 	local model, center, bounds
-	local angle, pitch, zoom, version, worker = 0, 0.055, 1, 0, false
+	local angle, zoom, version, worker = 0, 1, 0, false
 	local wanted, key, idleTrack, idleAsset
 	local mouseDrag, mouseLast = false, nil
 	local touches = {}
@@ -12761,18 +12764,12 @@ function Ext.avatarStage(accent)
 		local aspect=vp.AbsoluteSize.X/vp.AbsoluteSize.Y
 		local verticalFov=math.tan(math.rad(camera.FieldOfView/2))
 		local horizontalFov=verticalFov*math.max(0.05,aspect)
-		local direction=Vector3.new(math.sin(angle)*math.cos(pitch),math.sin(pitch),-math.cos(angle)*math.cos(pitch))
-		local basis=CFrame.lookAt(direction,Vector3.zero)
+		-- Enquadramento invariável no giro horizontal: cilindro circunscrito ao corpo.
+		-- A distância depende apenas do tamanho da janela, do rig e do zoom.
+		local direction=Vector3.new(math.sin(angle),0,-math.cos(angle))
 		local half=bounds*0.5
-		local fit=0
-		for _,x in ipairs({-1,1}) do
-			for _,y in ipairs({-1,1}) do
-				for _,z in ipairs({-1,1}) do
-					local q=basis:VectorToObjectSpace(Vector3.new(half.X*x,half.Y*y,half.Z*z))
-					fit=math.max(fit,q.Z+math.max(math.abs(q.X)/horizontalFov,math.abs(q.Y)/verticalFov))
-				end
-			end
-		end
+		local radius=math.sqrt(half.X*half.X+half.Z*half.Z)
+		local fit=math.max(radius*math.sqrt(1+1/(horizontalFov*horizontalFov)),radius+half.Y/verticalFov)
 		local distance=math.max(fit*1.025,fit*1.075/zoom,0.5)
 		camera.CFrame=CFrame.lookAt(center+direction*distance,center)
 		vp.LightDirection=camera.CFrame.LookVector+Vector3.new(-0.3,-0.5,0)
@@ -12785,11 +12782,10 @@ function Ext.avatarStage(accent)
 	local function orbit(delta)
 		if not model then return end
 		angle=(angle+delta.X*math.pi*2/math.max(1,vp.AbsoluteSize.X))%(math.pi*2)
-		pitch=math.clamp(pitch-delta.Y*math.pi/math.max(1,vp.AbsoluteSize.Y),-0.62,0.72)
 		aim()
 	end
 	local function resetCamera()
-		angle,pitch,zoom=0,0.055,1
+		angle,zoom=0,1
 		aim()
 	end
 	local controls=make("Frame",{AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-7),
@@ -13183,7 +13179,7 @@ function Ext.avatarStage(accent)
 							local focus,size=avatarBounds(rig)
 							model,center,bounds=rig,focus,size
 							caption.Text=T(rig:GetAttribute("SillyCatalogPartial") and "Prévia parcial" or "Pré-visualização")
-							angle,pitch,zoom=0,0.055,1
+							angle,zoom=0,1
 							if request.motion then
 								-- Humanoid stays in the WorldModel; no source-pose connection is installed.
 								for _,child in ipairs(rig:GetDescendants()) do
@@ -13905,7 +13901,6 @@ Ext.run(function()
 		local touch = Env.touch
 		local accent = A
 		local gap, inset = 12, 6
-		local paletteH = touch and 42 or 36
 		local generalH, effectH = touch and 86 or 76, touch and 172 or 156
 		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 		local cards = {}
@@ -14009,7 +14004,7 @@ Ext.run(function()
 			function colors.Set(v,silent)
 				v=math.clamp(math.floor(tonumber(v) or 1),1,#Ext.HL_COLORS)
 				local changed=colors.index~=v; colors.index=v
-				local paletteColors=Ext.hlPalette()
+				local paletteColors=Ext.hlPalette(key)
 				for j,entry in ipairs(swatches) do
 					local selected=j==v
 					local color=paletteColors[j][2]
@@ -14019,7 +14014,7 @@ Ext.run(function()
 				end
 				if changed and not silent then valueChanged(colorKey,v) end
 			end
-			for j,entry in ipairs(Ext.hlPalette()) do
+			for j,entry in ipairs(Ext.hlPalette(key)) do
 				local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.new((j-1)/#Ext.HL_COLORS,0,0,0),Size=UDim2.new(1/#Ext.HL_COLORS,0,1,0),Parent=palette})
 				local dot=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=entry[2],BorderSizePixel=0,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.new(0.78,0,0.78,0),Parent=hit},{corner("full"),stroke(C.Stroke,1.5,0.25),make("UIAspectRatioConstraint",{AspectRatio=1,DominantAxis=Enum.DominantAxis.Width}),make("UISizeConstraint",{MaxSize=Vector2.new(touch and 32 or 29,touch and 32 or 29)})})
 				local check=text({Text="✓",Font=F.Heavy,TextSize=13,TextColor3=C.Black,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Visible=false,Parent=dot})
@@ -14033,8 +14028,35 @@ Ext.run(function()
 			local alphaKey=key.."Alpha"
 			local alpha={index=Ext.hl[alphaKey] or 10}
 			local labelY=paletteY+paletteH+1
-			text({Text="Opacidade",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(12,labelY),Size=UDim2.new(1,-90,0,20),Parent=card})
-			local percentage=text({Text="",Font=F.Bold,TextSize=12,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-78,0,labelY),Size=UDim2.fromOffset(64,20),Parent=card})
+			text({Text="Opacidade",Font=F.Semi,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(12,labelY),Size=UDim2.fromOffset(59,20),Parent=card})
+			local percentage=text({Text="",Font=F.Bold,TextSize=11,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-45,0,labelY),Size=UDim2.fromOffset(33,20),Parent=card})
+			-- Seletor individual na linha existente, sem ocupar outra linha do cartão.
+			local paletteKey=key.."Palette"
+			local chooser=make("Frame",{Name="PaletteSelector",Position=UDim2.fromOffset(74,labelY),Size=UDim2.new(1,-122,0,20),BackgroundTransparency=1,Parent=card})
+			local paletteButtons={}
+			for i,name in ipairs({"Pastel","Vivas"}) do
+				local b=make("TextButton",{Text=T(name),Font=F.Semi,TextSize=10,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new((i-1)/2,i==2 and 2 or 0,0,1),Size=UDim2.new(0.5,-2,0,18),Parent=chooser},{corner(5),stroke(C.Stroke,1,0.36)})
+				Ext.avatarFeedback(b,accent)
+				paletteButtons[i]=b
+			end
+			local paletteControl={}
+			function paletteControl.Set(v,silent)
+				if not silent then
+					Ext.hl[paletteKey]=tonumber(v)==2 and 2 or 1
+				end
+				local selected=Ext.hlPaletteIndex(key)
+				for i,b in ipairs(paletteButtons) do
+					local on=i==selected
+					Ext.avatarFeedbackState(b,on and C.Surface2:Lerp(accent,0.35) or C.Surface2,on and accent or C.Stroke,on and 0.16 or 0.44)
+				end
+				colors.Set(Ext.hl[colorKey],true)
+				if not silent then Ext.hlRestyle(); scheduleSave() end
+			end
+			for i,b in ipairs(paletteButtons) do
+				b.Activated:Connect(function() paletteControl.Set(i,false) end)
+			end
+			Ext.hlSteppers[paletteKey]=paletteControl
+			paletteControl.Set(Ext.hl[paletteKey],true)
 			local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(12,labelY+21),Size=UDim2.new(1,-24,0,touch and 42 or 36),Parent=card})
 			local rail=make("Frame",{Position=UDim2.new(0,10,0.5,-3),Size=UDim2.new(1,-20,0,6),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=hit},{corner("full")})
 			local fill=make("Frame",{Size=UDim2.fromScale(0,1),BackgroundColor3=accent,BorderSizePixel=0,Parent=rail},{corner("full")})
@@ -14071,35 +14093,6 @@ Ext.run(function()
 		cards[5]=makeCard("vis_box","b",2,"target")
 		cards[6]=makeCard("vis_name","n",3,"card")
 		cards[7]=makeCard("vis_lines","l",4,"move")
-		-- Paleta global para os cinco cartões, sem mudar suas cores selecionadas ou opacidades.
-		local paletteRow=make("Frame",{Name="VisualPalette",Position=UDim2.fromOffset(inset,inset),Size=UDim2.new(1,-2*inset,0,paletteH),BackgroundTransparency=1,Parent=panel})
-		local paletteWidth=touch and 190 or 166
-		text({Text="Paleta de cores",Font=F.Semi,TextSize=13,TextColor3=C.Sub,Position=UDim2.fromOffset(4,0),Size=UDim2.new(1,-paletteWidth-12,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=paletteRow})
-		local paletteButtons={}
-		for i,name in ipairs({"Pastel","Vivas"}) do
-			local button=make("TextButton",{Text=T(name),Font=F.Semi,TextSize=13,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(1,-paletteWidth+(i-1)*paletteWidth/2+3,0,2),Size=UDim2.fromOffset(paletteWidth/2-6,paletteH-4),Parent=paletteRow},{corner(10),stroke(C.Stroke,1,0.24)})
-			Ext.avatarFeedback(button,accent)
-			paletteButtons[i]=button
-		end
-		local paletteControl={}
-		function paletteControl.Set(v,silent)
-			v=tonumber(v)==2 and 2 or 1
-			local changed=Ext.hl.palette~=v
-			Ext.hl.palette=v
-			for i,button in ipairs(paletteButtons) do
-				local selected=i==v
-				Ext.avatarFeedbackState(button,selected and C.Surface2:Lerp(accent,0.35) or C.Surface2,selected and accent or C.Stroke,selected and 0.12 or 0.36)
-			end
-			for _,key in ipairs({"oColor","fColor","bColor","nColor","lColor"}) do
-				Ext.hlSteppers[key].Set(Ext.hl[key],true)
-			end
-			if changed and not silent then Ext.hlRestyle(); scheduleSave() end
-		end
-		for i,button in ipairs(paletteButtons) do
-			button.Activated:Connect(function() paletteControl.Set(i,false) end)
-		end
-		Ext.hlSteppers.palette=paletteControl
-		paletteControl.Set(Ext.hl.palette,true)
 		local lastColumns
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
@@ -14107,7 +14100,7 @@ Ext.run(function()
 			local columns=width<440 and 1 or ((touch or width<660) and 2 or 3)
 			if columns==lastColumns then return end
 			lastColumns=columns
-			local y=inset+paletteH+gap
+			local y=inset
 			local function row(first,count,height)
 				local deduction=(gap*(count-1)+2*inset)/count
 				for i=0,count-1 do
@@ -17377,6 +17370,9 @@ Ext.run(function()
 			Ext.applyList(G.FarmList, cap)
 		elseif id == "visual" then
 			if type(cap.hl) == "table" then
+				for _, key in ipairs({"o","f","b","n","l"}) do
+					Ext.hl[key.."Palette"]=0
+				end
 				for k, v in pairs(cap.hl) do
 					if Ext.hl[k] ~= nil and type(v) == "number" then
 						Ext.hl[k] = v
