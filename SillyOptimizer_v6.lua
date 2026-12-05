@@ -289,6 +289,57 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Movimentos atléticos com estilo urbano."] = "Athletic moves with urban style.",
+	["Movimentos coreografados de dança."] = "Choreographed dance moves.",
+	["Visibilidade incerta"] = "Visibility unconfirmed",
+	["Replicação depende do jogo."] = "Replication depends on the game.",
+	["Não foi possível restaurar todas as animações."] = "Could not restore every animation.",
+	["Visualize e aplique pacotes de animação do Roblox."] = "Preview and apply Roblox animation packs.",
+	["Animações em uso"] = "Current animations",
+	["Catálogo de animações"] = "Animation catalog",
+	["Pesquisar animações..."] = "Search animations...",
+	["Nenhuma animação encontrada"] = "No animations found",
+	["Prévia local"] = "Local preview",
+	["Visibilidade no servidor não confirmada."] = "Server visibility not confirmed.",
+	["Replicação não confirmada"] = "Replication not confirmed",
+	["A visibilidade depende das permissões do jogo."] = "Visibility depends on game permissions.",
+	["Pacotes R15"] = "R15 packs",
+	["Seu avatar atual é R6."] = "Your current avatar is R6.",
+	["Pacotes de animação precisam de R15"] = "Animation packs require R15",
+	["Pacote não equipado: propriedade não confirmada."] = "Pack not equipped: ownership not confirmed.",
+	["Prévia indisponível"] = "Preview unavailable",
+	["Aplicação indisponível neste ambiente."] = "Applying is unavailable here.",
+	["Animações aplicadas"] = "Animations applied",
+	["Todos"] = "All",
+	["Populares"] = "Popular",
+	["Realistas"] = "Realistic",
+	["Fantasia"] = "Fantasy",
+	["Divertidos"] = "Fun",
+	["Esportivos"] = "Sports",
+	["Passos rápidos e postura baixa."] = "Quick steps and low stance.",
+	["Passos arrastados e braços pesados."] = "Shuffling steps and heavy arms.",
+	["Gestos mecânicos e precisos."] = "Precise mechanical gestures.",
+	["Passadas leves e postura elegante."] = "Light steps and elegant posture.",
+	["Poses amplas de desenho animado."] = "Exaggerated cartoon poses.",
+	["Flutuação suave acima do chão."] = "Gentle floating above the ground.",
+	["Gestos leves de um conjurador."] = "Light spellcaster gestures.",
+	["Arrancadas e saltos heroicos."] = "Heroic sprints and leaps.",
+	["Passos saltitantes e cheios de energia."] = "Bouncy, energetic steps.",
+	["Ritmo calmo e passos curtos."] = "Calm pace and short steps.",
+	["Movimentos de um boneco articulado."] = "Articulated toy movements.",
+	["Movimentos furtivos e teatrais."] = "Stealthy theatrical movements.",
+	["Corrida curvada e postura feroz."] = "Hunched run and fierce stance.",
+	["Passadas largas de convés."] = "Wide seafaring steps.",
+	["Saltos leves de baixa gravidade."] = "Light low-gravity jumps.",
+	["Passos firmes de armadura."] = "Firm armored steps.",
+	["Marcha e corrida naturais."] = "Natural walk and run.",
+	["O jeito clássico de andar no Roblox."] = "Classic Roblox movement.",
+	["Passadas atléticas da adidas."] = "Athletic adidas strides.",
+	["Arrancadas de futebol americano."] = "American football sprints.",
+	["Marcha pesada de Ud'zal."] = "Heavy Ud'zal gait.",
+	["Desfile com postura confiante."] = "Confident runway posture.",
+	["Movimentos da comunidade adidas."] = "adidas community movements.",
+	["Gestos de palco do musical Wicked."] = "Wicked musical stage gestures.",
 	["Janela real com recorte progressivo, fontes em tamanho fixo e transição reversível sem elasticidade."] = "Progressive clipping of the actual window, fixed font sizes and reversible motion without overshoot.",
 	["Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel."] = "Drag the window by the logo or free header areas; camera and game controls remain available outside the panel.",
 	["Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado."] = "Skin previews: live poses in both panels, centered root and platform contact without accumulated displacement.",
@@ -1272,28 +1323,39 @@ function Ext.bootPhase(name)
 	boot.phase, boot.phaseStart, boot.last = name, now, now
 end
 
-local function b64decode(data)
-	local map = {}
-	local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	for i = 1, #chars do
-		map[string.byte(chars, i)] = i - 1
+local b64decode
+do
+	local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local lookup = {}
+	for i = 1, #alphabet do
+		lookup[alphabet:byte(i)] = i - 1
 	end
-	local out, buf, bits = {}, 0, 0
-	for i = 1, #data do
-		if i % 8192 == 0 then Ext.bootSlice() end
-		local v = map[string.byte(data, i)]
-		if v then
-			buf = buf * 64 + v
-			bits += 6
-			if bits >= 8 then
-				bits -= 8
-				local byte = math.floor(buf / 2 ^ bits) % 256
-				out[#out + 1] = string.char(byte)
-				buf = buf % 2 ^ bits
+	function b64decode(data)
+		-- Cada bloco contém quartetos completos, salvo a cauda do último.
+		data = data:gsub("[^A-Za-z0-9+/]", "")
+		local blocks, bytes = {}, {}
+		for first = 1, #data, 8192 do
+			local last = math.min(first + 8191, #data)
+			local count = 0
+			for i = first, last - 3, 4 do
+				local a, b, c, d = data:byte(i, i + 3)
+				a, b, c, d = lookup[a], lookup[b], lookup[c], lookup[d]
+				count = count + 1
+				bytes[count] = string.char(a * 4 + math.floor(b / 16),
+					(b % 16) * 16 + math.floor(c / 4), (c % 4) * 64 + d)
 			end
+			local tail = first + count * 4
+			if tail + 1 <= last then
+				local a, b, c = data:byte(tail, last)
+				local firstByte = lookup[a] * 4 + math.floor(lookup[b] / 16)
+				count = count + 1
+				bytes[count] = c and string.char(firstByte, (lookup[b] % 16) * 16 + math.floor(lookup[c] / 4)) or string.char(firstByte)
+			end
+			blocks[#blocks + 1] = table.concat(bytes, "", 1, count)
+			Ext.bootSlice()
 		end
+		return table.concat(blocks)
 	end
-	return table.concat(out)
 end
 
 -- grava os ícones e devolve o "content id" de cada um (só com executor)
@@ -1329,6 +1391,12 @@ function Ext.loadIcons(onLogo)
 			pcall(Env.writefile, path, b64decode(data))
 		end
 		local ok, id = pcall(Env.getcustomasset, path)
+		-- Um PNG existente, mas ilegível, precisa ser recriado a partir do recurso incorporado.
+		if not fresh and not (ok and type(id) == "string" and id ~= "") then
+			if pcall(Env.writefile, path, b64decode(data)) then
+				ok, id = pcall(Env.getcustomasset, path)
+			end
+		end
 		if ok and type(id) == "string" and id ~= "" then
 			Ext.iconIds[name] = id
 			n += 1
@@ -2127,12 +2195,12 @@ Ext.run(function()
 		if Destroyed then return end
 		Splash.step("Tudo pronto", 1)
 		if Destroyed or not overlay.Parent then return end
-		G.Boot.origin = core.AbsolutePosition + core.AbsoluteSize * 0.5
 		for _, animation in ipairs(motion) do animation:Cancel() end
 		if Prefs.reduceMotion then overlay:Destroy(); return end
 		if Prefs.openOnStart and Prefs.keyOk == "buu" then
 			-- Entrega a tela ao intro: não deixe o splash opaco encobrir a abertura.
 			G.Boot.splash = overlay
+			G.Boot.origin = core.AbsolutePosition + core.AbsoluteSize * 0.5
 			G.Boot.logoSize = core.AbsoluteSize.X
 			return
 		end
@@ -6681,6 +6749,7 @@ Ext.universalNav = {
 	{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
 	{ id = "skin", name = "Skin Changer", glyph = "card", pic = "skin_hanger", accent = Prefs.theme=="classic" and C.Coral or C.Pink },
 	{ id = "cloner", name = "Skin Cloner", glyph = "card", pic = "skin_clone" },
+	{ id = "animations", name = "Animations", glyph = "motionRun", pic = "motionRun" },
 }
 G.settingsHeadH = Env.touch and 34 or G.HEAD_H
 G.settingsBarH = Env.touch and 46 or G.SUBBAR_H
@@ -7158,6 +7227,17 @@ local function navIconColor(accent, selected)
 	local pastel = accent or C.Salmon
 	return selected and pastel or pastel:Lerp(C.Sub, 0.34)
 end
+-- Silhuetas em coordenadas do mesmo pictograma de 22 unidades usado na navegação.
+-- Cabeça, ombro, quadril e quatro extremidades articuladas por pose.
+Ext.motionPoses = {
+	motionIdle = {{0,-8},{0,-3},{0,3}, {-3,-2,-4,3},{3,-2,4,3},{-2,6,-2,9},{2,6,2,9}},
+	motionWalk = {{2,-8},{1,-3},{-1,2}, {-3,-1,-5,3},{4,0,7,0},{-4,7,-7,9},{2,5,4,9}},
+	motionRun = {{5,-8},{2,-4},{-2,2}, {-3,-4,-7,-1},{5,0,9,-2},{-5,5,-9,4},{3,5,0,9}},
+	motionJump = {{2,-7},{1,-2},{-1,3}, {-4,-3,-6,-7},{5,-5,6,-9},{-5,4,-7,1},{3,6,7,4}},
+	motionFall = {{6,-4},{1,-2},{-3,2}, {1,-6,-2,-8},{5,1,8,0},{-7,0,-9,-4},{-2,6,-6,8}},
+	motionSwim = {{6,0},{2,0},{-4,3}, {0,-5,-4,-5},{5,2,9,2},{-6,1,-9,3},{-6,5,-9,5}},
+	motionClimb = {{2,-7},{1,-2},{0,3}, {-4,-3,-4,-7},{5,-4,5,-9},{-4,2,-5,6},{1,6,0,9}},
+}
 function Ext.drawIcon(parent, kind, size)
 	size = size or 22
 	local u = size / 22
@@ -7186,7 +7266,33 @@ function Ext.drawIcon(parent, kind, size)
 		table.insert(hole and holes or fg, f)
 		return f
 	end
-	if kind == "home" then -- casa minimalista
+	local pose=Ext.motionPoses[kind]
+	if pose then
+		local function limb(x,y,bx,by,width)
+			local dx,dy=bx-x,by-y
+			part((x+bx)/2,(y+by)/2,math.sqrt(dx*dx+dy*dy)+width,width,"full",math.deg(math.atan2(dy,dx)))
+		end
+		local head,shoulder,hip=pose[1],pose[2],pose[3]
+		part(head[1],head[2],4.6,4.6,"full")
+		limb(shoulder[1],shoulder[2],hip[1],hip[2],4.7)
+		for i=4,7 do
+			local root=i<6 and shoulder or hip
+			local joint=pose[i]
+			limb(root[1],root[2],joint[1],joint[2],i<6 and 2.7 or 3.3)
+			limb(joint[1],joint[2],joint[3],joint[4],i<6 and 2.5 or 3)
+		end
+	elseif kind == "motionRestore" then
+		for i=0,7 do
+			local angle=math.rad(35+i*36)
+			part(math.cos(angle)*7.3,math.sin(angle)*7.3,5.1,2.5,"full",math.deg(angle)+90)
+		end
+		part(-6,-6,7,2.5,"full",-6)
+		part(-9,-3,2.5,7,"full",0)
+	elseif kind == "motionSearch" then
+		part(-2,-2,14,14,"full")
+		part(-2,-2,9.5,9.5,"full",0,true)
+		part(6,6,9,2.8,"full",45)
+	elseif kind == "home" then -- casa minimalista
 		part(-4.8, -3.5, 11.5, 2.1, "full", -42)
 		part(4.8, -3.5, 11.5, 2.1, "full", 42)
 		part(0, 4.6, 15.5, 12.5, 2.1)
@@ -7699,14 +7805,14 @@ function Ext.subBar(cfg)
 		i = math.clamp(tonumber(i) or 1, 1, n)
 		api.index = i
 		pill.Visible = true
-		local d = instant and 0 or 0.42
+		local d = instant and 0 or (cfg.noBounce and 0.19 or 0.42)
 		local xPos = 0
 		for k, it in ipairs(items) do
 			local selected = k == i
 			local labeled = selected or (cfg.persistentLabels and cfg.persistentLabels[k])
 			local w = labeled and activeW or compactW
 			local color = navIconColor(it.accent, selected)
-			local style, direction = EASE.Back, DIR.Out
+			local style, direction = cfg.noBounce and EASE.Quint or EASE.Back, DIR.Out
 			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, style, direction)
 			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and 32 or w / 2, h / 2) }, style, direction)
 			tween(it.label, d * 0.88, {
@@ -12528,12 +12634,12 @@ function Ext.avatarStage(accent)
 	end
 	vp:GetPropertyChangedSignal("AbsoluteSize"):Connect(aim)
 	vp.InputBegan:Connect(function(input)
-		if not model then return end
+		if not model or (wanted and wanted.motion) then return end
 		if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag,mouseLast=true,point(input)
 		elseif input.UserInputType==Enum.UserInputType.Touch then touches[input]=point(input) end
 	end)
 	vp.InputChanged:Connect(function(input)
-		if input.UserInputType==Enum.UserInputType.MouseWheel then changeZoom(1.15^input.Position.Z) end
+		if not (wanted and wanted.motion) and input.UserInputType==Enum.UserInputType.MouseWheel then changeZoom(1.15^input.Position.Z) end
 	end)
 	track(UserInputService.InputChanged:Connect(function(input)
 		if not model then return end
@@ -12554,7 +12660,53 @@ function Ext.avatarStage(accent)
 		if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag,mouseLast=false,nil end
 		touches[input]=nil
 	end))
+	local motionId, motionPlaying, motionSerial = nil, true, 0
+	local motionTrack, motionAsset
+	local function clearMotion()
+		motionSerial+=1
+		if motionTrack then
+			motionTrack:Stop(0)
+			motionTrack:Destroy()
+			motionTrack=nil
+		end
+		if motionAsset then motionAsset:Destroy(); motionAsset=nil end
+	end
+	local function updateMotion()
+		clearMotion()
+		if not model or not wanted or not wanted.motion then return end
+		local rig, ticket, id = model, motionSerial, motionId
+		caption.Text=T("Pré-visualização")
+		if not id then caption.Text=T("Prévia indisponível"); return end
+		local hum=rig:FindFirstChildOfClass("Humanoid")
+		local animator=hum:FindFirstChildOfClass("Animator") or make("Animator",{Parent=hum})
+		local function current()
+			return not Destroyed and model==rig and motionSerial==ticket
+		end
+		task.spawn(function()
+			if not current() then return end
+			local asset=make("Animation",{AnimationId="rbxassetid://"..id,Parent=rig})
+			local ok,clip=pcall(function() return animator:LoadAnimation(asset) end)
+			if not current() then
+				if ok and clip then clip:Destroy() end
+				asset:Destroy(); return
+			end
+			if not ok or not clip then asset:Destroy(); caption.Text=T("Prévia indisponível"); return end
+			motionTrack,motionAsset=clip,asset
+			local played=pcall(function()
+				clip.Looped=true
+				clip.Priority=Enum.AnimationPriority.Movement
+				clip:Play(Prefs.reduceMotion and 0 or 0.12,1,motionPlaying and 1 or 0)
+			end)
+			local untilTime=os.clock()+8
+			while current() and played and clip.Length==0 and os.clock()<untilTime do task.wait(0.12) end
+			if current() and (not played or clip.Length==0) then
+				clearMotion()
+				caption.Text=T("Prévia indisponível")
+			end
+		end)
+	end
 	local function clear()
+		clearMotion()
 		mouseDrag,mouseLast=false,nil
 		table.clear(touches)
 		if poseConnection then poseConnection:Disconnect(); poseConnection=nil end
@@ -12789,7 +12941,7 @@ function Ext.avatarStage(accent)
 	end
 	local function load(request)
 		local rig=snapshot(request)
-		if rig or request.catalog then return rig end
+		if rig or request.catalog or request.motion then return rig end
 		local hum=request.hum
 		local okDesc,desc=pcall(function() return hum:GetAppliedDescription() end)
 		if not okDesc or not desc then desc=Players:GetHumanoidDescriptionFromUserIdAsync(request.id) end
@@ -12803,12 +12955,18 @@ function Ext.avatarStage(accent)
 		return created
 	end
 	local api={frame=frame,caption=caption}
-	function api.set(player,head,leg,revision,idleIds,selection)
+	function api.previewClip(id,playing)
+		local changed=motionId~=id
+		motionId,motionPlaying=id,playing
+		if changed then updateMotion()
+		elseif motionTrack then motionTrack:AdjustSpeed(playing and 1 or 0) end
+	end
+	function api.set(player,head,leg,revision,idleIds,selection,motion)
 		local char=player and player.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local selectionKey={}
 		if selection then for _,item in ipairs(Ext.catalogItems) do if item.asset and selection[item.id] then selectionKey[#selectionKey+1]=item.id end end end
-		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),table.concat(selectionKey,",")},":")
+		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),tostring(motion),table.concat(selectionKey,",")},":")
 		if key==nextKey and wanted and wanted.hum==hum and wanted.revision==revision and (worker or model) then return end
 		if not hum and not wanted and not model then
 			empty.Text=T(player and "Avatar indisponível neste executor" or "Selecione um jogador")
@@ -12816,7 +12974,7 @@ function Ext.avatarStage(accent)
 		end
 		version+=1
 		key=nextKey
-		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,catalog=revision~=nil,idleIds=idleIds,selection=selection and table.clone(selection)}
+		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,motion=motion,catalog=revision~=nil and not motion,idleIds=idleIds,selection=selection and table.clone(selection)}
 		clear()
 		empty.Visible=true
 		empty.Text=T(wanted and "Carregando avatar..." or (player and "Avatar indisponível neste executor" or "Selecione um jogador"))
@@ -12836,9 +12994,9 @@ function Ext.avatarStage(accent)
 							model,center,bounds=rig,box.Position,size
 							caption.Text=T(rig:GetAttribute("SillyCatalogPartial") and "Prévia parcial" or "Pré-visualização")
 							angle,pitch,zoom=0,0.055,1
-							playIdle(rig,hum,request,ticket)
+							if request.motion then updateMotion() else playIdle(rig,hum,request,ticket) end
 							aim()
-							controls.Visible=true
+							controls.Visible=not request.motion
 							empty.Visible=false
 						end)
 						if not ready then
@@ -12859,6 +13017,451 @@ function Ext.avatarStage(accent)
 		end)
 	end
 	return api
+end
+
+-- IDs de bundle para miniaturas e propriedade. Os clipes vêm do Creator Hub ou do pacote público.
+-- https://create.roblox.com/docs/animation/using#catalog-animations
+-- https://catalog.roblox.com/v1/bundles/{bundleId}/details
+Ext.motionPacks = {
+	{name="Ninja Animation Package", short="Ninja", bundle=75, group="Populares", desc="Passos rápidos e postura baixa.",
+		clips={idle=656117400,idle2=656118341,idle3=886742569,walk=656121766,run=656118852,jump=656117878,fall=656115606,swim=656119721,swimidle=656121397,climb=656114359}},
+	{name="Zombie Animation Pack", short="Zombie", bundle=80, group="Fantasia", desc="Passos arrastados e braços pesados.",
+		clips={idle=616158929,idle2=616160636,idle3=885545458,walk=616168032,run=616163682,jump=616161997,fall=616157476,swim=616165109,swimidle=616166655,climb=616156119}},
+	{name="Robot Animation Pack", short="Robot", bundle=82, group="Divertidos", desc="Gestos mecânicos e precisos.",
+		clips={idle=616088211,idle2=616089559,idle3=885531463,walk=616095330,run=616091570,jump=616090535,fall=616087089,swim=616092998,swimidle=616094091,climb=616086039}},
+	{name="Stylish Animation Pack", short="Stylish", bundle=83, group="Populares", desc="Passadas leves e postura elegante.",
+		clips={idle=616136790,idle2=616138447,idle3=886888594,walk=616146177,run=616140816,jump=616139451,fall=616134815,swim=616143378,swimidle=616144772,climb=616133594}},
+	{name="Cartoony Animation Package", short="Cartoony", bundle=56, group="Divertidos", desc="Poses amplas de desenho animado.",
+		clips={idle=742637544,idle2=742638445,idle3=885477856,walk=742640026,run=742638842,jump=742637942,fall=742637151,swim=742639220,swimidle=742639812,climb=742636889}},
+	{name="Levitation Animation Pack", short="Levitation", bundle=79, group="Fantasia", desc="Flutuação suave acima do chão.",
+		clips={idle=616006778,idle2=616008087,idle3=886862142,walk=616013216,run=616010382,jump=616008936,fall=616005863,swim=616011509,swimidle=616012453,climb=616003713}},
+	{name="Mage Animation Package", short="Mage", bundle=63, group="Fantasia", desc="Gestos leves de um conjurador.",
+		clips={idle=707742142,idle2=707855907,idle3=885508740,walk=707897309,run=707861613,jump=707853694,fall=707829716,swim=707876443,swimidle=707894699,climb=707826056}},
+	{name="Superhero Animation Pack", short="Superhero", bundle=81, group="Fantasia", desc="Arrancadas e saltos heroicos.",
+		clips={idle=616111295,idle2=616113536,idle3=885535855,walk=616122287,run=616117076,jump=616115533,fall=616108001,swim=616119360,swimidle=616120861,climb=616104706}},
+	{name="Bubbly Animation Package", short="Bubbly", bundle=39, group="Divertidos", desc="Passos saltitantes e cheios de energia.",
+		clips={idle=910004836,idle2=910009958,idle3=1018536639,walk=910034870,run=910025107,jump=910016857,fall=910001910,swim=910028158,swimidle=910030921,climb=909997997}},
+	{name="Elder Animation Package", short="Elder", bundle=48, group="Realistas", desc="Ritmo calmo e passos curtos.",
+		clips={idle=845397899,idle2=845400520,idle3=901160519,walk=845403856,run=845386501,jump=845398858,fall=845396048,swim=845401742,swimidle=845403127,climb=845392038}},
+	{name="Toy Animation Pack", short="Toy", bundle=43, group="Divertidos", desc="Movimentos de um boneco articulado.",
+		clips={idle=782841498,idle2=782845736,idle3=980952228,walk=782843345,run=782842708,jump=782847020,fall=782846423,swim=782844582,swimidle=782845186,climb=782843869}},
+	{name="Vampire Animation Pack", short="Vampire", bundle=33, group="Fantasia", desc="Movimentos furtivos e teatrais.",
+		clips={idle=1083445855,idle2=1083450166,idle3=1088037547,walk=1083473930,run=1083462077,jump=1083455352,fall=1083443587,swim=1083464683,swimidle=1083467779,climb=1083439238}},
+	{name="Werewolf Animation Pack", short="Werewolf", bundle=32, group="Fantasia", desc="Corrida curvada e postura feroz.",
+		clips={idle=1083195517,idle2=1083214717,idle3=1099492820,walk=1083178339,run=1083216690,jump=1083218792,fall=1083189019,swim=1083222527,swimidle=1083225406,climb=1083182000}},
+	{name="Pirate Animation Package", short="Pirate", bundle=55, group="Divertidos", desc="Passadas largas de convés.",
+		clips={idle=750781874,idle2=750782770,idle3=885515365,walk=750785693,run=750783738,jump=750782230,fall=750780242,swim=750784579,swimidle=750785176,climb=750779899}},
+	{name="Astronaut Animation Pack", short="Astronaut", bundle=34, group="Fantasia", desc="Saltos leves de baixa gravidade.",
+		clips={idle=891621366,idle2=891633237,idle3=1047759695,walk=891636393,run=891636393,jump=891627522,fall=891617961,swim=891639666,swimidle=891663592,climb=891609353}},
+	{name="Knight Animation Package", short="Knight", bundle=68, group="Realistas", desc="Passos firmes de armadura.",
+		clips={idle=657595757,idle2=657568135,idle3=885499184,walk=657552124,run=657564596,jump=658409194,fall=657600338,swim=657560551,swimidle=657557095,climb=658360781}},
+	{name="Rthro Animation Package", short="Rthro", bundle=356, group="Realistas", desc="Marcha e corrida naturais.",
+		clips={idle=2510197257,idle2=2510196951,idle3=3711062489,walk=2510202577,run=2510198475,jump=2510197830,fall=2510195892,swim=2510199791,swimidle=2510201162,climb=2510192778}},
+	{name="Oldschool Animation Pack", short="Oldschool", bundle=667, group="Populares", desc="O jeito clássico de andar no Roblox.",
+		clips={idle=10921230744,idle2=10921232093,walk=10921244891,run=10921240218,jump=10921242013,fall=10921241244,swim=10921243048,swimidle=10921244018,climb=10921229866}},
+	{name="adidas Sports Animation Pack", short="adidas Sports", bundle=427999, group="Esportivos", desc="Passadas atléticas da adidas.",
+		assets={idle=18538150608,walk=18538146480,run=18538133604,jump=18538153691,fall=18538164337,climb=18538170170,swim=18538158932}},
+	{name="NFL Animation Pack", short="NFL", bundle=932296, group="Esportivos", desc="Arrancadas de futebol americano.",
+		clips={idle=92080889861410,idle2=74451233229259,walk=110358958299415,run=117333533048078,jump=119846112151352,fall=129773241321032,swim=132697394189921,swimidle=79090109939093,climb=134630013742019}},
+	{name="Ud'zal", short="Ud'zal", bundle=495, group="Fantasia", desc="Marcha pesada de Ud'zal.",
+		assets={climb=2510230574,fall=2510233257,jump=2510236649,swim=2510240941,idle=3307605825,walk=3307608414,run=3236849826}},
+	{name="Bold Animation Pack by e.l.f.", short="Bold", bundle=331856, group="Realistas", desc="Desfile com postura confiante.",
+		assets={idle=16744209868,walk=16744219182,run=16744214662,jump=16744212581,fall=16744207822,climb=16744204409,swim=16744217055}},
+	{name="adidas Community Animation Pack", short="adidas Community", bundle=2623795, group="Esportivos", desc="Movimentos da comunidade adidas.",
+		assets={idle=126354114956642,walk=106810508343012,run=124765145869332,jump=115715495289805,fall=93993406355955,climb=123695349157584,swim=106537993816942}},
+	{name="Wicked Popular Animation Pack", short="Wicked Popular", bundle=1189398, group="Divertidos", desc="Gestos de palco do musical Wicked.",
+		assets={idle=101839542383818,walk=133304526526319,run=136276875045281,jump=130373407996664,fall=83937116921114,climb=135810009801094,swim=128475661806875}},
+	{name="adidas aura animation pack", short="adidas aura", bundle=4294795, group="Esportivos", desc="Movimentos atléticos com estilo urbano."},
+	{name='Wicked "Dancing Through Life" Animation Pack', short="Wicked Dancing", bundle=4128695, group="Divertidos", desc="Movimentos coreografados de dança."},
+}
+Ext.motionSlots = {
+	{"idle","Idle","Parado","motionIdle"}, {"walk","Walk","Andar","motionWalk"},
+	{"run","Run","Correr","motionRun"}, {"jump","Jump","Pular","motionJump"},
+	{"fall","Fall","Cair","motionFall"}, {"swim","Swim","Nadar","motionSwim"},
+	{"climb","Climb","Escalar","motionClimb"},
+}
+function Ext.motionNodes(animate)
+	local slots={}
+	if not animate then return slots end
+	for _,key in ipairs({"idle","walk","run","jump","fall","swim","swimidle","climb"}) do
+		local folder=animate:FindFirstChild(key)
+		local group={}
+		if folder then
+			for _,anim in ipairs(folder:GetChildren()) do
+				if anim:IsA("Animation") and not anim.Name:lower():find("pose",1,true) then
+					table.insert(group,anim)
+				end
+			end
+		end
+		if #group>0 then
+			table.sort(group,function(a,b) return a.Name<b.Name end)
+			slots[key]=group
+		end
+	end
+	return slots
+end
+function Ext.motionId(node)
+	return node and tonumber(node.AnimationId:match("%d+$"))
+end
+
+-- Pacotes de parceiros fornecem itens de avatar, que não são IDs de clipe.
+-- O serviço de avatares materializa a descrição em um modelo isolado, nunca exibido.
+function Ext.resolveMotion(pack)
+	if pack.clips then return pack.clips end
+	if not pack.assets then
+		local ok,assets=pcall(function()
+			local details=game:GetService("AssetService"):GetBundleDetailsAsync(pack.bundle)
+			local marketplace=game:GetService("MarketplaceService")
+			local map={}
+			for _,slot in ipairs(Ext.motionSlots) do
+				local k=slot[1]
+				map[Enum.AssetType[k:sub(1,1):upper()..k:sub(2).."Animation"].Value]=k
+			end
+			local result={}
+			for _,item in ipairs(details.Items or {}) do
+				if item.Type=="Asset" and type(item.Id)=="number" then
+					local info=marketplace:GetProductInfoAsync(item.Id,Enum.InfoType.Asset)
+					local key=map[info.AssetTypeId]
+					if key then result[key]=item.Id end
+				end
+			end
+			for _,slot in ipairs(Ext.motionSlots) do if not result[slot[1]] then return nil end end
+			return result
+		end)
+		if not ok or not assets then return nil end
+		pack.assets=assets
+	end
+	local desc=Instance.new("HumanoidDescription")
+	for key,id in pairs(pack.assets) do
+		desc[key:sub(1,1):upper()..key:sub(2).."Animation"]=id
+	end
+	local ok,rig=pcall(function()
+		return Players:CreateHumanoidModelFromDescriptionAsync(desc,Enum.HumanoidRigType.R15)
+	end)
+	desc:Destroy()
+	if not ok or not rig then return nil end
+	local valid,clips=pcall(function()
+		local animate=rig:FindFirstChild("R15Anim") or rig:FindFirstChild("Animate")
+		local nodes=Ext.motionNodes(animate)
+		local result={}
+		for _,slot in ipairs(Ext.motionSlots) do
+			local key=slot[1]
+			local node=nodes[key] and nodes[key][1]
+			local id=Ext.motionId(node)
+			if not id or id==0 or id==pack.assets[key] then return nil end
+			result[key]=id
+		end
+		result.idle2=Ext.motionId(nodes.idle[2]) or result.idle
+		result.swimidle=Ext.motionId(nodes.swimidle and nodes.swimidle[1])
+		if not result.swimidle then return nil end
+		-- Um rig que recebeu apenas o Animate genérico não identifica este pacote.
+		if result.idle==507766666 or result.idle==507766388 or result.walk==507777826 then return nil end
+		return result
+	end)
+	rig:Destroy()
+	if valid and clips then pack.clips=clips; return clips end
+	return nil
+end
+
+-- Refresh only animation tracks that correspond to locomotion slots changed by this module.
+function Ext.refreshMotionTracks(char,changes)
+	local hum=char and char:FindFirstChildOfClass("Humanoid")
+	local animator=hum and hum:FindFirstChildOfClass("Animator")
+	if not animator then return end
+	local ids={}
+	for node,prior in pairs(changes) do
+		local id=tostring(prior):match("%d+$")
+		if id and node.Parent and node.AnimationId~=prior then ids[id]=true end
+	end
+	pcall(function()
+		for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
+			local anim=playing.Animation
+			local id=anim and anim.AnimationId:match("%d+$")
+			if anim and ((changes[anim] and changes[anim]~=anim.AnimationId) or (id and ids[id])) then
+				playing:Stop(0.12)
+			end
+		end
+	end)
+end
+function Ext.restoreMotion()
+	local state=G.motionApplied
+	G.motionApplied=nil
+	if not state then return true end
+	local changes,remaining={},{}
+	for node,record in pairs(state.nodes) do
+		if node.Parent and node.AnimationId==record.written then
+			local ok=pcall(function() node.AnimationId=record.original end)
+			if ok then changes[node]=record.written else remaining[node]=record end
+		end
+	end
+	Ext.refreshMotionTracks(state.char,changes)
+	if next(remaining) then state.nodes=remaining; G.motionApplied=state; return false end
+	return true
+end
+
+function Ext.applyMotion(char,pack)
+	local hum=char and char:FindFirstChildOfClass("Humanoid")
+	local animate=char and char:FindFirstChild("Animate")
+	if not hum or hum.RigType~=Enum.HumanoidRigType.R15 or not animate or not animate:IsA("LocalScript")
+		or not animate.Enabled or not hum:FindFirstChildOfClass("Animator")
+		or not game:GetService("StarterPlayer").AllowCustomAnimations then return false end
+	local groups=Ext.motionNodes(animate)
+	for _,slot in ipairs(Ext.motionSlots) do if not groups[slot[1]] then return false end end
+	if not groups.swimidle then return false end
+	local old=G.motionApplied
+	local nextState={char=char,bundle=pack.bundle,nodes={}}
+	local undo={}
+	local ok=pcall(function()
+		for key,nodes in pairs(groups) do
+			for i,node in ipairs(nodes) do
+				local id=key=="idle" and i>1 and (i>2 and pack.clips.idle3 or pack.clips.idle2) or pack.clips[key]
+				local written="rbxassetid://"..id
+				local prior=node.AnimationId
+				local record=old and old.nodes[node]
+				nextState.nodes[node]={original=record and record.written==prior and record.original or prior,written=written}
+				undo[node]=prior
+				if prior~=written then node.AnimationId=written end
+			end
+		end
+	end)
+	if not ok then
+		for node,prior in pairs(undo) do if node.Parent then pcall(function() node.AnimationId=prior end) end end
+		return false
+	end
+	if old then
+		for node,record in pairs(old.nodes) do
+			if not nextState.nodes[node] and node.Parent and node.AnimationId==record.written then node.AnimationId=record.original end
+		end
+	end
+	G.motionApplied=nextState
+	Ext.refreshMotionTracks(char,undo)
+	return true
+end
+
+-- Pré-carrega somente o pacote escolhido. O Roblox decide se libera cada clipe.
+function Ext.motionAssetsReady(pack)
+	if pack.ready then return true end
+	local urls,seen={},{}
+	for _,id in pairs(pack.clips) do
+		if not seen[id] then seen[id]=true; table.insert(urls,"rbxassetid://"..id) end
+	end
+	local successes,failed=0,false
+	local ok=pcall(function()
+		game:GetService("ContentProvider"):PreloadAsync(urls,function(_,status)
+			if status==Enum.AssetFetchStatus.Success then successes+=1 else failed=true end
+		end)
+	end)
+	pack.ready=ok and not failed and successes==#urls
+	return pack.ready
+end
+
+-- A página é criada sob demanda e compartilha o palco dos dois editores de skin.
+function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
+	local ui={row=row, cards={}, slots={}, filters={}, playing=true, slot="idle", filter="Todos", revision=0, ticket=0}
+	local function label(parent,value,pos,size,opts)
+		local p={Parent=parent,Text=value,Position=pos,Size=size,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd}
+		for k,v in pairs(opts or {}) do p[k]=v end
+		return text(p)
+	end
+	local function icon(parent,name,glyph,size,color,pos)
+		local holder=make("Frame",{Position=pos,Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Parent=parent})
+		if not Ext.icon(holder,name,size,color) then
+			local _,fg,holes=Ext.drawIcon(holder,glyph or name,size)
+			for _,p in ipairs(fg) do p.BackgroundColor3=color end
+			for _,p in ipairs(holes) do p.BackgroundColor3=C.Surface2 end
+		end
+		return holder
+	end
+	local function button(parent,pos,size,caption,callback)
+		local b=make("TextButton",{Text=T(caption),Font=F.Semi,TextSize=13,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,
+			BorderSizePixel=0,Position=pos,Size=size,Parent=parent},{corner(9),stroke(C.Stroke,1,0.45)})
+		b.Activated:Connect(callback)
+		return b
+	end
+	-- As proporções mantêm o catálogo como a coluna dominante, inclusive na escala móvel.
+	local left=surface(row,UDim2.new(),UDim2.new(0.29,-5,1,0),accent)
+	local middle=surface(row,UDim2.new(0.29,4,0,0),UDim2.new(0.23,-8,1,0),accent)
+	local catalog=surface(row,UDim2.new(0.52,5,0,0),UDim2.new(0.48,-5,1,0),accent)
+	ui.host=make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.new(1,-12,1,-112),BackgroundTransparency=1,Parent=left})
+	local playback=make("Frame",{Position=UDim2.new(0,10,1,-103),Size=UDim2.new(1,-20,0,32),BackgroundTransparency=1,Parent=left})
+	local status=make("Frame",{Position=UDim2.new(0,8,1,-62),Size=UDim2.new(1,-16,0,54),BackgroundColor3=C.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=left},{corner(11),stroke(accent,1,0.63)})
+	icon(status,"players","players",25,accent,UDim2.fromOffset(7,12))
+	local statusTitle=label(status,"Prévia local",UDim2.fromOffset(39,5),UDim2.new(1,-46,0,17),{Font=F.Bold,TextSize=12})
+	local statusText=label(status,"Visibilidade no servidor não confirmada.",UDim2.fromOffset(39,22),UDim2.new(1,-46,0,29),{TextSize=10,TextWrapped=true,TextColor3=C.Sub,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+	local function heading(parent,caption,glyph)
+		icon(parent,glyph,glyph,19,accent,UDim2.fromOffset(9,10))
+		label(parent,caption,UDim2.fromOffset(34,5),UDim2.new(1,-43,0,29),{Font=F.Bold,TextSize=15})
+	end
+	heading(middle,"Animações em uso","motionRun")
+	heading(catalog,"Catálogo de animações","layers")
+	local listHost=make("Frame",{Position=UDim2.fromOffset(7,39),Size=UDim2.new(1,-14,1,-47),BackgroundTransparency=1,Parent=middle})
+	local function refreshPlayback()
+		ui.play.BackgroundColor3=ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2
+		ui.pause.BackgroundColor3=not ui.playing and accent:Lerp(C.Surface2,0.45) or C.Surface2
+	end
+	ui.play=button(playback,UDim2.new(),UDim2.new(0.5,-3,1,0),"▶  Play",function()
+		ui.playing=true; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,true) end
+	end)
+	ui.pause=button(playback,UDim2.new(0.5,3,0,0),UDim2.new(0.5,-3,1,0),"Ⅱ  Pause",function()
+		ui.playing=false; refreshPlayback(); if isVisible() then stage.previewClip(ui.clip,false) end
+	end)
+	local search=make("TextBox",{Text="",PlaceholderText=T("Pesquisar animações..."),ClearTextOnFocus=false,PlaceholderColor3=C.Dim,
+		TextColor3=C.Text,Font=F.Reg,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface,BorderSizePixel=0,
+		Position=UDim2.fromOffset(9,38),Size=UDim2.new(1,-18,0,30),Parent=catalog},{corner(9),stroke(C.Stroke,1,0.4),pad(29,0,7,0)})
+	icon(search,"motionSearch","motionSearch",17,accent,UDim2.fromOffset(7,6))
+	local filterHost=make("Frame",{Position=UDim2.fromOffset(9,73),Size=UDim2.new(1,-18,0,48),BackgroundTransparency=1,Parent=catalog})
+	local scroll=make("ScrollingFrame",{Name="AnimationCatalogScroll",Position=UDim2.fromOffset(9,126),Size=UDim2.new(1,-18,1,-177),BackgroundTransparency=1,
+		BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=4,ScrollBarImageColor3=accent,
+		ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=catalog})
+	local grid=make("Frame",{Size=UDim2.new(1,-6,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=scroll})
+	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-4,0,86),CellPadding=UDim2.fromOffset(7,7),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
+	local empty=label(catalog,"Nenhuma animação encontrada",UDim2.fromOffset(12,137),UDim2.new(1,-24,0,40),{TextColor3=C.Sub,TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Center,Visible=false})
+	local function readSlots()
+		local char=LocalPlayer.Character
+		local groups=Ext.motionNodes(char and char:FindFirstChild("Animate"))
+		local ids={}
+		for _,slot in ipairs(Ext.motionSlots) do
+			local key=slot[1]; ids[key]=Ext.motionId(groups[key] and groups[key][1])
+		end
+		return ids
+	end
+	local function currentPack(ids)
+		for _,pack in ipairs(Ext.motionPacks) do
+			if pack.clips then
+				local match=true
+				for _,slot in ipairs(Ext.motionSlots) do if ids[slot[1]]~=pack.clips[slot[1]] then match=false; break end end
+				if match then return pack end
+			end
+		end
+	end
+	local thumbnailsQueued=false
+	local function thumbnails()
+		if thumbnailsQueued or not isVisible() then return end
+		thumbnailsQueued=true
+		task.defer(function()
+			thumbnailsQueued=false
+			if Destroyed or not isVisible() then return end
+			local top,bottom=scroll.AbsolutePosition.Y,scroll.AbsolutePosition.Y+scroll.AbsoluteSize.Y
+			for _,c in ipairs(ui.cards) do
+				local y=c.button.AbsolutePosition.Y
+				if c.button.Visible and c.image.Image=="" and y+c.button.AbsoluteSize.Y>=top-90 and y<=bottom+90 then
+					c.image.Image="rbxthumb://type=BundleThumbnail&id="..c.pack.bundle.."&w=420&h=420"
+				end
+			end
+		end)
+	end
+	local function filter()
+		local q=search.Text:lower()
+		local n=0
+		for _,c in ipairs(ui.cards) do
+			local p=c.pack
+			local visible=(ui.filter=="Todos" or p.group==ui.filter) and (p.name:lower():find(q,1,true)~=nil or T(p.desc):lower():find(q,1,true)~=nil)
+			c.button.Visible=visible; if visible then n+=1 end
+		end
+		for k,b in pairs(ui.filters) do b.BackgroundColor3=k==ui.filter and accent:Lerp(C.Surface2,0.4) or C.Surface2 end
+		empty.Visible=n==0
+		thumbnails()
+	end
+	for i,name in ipairs({"Todos","Populares","Realistas","Fantasia","Divertidos","Esportivos"}) do
+		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%3)/3,2,0,math.floor((i-1)/3)*24),UDim2.new(1/3,-4,0,22),name,function()
+			ui.filter=name; scroll.CanvasPosition=Vector2.zero; filter()
+		end)
+		ui.filters[name].TextSize=11
+	end
+	function ui.refresh(revision)
+		if Destroyed or not isVisible() then return end
+		ui.revision=revision or ui.revision
+		local ids=readSlots()
+		local pack=currentPack(ids)
+		local char=LocalPlayer.Character
+		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		for _,s in ipairs(Ext.motionSlots) do
+			local key=s[1]; local r=ui.slots[key]
+			local found=pack
+			if not found and ids[key] then
+				for _,p in ipairs(Ext.motionPacks) do if p.clips and p.clips[key]==ids[key] then found=p; break end end
+			end
+			r.value.Text=found and found.short or (ids[key] and T("Original") or "—")
+			r.button.BackgroundColor3=key==ui.slot and C.Surface2:Lerp(accent,0.21) or C.Surface2
+			r.edge.Color=key==ui.slot and accent or C.Stroke
+		end
+		for _,c in ipairs(ui.cards) do
+			local selected=pack==c.pack
+			c.edge.Color=selected and accent or C.Stroke
+			c.edge.Transparency=selected and 0.12 or 0.48
+			c.button.BackgroundColor3=selected and C.Surface2:Lerp(accent,0.18) or C.Surface2
+			c.active.Visible=selected
+		end
+		statusTitle.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Pacotes R15" or pack and "Visibilidade incerta" or "Prévia local")
+		statusText.Text=T(hum and hum.RigType~=Enum.HumanoidRigType.R15 and "Seu avatar atual é R6." or "Replicação depende do jogo.")
+		stage.frame.Parent=ui.host; stage.frame.Size=UDim2.fromScale(1,1); stage.caption.Visible=true
+		ui.clip=ids[ui.slot]
+		stage.previewClip(ui.clip,ui.playing)
+		stage.set(LocalPlayer,nil,nil,ui.revision,nil,nil,true)
+		refreshPlayback(); thumbnails()
+	end
+	function ui.cancel()
+		ui.ticket+=1; ui.busy=false
+	end
+	for i,s in ipairs(Ext.motionSlots) do
+		local key=s[1]
+		local b=button(listHost,UDim2.new(0,0,(i-1)/7,2),UDim2.new(1,0,1/7,-6),"",function()
+			ui.slot=key; ui.refresh()
+		end)
+		icon(b,s[4],s[4],22,accent,UDim2.new(0,5,0.5,-11))
+		label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,31,0,3),UDim2.new(1,-35,0.5,-2),{Font=F.Bold,TextSize=11})
+		local value=label(b,"—",UDim2.new(0,31,0.5,0),UDim2.new(1,-35,0.5,-3),{TextColor3=C.Sub,TextSize=11})
+		ui.slots[key]={button=b,value=value,edge=b:FindFirstChildOfClass("UIStroke")}
+	end
+	local function choose(pack)
+		if Destroyed or ui.busy then return end
+		local char=LocalPlayer.Character
+		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.RigType~=Enum.HumanoidRigType.R15 then toast(T("Pacotes de animação precisam de R15"),C.Warn); return end
+		ui.ticket+=1; local ticket=ui.ticket; ui.busy=true
+		statusTitle.Text=T("Aplicando...")
+		task.spawn(function()
+			local function current() return not Destroyed and ui.ticket==ticket and LocalPlayer.Character==char end
+			local ok,result=pcall(function()
+				local service=game:GetService("MarketplaceService")
+				if not service:PlayerOwnsBundleAsync(LocalPlayer,pack.bundle) then return "Pacote não equipado: propriedade não confirmada." end
+				if not current() then return end
+				if not Ext.resolveMotion(pack) or not Ext.motionAssetsReady(pack) then return "Prévia indisponível" end
+				if not current() then return end
+				if not Ext.applyMotion(char,pack) then return "Aplicação indisponível neste ambiente." end
+				return true
+			end)
+			if Destroyed or ui.ticket~=ticket then return end
+			ui.busy=false
+			if not current() then ui.refresh(); return end
+			if ok and result==true then ui.slot="idle"; ui.playing=true; toast(T("Animações aplicadas"),accent)
+			else toast(T(ok and (result or "Aplicação indisponível neste ambiente.") or "Aplicação indisponível neste ambiente."),C.Warn) end
+			ui.refresh()
+		end)
+	end
+	for index,pack in ipairs(Ext.motionPacks) do
+		local edge=stroke(C.Stroke,1,0.48)
+		local card=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,LayoutOrder=index,Parent=grid},{corner(11),edge})
+		local art=make("ImageLabel",{Image="",BackgroundTransparency=1,Position=UDim2.fromOffset(4,5),Size=UDim2.new(0.39,-5,1,-10),ScaleType=Enum.ScaleType.Fit,Parent=card})
+		label(card,pack.short,UDim2.new(0.39,3,0,5),UDim2.new(0.61,-8,0,20),{Font=F.Heavy,TextSize=13})
+		label(card,pack.desc,UDim2.new(0.39,3,0,26),UDim2.new(0.61,-8,1,-32),{TextSize=10,TextColor3=C.Sub,TextWrapped=true,TextTruncate=Enum.TextTruncate.None,TextYAlignment=Enum.TextYAlignment.Top})
+		local active=label(card,"Em uso",UDim2.fromOffset(5,3),UDim2.fromOffset(55,15),{TextColor3=accent,Font=F.Bold,TextSize=10,Visible=false})
+		ui.cards[#ui.cards+1]={pack=pack,button=card,edge=edge,image=art,active=active}
+		card.Activated:Connect(function() choose(pack) end)
+		card.MouseEnter:Connect(function() tween(edge,0.12,{Transparency=0.1},EASE.Sine) end)
+		card.MouseLeave:Connect(function() tween(edge,0.12,{Transparency=active.Visible and 0.12 or 0.48},EASE.Sine) end)
+	end
+	local reset=button(catalog,UDim2.new(0,9,1,-43),UDim2.new(1,-18,0,34),"Restaurar padrão",function()
+		ui.cancel(); local ok=Ext.restoreMotion(); ui.slot="idle"; ui.refresh()
+		if not ok then toast(T("Não foi possível restaurar todas as animações."),C.Warn) end
+	end)
+	icon(reset,"skin_restore","motionRestore",20,accent,UDim2.fromOffset(9,7))
+	search:GetPropertyChangedSignal("Text"):Connect(function() scroll.CanvasPosition=Vector2.zero; filter() end)
+	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(thumbnails)
+	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(thumbnails)
+	gridLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(thumbnails)
+	filter()
+	return ui
 end
 
 Ext.run(function()
@@ -13020,9 +13623,17 @@ Ext.run(function()
 	local cloneIdleIds=transferred and transferred.idleIds
 	if G.RestartEnvelope then G.RestartEnvelope.skinOriginal=nil end
 	local reapplyTicket=0
+	local reapplyTimer
+	local function cancelReapply()
+		reapplyTicket+=1
+		if reapplyTimer then
+			task.cancel(reapplyTimer)
+			reapplyTimer=nil
+		end
+	end
 	local appearanceConnections={}
 	local function clearAppearanceWatch()
-		reapplyTicket+=1
+		cancelReapply()
 		for _,c in ipairs(appearanceConnections) do c:Disconnect() end
 		table.clear(appearanceConnections)
 	end
@@ -13086,6 +13697,7 @@ Ext.run(function()
 		return {inst=control,label=labelObj,icon=icon}
 	end
 	local catalogStage,cloneStage
+	local motionPage
 	local layout={}
 	do
 		local row=workspaceRow()
@@ -13195,6 +13807,7 @@ Ext.run(function()
 	local function visible()
 		return G.isOpen and page.Visible and (mode==4 or mode==5) and not Destroyed
 	end
+	local function motionVisible() return G.isOpen and page.Visible and mode==6 and not Destroyed end
 	local function localHum()
 		local char=LocalPlayer.Character
 		return char and char:FindFirstChildOfClass("Humanoid")
@@ -13536,6 +14149,10 @@ Ext.run(function()
 		end
 	end
 	paint=function()
+		if mode==6 and motionPage then
+			if motionVisible() then motionPage.refresh(appearanceRevision) else stage.set(nil) end
+			return
+		end
 		if not visible() then stage.set(nil); return end
 		local count,dirty,any=0,false,false
 		for _,item in ipairs(items) do
@@ -13651,6 +14268,7 @@ Ext.run(function()
 	end
 	page:GetPropertyChangedSignal("Visible"):Connect(sync)
 	Ext.skinMenuChanged=sync
+	Ext.cancelMotionPage=function() if motionPage then motionPage.cancel() end end
 	-- A fonte clonada sobrevive ao respawn; o backup original pertence só ao rig atual.
 	local function needsReapply(char)
 		if not original or original.hum.Parent~=char then return true end
@@ -13671,10 +14289,12 @@ Ext.run(function()
 	end
 	scheduleReapply=function(char,delay,force)
 		if Destroyed or not cloneSource or not char then return end
-		reapplyTicket+=1
+		cancelReapply()
 		local ticket,source=reapplyTicket,cloneSource
-		task.delay(delay or 0.35,function()
-			if Destroyed or ticket~=reapplyTicket or cloneSource~=source or LocalPlayer.Character~=char then return end
+		reapplyTimer=task.delay(delay or 0.35,function()
+			if ticket~=reapplyTicket then return end
+			reapplyTimer=nil
+			if Destroyed or cloneSource~=source or LocalPlayer.Character~=char then return end
 			if busy then scheduleReapply(char,0.35,force); return end
 			local hum=char:FindFirstChildOfClass("Humanoid")
 			if not hum or not char:FindFirstChild("Head") or not char:FindFirstChild("HumanoidRootPart") or hum.Health<=0 then return end
@@ -13713,6 +14333,8 @@ Ext.run(function()
 		end
 	end
 	track(LocalPlayer.CharacterAdded:Connect(function(char)
+		if motionPage then motionPage.cancel() end
+		Ext.restoreMotion()
 		clearAppearanceWatch()
 		if original and original.hum.Parent~=char then discardOriginal() end
 		task.spawn(function()
@@ -13744,6 +14366,7 @@ Ext.run(function()
 		if not ok then error(why) end
 	end
 	function Ext.stopSkinView()
+		if motionPage then motionPage.cancel() end
 		watchTarget(nil)
 		stage.set(nil)
 	end
@@ -13755,11 +14378,36 @@ Ext.run(function()
 	end
 	pending=applied()
 
+	local motionWatch={}
+	local motionRefreshQueued=false
+	local function bindMotionAppearance(char)
+		for _,conn in ipairs(motionWatch) do conn:Disconnect() end
+		table.clear(motionWatch)
+		if not char then return end
+		local function changed(inst)
+			if not motionVisible() or motionRefreshQueued then return end
+			if not (inst:IsA("Accoutrement") or inst:IsA("Clothing") or inst:IsA("BodyColors") or inst:IsA("CharacterMesh") or inst:IsA("Decal") or inst:IsA("BasePart") and inst.Parent==char) then return end
+			motionRefreshQueued=true
+			task.defer(function()
+				motionRefreshQueued=false
+				if motionVisible() and LocalPlayer.Character==char then appearanceRevision+=1; paint() end
+			end)
+		end
+		motionWatch[1]=track(char.DescendantAdded:Connect(changed))
+		motionWatch[2]=track(char.DescendantRemoving:Connect(changed))
+	end
+	bindMotionAppearance(LocalPlayer.Character)
+	track(LocalPlayer.CharacterAdded:Connect(bindMotionAppearance))
 	local header=G.TabUI[G.TI.universal]
 	local subtitle=page.UniversalSubtitle
 	local bar
 	local function show(k)
 		mode=k
+		if k==6 and not motionPage then
+			stage.set(nil)
+			motionPage=Ext.buildMotionPage(workspaceRow(),surface,stage,skinAccent,motionVisible)
+		end
+		if motionPage then motionPage.row.Visible=k==6 end
 		local skinMode=k>=4
 		body.Visible=not skinMode
 		body.ScrollingEnabled=not skinMode
@@ -13767,8 +14415,8 @@ Ext.run(function()
 		layout.catalog.row.Visible=k==4
 		layout.clone.row.Visible=k==5
 		for i, holder in ipairs(header.motifParts) do holder.Visible=i==k end
-		header.title.Text=T(k==4 and "Skin Changer" or k==5 and "Skin Cloner" or tab.title)
-		subtitle.Text=T(k==4 and "Personalize a aparência do seu avatar." or k==5 and "Escolha um jogador para experimentar seu visual." or tab.sub)
+		header.title.Text=T(k==4 and "Skin Changer" or k==5 and "Skin Cloner" or k==6 and "Animations" or tab.title)
+		subtitle.Text=T(k==4 and "Personalize a aparência do seu avatar." or k==5 and "Escolha um jogador para experimentar seu visual." or k==6 and "Visualize e aplique pacotes de animação do Roblox." or tab.sub)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
 				f.Visible = j == k
@@ -13780,7 +14428,10 @@ Ext.run(function()
 	bar = Ext.subBar({
 		items = Ext.universalNav,
 		itemW = Env.touch and 184 or 174,
-		persistentLabels = {[4]=true,[5]=true},
+		persistentLabels = {[4]=true,[5]=true,[6]=true},
+		compactWidth = Env.touch and 62 or 56,
+		activeWidth = Env.touch and 158 or 146,
+		noBounce = true,
 		accent = A,
 		parent = page,
 		position = UDim2.fromOffset(20, barY),
@@ -14350,8 +15001,7 @@ if not FabUI.glow then
 	FabUI.glow.Position = UDim2.fromScale(0.5, 0.5)
 	FabUI.glow.ZIndex = 1
 end
--- Uma única janela real: revelação hierárquica somente no início;
--- abertura e fechamento normais usam apenas o recorte geométrico reversível.
+-- Uma única janela real: expansão e revelação hierárquica reversíveis, sem elasticidade.
 Ext.run(function()
 	local function releaseSplash()
 		local splash = G.Boot.splash
@@ -14401,6 +15051,7 @@ Ext.run(function()
 		local first = opening and boot.openingNow == true and boot.pendingIntro == true
 		if opening then boot.pendingIntro = false end
 		local origin = first and boot.origin or nil
+		local logoSize = first and boot.logoSize or nil
 		boot.origin, boot.logoSize = nil, nil
 		if Prefs.reduceMotion or boot.skipWindowMotion then
 			boot.skipWindowMotion = nil
@@ -14417,9 +15068,13 @@ Ext.run(function()
 		local extent = Vector2.new(G.WIN_W,G.WIN_H)
 		local center = extent*0.5
 		local start = center
+		local scale = math.max(0.01,G.FitScale.Scale)
+		local side = logoSize and math.clamp(logoSize/scale,1,math.min(extent.X,extent.Y)) or 52
+		local half = side*0.5
+		local startSize = Vector2.new(side,side)
 		if origin and Root.AbsoluteSize.X > 1 and Root.AbsoluteSize.Y > 1 then
-			local localOrigin = (origin-Root.AbsolutePosition)/math.max(0.01,G.FitScale.Scale)
-			start = Vector2.new(math.clamp(localOrigin.X,26,extent.X-26),math.clamp(localOrigin.Y,26,extent.Y-26))
+			local localOrigin = (origin-Root.AbsolutePosition)/scale
+			start = Vector2.new(math.clamp(localOrigin.X,half,extent.X-half),math.clamp(localOrigin.Y,half,extent.Y-half))
 		end
 		fullLayout()
 		Root.Visible = true
@@ -14485,7 +15140,7 @@ Ext.run(function()
 			end
 			visit(Window,0,0,top,top+height)
 		end
-		if first then collect() end
+		collect()
 		revealEnd = math.max(0.24,revealEnd)
 		local function fadeStep(elapsed)
 			for _, e in ipairs(intro.props) do
@@ -14511,19 +15166,20 @@ Ext.run(function()
 							local count=t>=1 and e.max or math.floor(e.count*t)
 							if count~=e.lastMax then obj.MaxVisibleGraphemes=count; e.lastMax=obj.MaxVisibleGraphemes end
 						end
-						if e.tint and obj.TextColor3==e.lastColor then
-							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t)); e.lastColor=obj.TextColor3
+						if e.tint and t~=e.lastTintTime and obj.TextColor3==e.lastColor then
+							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t))
+							e.lastColor,e.lastTintTime=obj.TextColor3,t
 						end
 					end
 				end
 			end
 		end
-		local split=first and 0.40 or 1
+		local split=0.40
 		local lastGeometry, lastReveal
 		local function paint()
 			local p=intro.progress
 			local geometry=smooth(p/split)
-			local size=Vector2.new(52,52):Lerp(extent,geometry)
+			local size=startSize:Lerp(extent,geometry)
 			local offset=start:Lerp(center,geometry)-size*0.5
 			local full=p>=split
 			-- No intro, os controles esperam a expansão; no toggle, aparecem juntos no recorte.
@@ -14532,13 +15188,13 @@ Ext.run(function()
 				G.WindowClip.Size=UDim2.fromOffset(size.X,size.Y)
 				G.WindowClip.Position=UDim2.fromOffset(offset.X,offset.Y)
 				G.Holder.Position=UDim2.fromOffset(-offset.X,-offset.Y)
-				G.Sidebar.Visible=not first or full
-				G.Content.Visible=not first or full
+				G.Sidebar.Visible=full
+				G.Content.Visible=full
 				lastGeometry=geometry
 			end
-			local reveal=first and math.clamp((p-split)/(1-split),0,1) or p
+			local reveal=math.clamp((p-split)/(1-split),0,1)
 			if reveal~=lastReveal then
-				if first then fadeStep(reveal*revealEnd) end
+				fadeStep(reveal*revealEnd)
 				for _, shadow in ipairs(G.Shadows) do
 					shadow.frame.BackgroundTransparency=1-(1-shadow.shown)*smooth(reveal)
 				end
@@ -14551,8 +15207,8 @@ Ext.run(function()
 			local ok,err=pcall(function()
 				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
 				local direction=intro.opening and 1 or -1
-				local duration=first and 1.10 or (intro.opening and 0.30 or 0.24)
-				intro.progress=math.clamp(intro.progress+direction*math.min(dt,1/30)/duration,0,1)
+				local duration=first and 0.55 or (intro.opening and 0.42 or 0.24)
+				intro.progress=math.clamp(intro.progress+direction*dt/duration,0,1)
 				paint()
 				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
 			end)
@@ -15244,6 +15900,8 @@ Ext.applyPrefsToUI = applyPrefsToUI
 
 -- desliga tudo de todas as abas (Restaurar tudo / Reset de fábrica)
 function Ext.restoreEverything()
+	if Ext.cancelMotionPage then Ext.cancelMotionPage() end
+	if Ext.restoreMotion then pcall(Ext.restoreMotion) end
 	if Ext.resetAvatarClone then pcall(Ext.resetAvatarClone) end
 	local map = {}
 	for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.PROTECT_LIST, G.NETWORK_OPTIONS }) do
@@ -16225,6 +16883,7 @@ destroyAll = function()
 	if G.stopBenchmark then G.stopBenchmark(false) end
 	Destroyed = true
 	if Ext.stopSkinView then Ext.stopSkinView() end
+	if Ext.restoreMotion then pcall(Ext.restoreMotion) end
 	if Ext.resetAvatarClone then pcall(Ext.resetAvatarClone) end
 	if G.syncMonitor then G.syncMonitor() end
 	if G.StopPlayerSpectate then pcall(G.StopPlayerSpectate, false) end
