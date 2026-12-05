@@ -14707,6 +14707,28 @@ Ext.run(function()
 		local visualHead
 		local prepared,skipped,surfaceFailures={},0,{}
 		local categories={}
+		-- Não misturar o rosto original com a nova cabeça. Identificar apenas
+		-- acessórios faciais, sem tocar em roupas ou outros acessórios do corpo.
+		local function facialAccessory(inst)
+			if not inst:IsA("Accoutrement") then return false end
+			if inst:IsA("Accessory") then
+				local kind=inst.AccessoryType.Name
+				if kind=="Face" or kind=="Eyebrow" or kind=="Eyelash" then return true end
+			end
+			local handle=inst:FindFirstChild("Handle")
+			if not handle then return false end
+			for _,child in ipairs(handle:GetChildren()) do
+				if child:IsA("Attachment") and (child.Name=="FaceFrontAttachment" or child.Name=="FaceCenterAttachment") then return true end
+			end
+			return false
+		end
+		local function transferCount(inst)
+			local count=0
+			for _,child in ipairs(inst:GetDescendants()) do
+				if child.ClassName=="WrapTextureTransfer" then count+=1 end
+			end
+			return count
+		end
 		local function category(inst)
 			if inst:IsA("Accoutrement") then
 				if layered(inst) then return "Layered" end
@@ -14720,6 +14742,9 @@ Ext.run(function()
 			return categories[key]
 		end
 		local function canReplace(inst)
+			-- A maquiagem/peça facial antiga não deve ficar sobre a nova face,
+			-- mesmo se o corpo completo for incompatível. O reset a restaura.
+			if facialAccessory(inst) and not surfaceFailures[head] and (visualHead or sameBodyPart(sourceHead,head)) then return true end
 			if inst:IsA("Accoutrement") and layered(inst) and not exactBody then return false end
 			local entry=categories[category(inst)]
 			return not entry or entry.wanted==0 or entry.ready>0
@@ -14750,8 +14775,10 @@ Ext.run(function()
 				if weld.Part0==originalHandle then nativePart,c0,c1=weld.Part1,weld.C1,weld.C0
 				elseif weld.Part1==originalHandle then nativePart,c0,c1=weld.Part0,weld.C0,weld.C1 end
 			end
-			-- Use the captured head-relative transform for accessories on a copied visual head.
-			if visualHead and nativePart==sourceHead and sourceHead and head then
+			-- Preservar a posição facial observada, inclusive ajustes de UGC,
+			-- quando a malha da cabeça é a mesma ou foi copiada integralmente.
+			if sourceHead and head and sourceHead:IsA("BasePart") and head:IsA("BasePart") and nativePart==sourceHead
+				and (visualHead or (facialAccessory(inst) and not layered(inst) and sameBodyPart(sourceHead,head))) then
 				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
 			end
 			if not body and nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
@@ -14819,6 +14846,9 @@ Ext.run(function()
 					or head:FindFirstChildWhichIsA("FaceControls",true)~=nil
 				if needsHead then
 					visualHead=copy(sourceHead)
+					if visualHead and transferCount(visualHead)~=transferCount(sourceHead) then
+						visualHead:Destroy(); visualHead=nil; surfaceFailures[head]=true
+					end
 					if visualHead then
 						prepared[#prepared+1]={inst=visualHead,parent=char}
 						visualHead.Name="SillyCloneHead"
@@ -14860,6 +14890,9 @@ Ext.run(function()
 					for _,inst in ipairs(from:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then
 							local clone=copy(inst)
+							if clone and from==sourceHead and transferCount(clone)~=transferCount(inst) then
+								clone:Destroy(); clone=nil
+							end
 							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1; surfaceFailures[dest]=true end
 						end
 					end
@@ -14913,6 +14946,9 @@ Ext.run(function()
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
 				if copySurfaces(from,dest) and not surfaceFailures[dest] then
+					-- Alguns rostos UGC escondem a cabeça base. Copiar a visibilidade
+					-- junto das texturas, sem alterar juntas ou tamanho físico.
+					if from==sourceHead then copyProperty(dest,from,"Transparency") end
 					for _,inst in ipairs(dest:GetChildren()) do
 						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then detach(inst) end
 					end
