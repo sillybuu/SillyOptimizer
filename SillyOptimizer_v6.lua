@@ -7100,15 +7100,27 @@ function Ext.buildMotif(page, tab, compactPage)
 	return m, scale, motifs
 end
 
-local function softenHeaderMotif(motif, tab, compactPage)
+local RIGHT_HEADER_TABS = {
+	players = true, themes = true, config = true, profiles = true, fab = true, compat = true, system = true,
+	presets = true, tweaks = true, network = true, farm = true,
+	server = true, friends = true,
+	visual = true, hud = true,
+	universal = true, murder = true,
+}
+
+local function useRightHeader(id)
+	return RIGHT_HEADER_TABS[id] == true
+end
+
+local function softenHeaderMotif(motif, motifScale, tab, rightAligned)
 	if not motif then return 0 end
 	local size
 	if tab.id == "universal" then
-		size = Env.touch and 58 or 74
-	elseif compactPage or G.compactHeader(tab.id) then
-		size = Env.touch and 58 or 76
+		size = Env.touch and 62 or 84
+	elseif rightAligned then
+		size = Env.touch and 62 or 86
 	else
-		size = Env.touch and 64 or 88
+		size = Env.touch and 58 or 74
 	end
 	motif.Size = UDim2.fromOffset(size, size)
 	motif.BackgroundTransparency = 1
@@ -7116,33 +7128,38 @@ local function softenHeaderMotif(motif, tab, compactPage)
 	if outerStroke then outerStroke.Transparency = 1 end
 	local outerCorner = motif:FindFirstChildOfClass("UICorner")
 	if outerCorner then outerCorner.CornerRadius = UDim.new(0, math.floor(size * 0.28)) end
+	if motifScale then
+		motifScale.Scale = rightAligned and (Env.touch and 1.18 or 1.24) or (Env.touch and 1.04 or 1.10)
+	end
 	for _, desc in ipairs(motif:GetDescendants()) do
 		if desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
-			desc.ImageTransparency = math.max(desc.ImageTransparency, 0.66)
+			desc.ImageTransparency = math.max(desc.ImageTransparency, rightAligned and 0.42 or 0.24)
 		elseif desc:IsA("Frame") and desc ~= motif then
-			desc.BackgroundTransparency = math.max(desc.BackgroundTransparency, 0.58)
+			desc.BackgroundTransparency = math.max(desc.BackgroundTransparency, rightAligned and 0.52 or 0.18)
 		elseif desc:IsA("UIStroke") then
-			desc.Transparency = math.max(desc.Transparency, 0.84)
+			desc.Transparency = math.max(desc.Transparency, rightAligned and 0.78 or 0.58)
 		end
 	end
 	return size
 end
 
 local function headerRightLayout(topOffset, motifSize, compact)
-	local rightPad = Env.touch and 12 or 20
-	local gap = Env.touch and 10 or 14
-	local titleW = Env.touch and (compact and 158 or 176) or (compact and 222 or 252)
-	local subW = Env.touch and (compact and 220 or 250) or (compact and 320 or 360)
+	local rightPad = Env.touch and 14 or 20
+	local gap = Env.touch and 10 or 16
+	local titleW = Env.touch and (compact and 190 or 218) or (compact and 300 or 360)
+	local subW = Env.touch and (compact and 232 or 252) or (compact and 330 or 380)
 	return {
-		motifPos = UDim2.new(1, -rightPad, 0, math.max(0, topOffset - 2)),
-		titlePos = UDim2.new(1, -(motifSize + rightPad + gap + titleW), 0, topOffset + (compact and 0 or 2)),
-		titleSize = UDim2.fromOffset(titleW, compact and 24 or 28),
-		subPos = UDim2.new(1, -(motifSize + rightPad + gap + subW), 0, topOffset + (compact and 22 or 28)),
+		motifPos = UDim2.new(1, -rightPad, 0, math.max(0, topOffset - (compact and 2 or 4))),
+		titlePos = UDim2.new(1, -(motifSize + rightPad + gap + titleW), 0, topOffset + (compact and 2 or 6)),
+		titleSize = UDim2.fromOffset(titleW, compact and 28 or 34),
+		subPos = UDim2.new(1, -(motifSize + rightPad + gap + subW), 0, topOffset + (compact and 30 or 38)),
 		subSize = UDim2.fromOffset(subW, compact and 18 or 20),
 	}
 end
 
--- Cabeçalho com motivo grande no topo direito para liberar espaço visual no conteúdo.
+-- Cabeçalho com dois comportamentos:
+-- 1) páginas com subabas: título na direita + ícone grande fantasma.
+-- 2) páginas sem subabas: título destacado na esquerda, mais legível.
 local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPage)
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
 	make("Frame", {
@@ -7170,80 +7187,91 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPag
 	end
 
 	local motif, motifScale, motifParts = Ext.buildMotif(page, tab, compactPage)
-	local compact = compactPage or G.compactHeader(tab.id) or tab.id == "themes" or tab.id == "universal"
-	local motifSize = softenHeaderMotif(motif, tab, compact)
-	local bodyY
-	if G.compactHeader(tab.id) then
-		local layout = headerRightLayout(topOffset, motifSize, true)
-		motif.Position = layout.motifPos
-		local title = text({
-			Text = tab.title, Font = F.Heavy, TextSize = 21, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos, Size = layout.titleSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
-		})
-		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right, TextWrapped = false,
-			Position = layout.subPos, Size = layout.subSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		bodyY = topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
-		return title, motif, motifScale, motifParts, bodyY
-	end
-
-	if tab.id == "themes" then
-		local layout = headerRightLayout(topOffset + 18, motifSize, false)
-		motif.Position = layout.motifPos
-		text({ Text = tab.kicker, Font = F.Bold, TextSize = 12, TextColor3 = headerAccent, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 250 or 360)), 0, topOffset + 8),
-			Size = UDim2.fromOffset(Env.touch and 250 or 360, 16), Parent = page })
-		local title = text({ Text = tab.title, Font = F.Heavy, TextSize = Env.touch and 23 or 28, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 176 or 252, 34), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		text({ Text = tab.sub, TextSize = 13, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.subPos, Size = UDim2.fromOffset(Env.touch and 250 or 360, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		bodyY = topOffset + 104
-		return title, motif, motifScale, motifParts, bodyY
-	end
+	local rightHeader = useRightHeader(tab.id)
+	local motifSize = softenHeaderMotif(motif, motifScale, tab, rightHeader)
 
 	if tab.id == "universal" then
-		local uniTop = G.SUBBAR_TOP + 2
+		local uniTop = G.SUBBAR_TOP + 4
 		local layout = headerRightLayout(uniTop, motifSize, true)
 		motif.Position = layout.motifPos
-		local title = text({Text = tab.title, Font = F.Heavy, TextSize = 21, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 156 or 220, 24),
-			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page})
-		text({Name = "UniversalSubtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 240 or 330)), 0, uniTop + 22),
-			Size = UDim2.fromOffset(Env.touch and 240 or 330, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page})
+		local title = text({
+			Text = tab.title, Font = F.Heavy, TextSize = Env.touch and 22 or 25, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 180 or 260, 28),
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
+		})
+		text({ Name = "UniversalSubtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
+			Position = UDim2.new(1, -(motifSize + (Env.touch and 14 or 20) + 16 + (Env.touch and 232 or 340)), 0, uniTop + 28),
+			Size = UDim2.fromOffset(Env.touch and 232 or 340, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
 		return title, motif, motifScale, motifParts, G.universalBodyY
 	end
 
-	if compactPage then
-		local layout = headerRightLayout(topOffset, motifSize, true)
+	if rightHeader then
+		local compact = true
+		local layout = headerRightLayout(topOffset, motifSize, compact)
 		motif.Position = layout.motifPos
-		local title = text({ Text = tab.title, Font = F.Heavy, TextSize = 23, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos, Size = layout.titleSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		text({ Name = tab.id == "universal" and "UniversalSubtitle" or "Subtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.subPos, Size = layout.subSize, TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		bodyY = tab.id == "universal" and G.universalBodyY or topOffset + G.compactHeadH
+		if tab.id == "themes" then
+			text({ Text = tab.kicker, Font = F.Bold, TextSize = 12, TextColor3 = headerAccent, TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.new(1, -(motifSize + (Env.touch and 14 or 20) + 16 + (Env.touch and 240 or 350)), 0, math.max(2, topOffset - 6)),
+				Size = UDim2.fromOffset(Env.touch and 240 or 350, 16), Parent = page })
+		end
+		local title = text({
+			Text = tab.title,
+			Font = F.Heavy,
+			TextSize = Env.touch and 23 or 31,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.titlePos,
+			Size = layout.titleSize,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = page,
+		})
+		text({
+			Name = tab.id == "universal" and "UniversalSubtitle" or "Subtitle",
+			Text = tab.sub,
+			TextSize = 12,
+			TextColor3 = C.Sub,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Position = layout.subPos,
+			Size = layout.subSize,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Parent = page,
+		})
+		local bodyY = topOffset + (Env.touch and 54 or 58)
+		if G.compactHeader(tab.id) then
+			bodyY = topOffset + (Env.touch and 48 or 52) + (hasFooterSubbar and G.settingsBarH + 4 or 0)
+		end
 		return title, motif, motifScale, motifParts, bodyY
 	end
 
-	local layout = headerRightLayout(topOffset + 34, motifSize, false)
-	motif.Position = layout.motifPos
+	if G.compactHeader(tab.id) then
+		motif.Position = UDim2.new(1, -20, 0, topOffset - 2)
+		local title = text({
+			Text = tab.title, Font = F.Heavy, TextSize = 22,
+			Position = UDim2.fromOffset(20, topOffset), Size = UDim2.new(1, -96, 0, 26),
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
+		})
+		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub,
+			Position = UDim2.fromOffset(20, topOffset + 24), Size = UDim2.new(1, -96, 0, 16),
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
+		return title, motif, motifScale, motifParts, topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
+	end
+
+	motif.Position = UDim2.new(1, -20, 0, topOffset + 14)
 	text({
 		Name = "TextLabel",
 		Text = tab.kicker,
 		Font = F.Bold,
 		TextSize = 11,
 		TextColor3 = headerAccent,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = UDim2.new(1, -(motifSize + (Env.touch and 12 or 20) + 14 + (Env.touch and 250 or 360)), 0, topOffset + 18),
-		Size = UDim2.fromOffset(Env.touch and 250 or 360, 14),
+		Position = UDim2.fromOffset(24, topOffset + 22),
+		Size = UDim2.new(1, -160, 0, 14),
 		Parent = page,
 	})
 	local titleLabel = text({
 		Text = tab.title,
 		Font = F.Heavy,
-		TextSize = 25,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = layout.titlePos,
-		Size = layout.titleSize,
+		TextSize = 28,
+		Position = UDim2.fromOffset(24, topOffset + 38),
+		Size = UDim2.new(1, -160, 0, 32),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
@@ -7252,9 +7280,8 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPag
 		Text = tab.sub,
 		TextSize = 13,
 		TextColor3 = C.Sub,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Position = layout.subPos,
-		Size = UDim2.fromOffset(Env.touch and 250 or 360, 18),
+		Position = UDim2.fromOffset(24, topOffset + 70),
+		Size = UDim2.new(1, -160, 0, 16),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = page,
 	})
