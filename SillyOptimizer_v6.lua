@@ -6772,7 +6772,7 @@ Ext.universalNav = {
 	{ id = "cloner", name = "Skin Cloner", glyph = "card", pic = "skin_clone" },
 	{ id = "animations", name = "Animations", glyph = "motionRun", pic = "motionRun" },
 }
-G.settingsHeadH = Env.touch and 34 or G.HEAD_H
+G.settingsBarY = G.SUB_Y
 G.settingsBarH = Env.touch and 46 or G.SUBBAR_H
 
 function G.compactHeader(id)
@@ -7045,248 +7045,90 @@ G.TabUI, G.Pages, G.Bodies = {}, {}, {}
 G.TabTick = {}
 
 -- desenho decorativo de cada aba (canto do cabeçalho): dá identidade própria a cada uma
-function Ext.buildMotif(page, tab, compactPage)
-	local motifAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
+function Ext.buildMotif(page, tab)
+	local accent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
+	-- O tamanho é aplicado ao pictograma real, não só ao seu contêiner.
+	local size = Env.touch and 84 or 80
 	local m = make("Frame", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -28, 0, 18),
-		Size = UDim2.fromOffset(72, 72),
-		BackgroundColor3 = C.Surface2:Lerp(motifAccent, 0.11),
-		BorderSizePixel = 0,
-		Parent = page,
-	}, { corner(21), stroke(motifAccent, 1, 0.64) })
-	local iconNames = {
-		home = "home", players = "players", themes = "themes", presets = "presets",
-		tweaks = "tweaks", farm = "farm", network = "network", server = "server",
-		friends = "users", universal = "globe", murder = "knife", visual = "eye",
-		audio = "audio", protect = "shield", hud = "layout", config = "gear",
-		profiles = "users", fab = "sparkle",
+		Name = "HeaderMotif", AnchorPoint = Vector2.new(1,0.5),
+		Position = UDim2.new(1,-16,0,G.SUBBAR_TOP+G.SUBBAR_H/2),
+		Size = UDim2.fromOffset(size,size), BackgroundTransparency = 1,
+		BorderSizePixel = 0, Parent = page,
+	})
+	local pics = {
+		home="home", players="players", themes="themes", presets="presets", tweaks="tweaks",
+		farm="farm", network="network", server="server", friends="users", universal="globe",
+		murder="knife", visual="eye", audio="headset", protect="shield", hud="layout",
+		config="gear", profiles="bookmark", fab="settings_monitor", compat="layers", system="settings_chip",
 	}
-	local iconName = G.settingsIndex[tab.id] and "gear" or iconNames[tab.id] or "sparkle"
-	local function draw(parent, pic, glyph, size, accent, sideId)
-		local image
-		if sideId then image = Ext.sidebarIcon(parent, sideId, size, accent) end
-		if not image then image = Ext.icon(parent, pic, size, accent) end
-		if not image then
-			local _, fg, holes = Ext.drawIcon(parent, glyph, size)
-			for _, part in ipairs(fg) do part.BackgroundColor3 = accent end
-			for _, part in ipairs(holes) do part.BackgroundColor3 = m.BackgroundColor3 end
+	local glyphs = {presets="spark", tweaks="sliders", network="wifi", farm="battery", audio="headset", friends="users", themes="brush", config="gear", profiles="card", fab="layout", compat="layers", system="gear", protect="shield", visual="eye", hud="layout", murder="knife", server="server", players="users"}
+	local function draw(parent,pic,glyph,tint,sideId)
+		local img
+		if sideId then img=Ext.sidebarIcon(parent,sideId,size,tint) end
+		if not img then img=Ext.icon(parent,pic,size,tint) end
+		if img then
+			img.ImageTransparency=0.52
+		else
+			local _,fg,holes=Ext.drawIcon(parent,glyph,size)
+			for _,part in ipairs(fg) do part.BackgroundColor3=tint; part.BackgroundTransparency=0.52 end
+			for _,part in ipairs(holes) do part.BackgroundColor3=C.Bg end
 		end
 	end
-	local motifs = {}
-	if tab.id == "universal" then
-		-- Um único tile para as cinco subabas, sem reconstrução ao navegar.
-		m.Size = UDim2.fromOffset(42,42)
-		m.Position = UDim2.new(1,-22,0,G.SUB_Y+1)
-		m:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0,12)
-		for i, entry in ipairs(Ext.universalNav) do
-			local holder = make("Frame", {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Visible=i==1, Parent=m})
-			draw(holder,entry.pic,entry.glyph,30,entry.accent or motifAccent)
+	local motifs={}
+	if tab.id=="universal" then
+		for i,entry in ipairs(Ext.universalNav) do
+			local holder=make("Frame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=i==1,Parent=m})
+			draw(holder,entry.pic,entry.glyph,entry.accent or accent)
 			motifs[i]=holder
 		end
 	else
-		local sideId = (tab.id=="audio" or tab.id=="server") and tab.id or nil
-		local fallback = ({presets="spark",tweaks="sliders",network="wifi",farm="battery",audio="headset",server="server"})[tab.id]
-		-- Ext.PIC está definido antes da montagem das páginas. Para estes seis
-		-- cabeçalhos, usa a mesma referência da barra horizontal (ou lateral).
-		local pic = fallback and Ext.PIC[tab.id] or iconName
-		if compactPage then
-			m.Size = UDim2.fromOffset(42,42)
-			m:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0,12)
-		end
-		draw(m,pic,fallback or "spark",compactPage and 30 or 46,motifAccent,sideId)
+		draw(m,pics[tab.id] or "sparkle",glyphs[tab.id] or "spark",accent,(tab.id=="audio" or tab.id=="server") and tab.id or nil)
 	end
-	local scale = make("UIScale", { Parent = m })
-	return m, scale, motifs
+	return m,make("UIScale",{Parent=m}),motifs
 end
 
-local RIGHT_HEADER_TABS = {
-	players = true, themes = true, config = true, profiles = true, fab = true, compat = true, system = true,
-	presets = true, tweaks = true, network = true, farm = true,
-	server = true, friends = true,
-	visual = true, hud = true,
-	universal = true, murder = true,
-}
-
-local function useRightHeader(id)
-	return RIGHT_HEADER_TABS[id] == true
-end
-
-local function softenHeaderMotif(motif, motifScale, tab, rightAligned)
-	if not motif then return 0 end
-	local size
-	if tab.id == "universal" then
-		size = Env.touch and 62 or 84
-	elseif rightAligned then
-		size = Env.touch and 62 or 86
-	else
-		size = Env.touch and 58 or 74
-	end
-	motif.Size = UDim2.fromOffset(size, size)
-	motif.BackgroundTransparency = 1
-	local outerStroke = motif:FindFirstChildOfClass("UIStroke")
-	if outerStroke then outerStroke.Transparency = 1 end
-	local outerCorner = motif:FindFirstChildOfClass("UICorner")
-	if outerCorner then outerCorner.CornerRadius = UDim.new(0, math.floor(size * 0.28)) end
-	if motifScale then
-		motifScale.Scale = rightAligned and (Env.touch and 1.18 or 1.24) or (Env.touch and 1.04 or 1.10)
-	end
-	for _, desc in ipairs(motif:GetDescendants()) do
-		if desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
-			desc.ImageTransparency = math.max(desc.ImageTransparency, rightAligned and 0.42 or 0.24)
-		elseif desc:IsA("Frame") and desc ~= motif then
-			desc.BackgroundTransparency = math.max(desc.BackgroundTransparency, rightAligned and 0.52 or 0.18)
-		elseif desc:IsA("UIStroke") then
-			desc.Transparency = math.max(desc.Transparency, rightAligned and 0.78 or 0.58)
-		end
-	end
-	return size
-end
-
-local function headerRightLayout(topOffset, motifSize, compact)
-	local rightPad = Env.touch and 14 or 20
-	local gap = Env.touch and 10 or 16
-	local titleW = Env.touch and (compact and 190 or 218) or (compact and 300 or 360)
-	local subW = Env.touch and (compact and 232 or 252) or (compact and 330 or 380)
-	return {
-		motifPos = UDim2.new(1, -rightPad, 0, math.max(0, topOffset - (compact and 2 or 4))),
-		titlePos = UDim2.new(1, -(motifSize + rightPad + gap + titleW), 0, topOffset + (compact and 2 or 6)),
-		titleSize = UDim2.fromOffset(titleW, compact and 28 or 34),
-		subPos = UDim2.new(1, -(motifSize + rightPad + gap + subW), 0, topOffset + (compact and 30 or 38)),
-		subSize = UDim2.fromOffset(subW, compact and 18 or 20),
-	}
-end
-
--- Cabeçalho com dois comportamentos:
--- 1) páginas com subabas: título na direita + ícone grande fantasma.
--- 2) páginas sem subabas: título destacado na esquerda, mais legível.
-local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPage)
+-- A linha de navegação é também a linha de título. O corpo começa logo após
+-- a última barra real, inclusive nas páginas de Configurações e Universal.
+local function buildPageHeader(page, tab, group, hasFooterSubbar)
+	local grouped = #group.subs > 1
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
+	local bodyY = G.SUB_Y
+	if tab.id=="universal" then
+		bodyY=G.universalBodyY
+	elseif hasFooterSubbar then
+		bodyY=G.settingsBarY+G.settingsBarH+8
+	end
 	make("Frame", {
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, topOffset + 198),
-		BackgroundColor3 = C.Surface,
-		BorderSizePixel = 0,
-		Parent = page,
-	}, {
-		corner(20),
-		make("UIGradient", {
-			Rotation = 90,
-			Color = ColorSequence.new({
-				CSK(0, C.Surface:Lerp(headerAccent, 0.46)),
-				CSK(0.52, C.Surface:Lerp(headerAccent, 0.14)),
-				CSK(1, C.Bg),
-			}),
-			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.04), NumberSequenceKeypoint.new(0.58, 0.28), NumberSequenceKeypoint.new(1, 1) }),
-		}),
-	})
-
-	if tab.id == "themes" and Ext.iconIds.theme_waves then
-		make("ImageLabel", { Image = Ext.iconIds.theme_waves, ImageColor3 = headerAccent,
-			BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, topOffset + 106), Parent = page })
+		Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,0,0,bodyY+110),
+		BackgroundColor3=C.Surface,BorderSizePixel=0,Parent=page,
+	},{corner(20),make("UIGradient",{
+		Rotation=90,Color=ColorSequence.new({CSK(0,C.Surface:Lerp(headerAccent,0.46)),CSK(0.52,C.Surface:Lerp(headerAccent,0.14)),CSK(1,C.Bg)}),
+		Transparency=NumberSequence.new({NSK(0,0.04),NSK(0.58,0.28),NSK(1,1)}),
+	})})
+	if tab.id=="themes" and Ext.iconIds.theme_waves then
+		make("ImageLabel",{Image=Ext.iconIds.theme_waves,ImageColor3=headerAccent,BackgroundTransparency=1,Size=UDim2.new(1,0,0,bodyY),Parent=page})
 	end
-
-	local motif, motifScale, motifParts = Ext.buildMotif(page, tab, compactPage)
-	local rightHeader = useRightHeader(tab.id)
-	local motifSize = softenHeaderMotif(motif, motifScale, tab, rightHeader)
-
-	if tab.id == "universal" then
-		local uniTop = G.SUBBAR_TOP + 4
-		local layout = headerRightLayout(uniTop, motifSize, true)
-		motif.Position = layout.motifPos
-		local title = text({
-			Text = tab.title, Font = F.Heavy, TextSize = Env.touch and 22 or 25, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos, Size = UDim2.fromOffset(Env.touch and 180 or 260, 28),
-			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
-		})
-		text({ Name = "UniversalSubtitle", Text = tab.sub, TextSize = 12, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Right,
-			Position = UDim2.new(1, -(motifSize + (Env.touch and 14 or 20) + 16 + (Env.touch and 232 or 340)), 0, uniTop + 28),
-			Size = UDim2.fromOffset(Env.touch and 232 or 340, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		return title, motif, motifScale, motifParts, G.universalBodyY
-	end
-
-	if rightHeader then
-		local compact = true
-		local layout = headerRightLayout(topOffset, motifSize, compact)
-		motif.Position = layout.motifPos
-		if tab.id == "themes" then
-			text({ Text = tab.kicker, Font = F.Bold, TextSize = 12, TextColor3 = headerAccent, TextXAlignment = Enum.TextXAlignment.Right,
-				Position = UDim2.new(1, -(motifSize + (Env.touch and 14 or 20) + 16 + (Env.touch and 240 or 350)), 0, math.max(2, topOffset - 6)),
-				Size = UDim2.fromOffset(Env.touch and 240 or 350, 16), Parent = page })
+	local motif,motifScale,motifParts=Ext.buildMotif(page,tab)
+	-- As larguras abaixo são as mesmas da construção de HomeNav/SubBars.
+	local left=20
+	if grouped then
+		if group.id=="home" then
+			left=14+(Env.touch and 202 or 194)+3*(Env.touch and 76 or 74)+12
+		else
+			left=16+(Env.touch and 194 or 178)+(#group.subs-1)*(Env.touch and 76 or 68)+12
 		end
-		local title = text({
-			Text = tab.title,
-			Font = F.Heavy,
-			TextSize = Env.touch and 23 or 31,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.titlePos,
-			Size = layout.titleSize,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = page,
-		})
-		text({
-			Name = tab.id == "universal" and "UniversalSubtitle" or "Subtitle",
-			Text = tab.sub,
-			TextSize = 12,
-			TextColor3 = C.Sub,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Position = layout.subPos,
-			Size = layout.subSize,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = page,
-		})
-		local bodyY = topOffset + (Env.touch and 54 or 58)
-		if G.compactHeader(tab.id) then
-			bodyY = topOffset + (Env.touch and 48 or 52) + (hasFooterSubbar and G.settingsBarH + 4 or 0)
-		end
-		return title, motif, motifScale, motifParts, bodyY
 	end
-
-	if G.compactHeader(tab.id) then
-		motif.Position = UDim2.new(1, -20, 0, topOffset - 2)
-		local title = text({
-			Text = tab.title, Font = F.Heavy, TextSize = 22,
-			Position = UDim2.fromOffset(20, topOffset), Size = UDim2.new(1, -96, 0, 26),
-			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page,
-		})
-		text({ Text = tab.sub, TextSize = 12, TextColor3 = C.Sub,
-			Position = UDim2.fromOffset(20, topOffset + 24), Size = UDim2.new(1, -96, 0, 16),
-			TextTruncate = Enum.TextTruncate.AtEnd, Parent = page })
-		return title, motif, motifScale, motifParts, topOffset + G.settingsHeadH + (hasFooterSubbar and G.settingsBarH + 4 or 0)
-	end
-
-	motif.Position = UDim2.new(1, -20, 0, topOffset + 14)
-	text({
-		Name = "TextLabel",
-		Text = tab.kicker,
-		Font = F.Bold,
-		TextSize = 11,
-		TextColor3 = headerAccent,
-		Position = UDim2.fromOffset(24, topOffset + 22),
-		Size = UDim2.new(1, -160, 0, 14),
-		Parent = page,
-	})
-	local titleLabel = text({
-		Text = tab.title,
-		Font = F.Heavy,
-		TextSize = 28,
-		Position = UDim2.fromOffset(24, topOffset + 38),
-		Size = UDim2.new(1, -160, 0, 32),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = page,
-	})
-	text({
-		Name = "Subtitle",
-		Text = tab.sub,
-		TextSize = 13,
-		TextColor3 = C.Sub,
-		Position = UDim2.fromOffset(24, topOffset + 70),
-		Size = UDim2.new(1, -160, 0, 16),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = page,
-	})
-	local footerNavSpace = hasFooterSubbar and (G.SUBBAR_H + G.SUBBAR_GAP) or 0
-	return titleLabel, motif, motifScale, motifParts, topOffset + G.HEAD_H + footerNavSpace
+	local right=motif.Size.X.Offset+16+8
+	local align=grouped and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+	local title=text({Name="PageTitle",Text=tab.title,Font=F.Heavy,TextSize=Env.touch and 26 or 28,
+		TextScaled=true,TextWrapped=false,TextXAlignment=align,TextTruncate=Enum.TextTruncate.None,
+		Position=UDim2.fromOffset(left,G.SUBBAR_TOP+1),Size=UDim2.new(1,-left-right,0,32),Parent=page})
+	make("UITextSizeConstraint",{MinTextSize=16,MaxTextSize=Env.touch and 26 or 28,Parent=title})
+	local subtitle=text({Name=tab.id=="universal" and "UniversalSubtitle" or "Subtitle",Text=tab.sub,
+		TextSize=13,TextColor3=C.Sub,TextXAlignment=align,TextYAlignment=Enum.TextYAlignment.Top,
+		TextWrapped=true,Position=UDim2.fromOffset(left,G.SUBBAR_TOP+33),
+		Size=UDim2.new(1,-left-right,0,G.SUBBAR_H-32),Parent=page})
+	return title,motif,motifScale,motifParts,bodyY
 end
 
 -- grupos do menu lateral; cada grupo tem sub-abas horizontais
@@ -7752,7 +7594,6 @@ end)
 -- Páginas: cabeçalho colorido contínuo; as barras ficam integradas à faixa superior.
 for i, tab in ipairs(TABS) do
 	local grp = GROUPS[G.groupOf[i]]
-	local grouped = #grp.subs > 1
 	local isHomeGroup = grp.id == "home"
 	local isSettingsPage = G.settingsIndex[tab.id] ~= nil
 	G.pageY[i] = 0
@@ -7792,10 +7633,8 @@ for i, tab in ipairs(TABS) do
 		}, { pad(18, 6, 18, 20), list(Enum.FillDirection.Vertical, 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 	else
-		-- O cabeçalho vem depois da primeira navegação; as subabas de Configurações ficam abaixo do título.
-		local compactPage = not isHomeGroup and tab.id ~= "universal" and not G.compactHeader(tab.id)
-		local headerTop = grouped and G.SUB_Y or (compactPage and G.SUBBAR_TOP or 0)
-		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop, isSettingsPage, compactPage)
+		-- Título e navegação compartilham a primeira linha; o conteúdo segue a última barra.
+		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, grp, isSettingsPage)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
 
@@ -7817,31 +7656,6 @@ for i, tab in ipairs(TABS) do
 		}, { bodyPadding, list(Enum.FillDirection.Vertical, compact and 7 or 10) })
 		G.Pages[i], G.Bodies[i] = page, body
 
-		if tab.id == "presets" then
-			-- Ação preservada no início da página, sem esconder o motivo original dos Presets.
-			local actions = make("Frame", {
-				Name = "PresetPageActions",
-				LayoutOrder = -1,
-				Size = UDim2.new(1, 0, 0, Env.touch and 27 or 30),
-				BackgroundTransparency = 1,
-				Parent = body,
-			})
-			local restoreDefault = Button(actions, {
-				text = "Restaurar padrão",
-				style = "ghost",
-				accent = tab.accent,
-				size = UDim2.fromOffset(Env.touch and 108 or 122, Env.touch and 27 or 30),
-				anchor = Vector2.new(1, 0),
-				position = UDim2.new(1, 0, 0, 0),
-				textSize = Env.touch and 8.5 or 9.5,
-				radius = 9,
-			})
-			restoreDefault.Activated:Connect(function()
-				applyPreset(nil)
-				toast("Visual original restaurado", C.Sub)
-			end)
-			G.TabUI[i].restoreDefault = restoreDefault
-		end
 	end
 end
 
@@ -8070,7 +7884,7 @@ G.HomeNav = Ext.subBar({
 
 Ext.run(function()
 	local accent = Prefs.theme == "charcoal" and C.Sub or C.Apricot
-	local bar = make("Frame", { Position = UDim2.fromOffset(16, G.SUB_Y+G.settingsHeadH),
+	local bar = make("Frame", { Position = UDim2.fromOffset(16, G.settingsBarY),
 		Size = UDim2.new(1,-32,0,G.settingsBarH), BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0, Visible = false, Parent = G.Content }, { corner(15), stroke(C.Stroke,1,0.42) })
 	local outline = stroke(accent:Lerp(C.Text, 0.22), 1.15, 0.17)
@@ -8146,7 +7960,7 @@ Ext.run(function()
 			local top = #group.subs > 1 and G.SUB_Y or G.SUBBAR_TOP
 			local bottom = body.Position.Y.Offset
 			if tab.id == "universal" then bottom = G.universalBarY
-			elseif G.settingsIndex[tab.id] then bottom = G.SUB_Y + G.settingsHeadH end
+			elseif G.settingsIndex[tab.id] then bottom = G.settingsBarY end
 			addHandle(page, 0, top, bottom - top)
 		end
 	end
@@ -8727,10 +8541,20 @@ Ext.run(function()
 			Parent = body,
 		}, { corner(17), stroke(C.Stroke, 1, 0.04) })
 		text({ Text = "DESEMPENHO DO JOGO", Font = F.Bold, TextSize = 11, TextColor3 = A,
-			Position = UDim2.fromOffset(17, 11), Size = UDim2.new(1, -34, 0, 14), Parent = compare })
+			Position = UDim2.fromOffset(17, 11), Size = UDim2.new(0.45, -34, 0, 14), Parent = compare })
 		text({ Text = "FPS de referência e medição ao vivo",
 			TextSize = 10, TextColor3 = C.Sub, Position = UDim2.fromOffset(17, 25),
-			Size = UDim2.new(1, -34, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = compare })
+			Size = UDim2.new(0.45, -34, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = compare })
+		local restoreDefault=Button(compare,{
+			text="Restaurar padrão",style="ghost",accent=tab.accent,
+			size=UDim2.fromOffset(Env.touch and 118 or 122,26),anchor=Vector2.new(1,0),
+			position=UDim2.new(1,-16,0,3),textSize=10,radius=9,
+		})
+		restoreDefault.Activated:Connect(function()
+			applyPreset(nil)
+			toast("Visual original restaurado",C.Sub)
+		end)
+		G.TabUI[G.TI.presets].restoreDefault=restoreDefault
 
 		local valueRow = make("Frame", {
 			Position = UDim2.fromOffset(16, 48), Size = UDim2.new(0.45, -14, 0, 78),
