@@ -289,7 +289,7 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
-	["Janela com abertura e fechamento suaves, sem reescalar o conteúdo; revelação hierárquica dos textos e controles."] = "Smooth window opening and closing without rescaling content; hierarchical text and control reveal.",
+	["Janela real com recorte progressivo, fontes em tamanho fixo e transição reversível sem elasticidade."] = "Progressive clipping of the actual window, fixed font sizes and reversible motion without overshoot.",
 	["Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel."] = "Drag the window by the logo or free header areas; camera and game controls remain available outside the panel.",
 	["Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado."] = "Skin previews: live poses in both panels, centered root and platform contact without accumulated displacement.",
 	["Modificações removidas"] = "Modifications removed",
@@ -1574,7 +1574,7 @@ local function tween(inst, t, props, style, dir)
 		end
 	end
 	-- Nenhum tween decorativo em páginas ainda ocultas durante a montagem.
-	local bootWindow = G.Boot.active and G.Boot.window
+	local bootWindow = G.Boot.layoutSync or (G.Boot.active and G.Boot.window)
 	if Prefs.reduceMotion or (bootWindow and (inst == bootWindow or inst:IsDescendantOf(bootWindow))) then
 		t = 0
 	end
@@ -1859,7 +1859,7 @@ local function viewportSize()
 end
 
 -- mantém um objeto (filho direto do Gui) dentro da tela
-local function clampInside(obj, keep)
+local function clampInside(obj, keep, instant)
 	local gs = viewportSize()
 	local rel = obj.AbsolutePosition - Gui.AbsolutePosition
 	local size = obj.AbsoluteSize
@@ -1875,7 +1875,7 @@ local function clampInside(obj, keep)
 	local ny = math.clamp(rel.Y, minY, math.max(minY, maxY))
 	local dx, dy = nx - rel.X, ny - rel.Y
 	if math.abs(dx) > 0.5 or math.abs(dy) > 0.5 then
-		tween(obj, 0.35, { Position = obj.Position + UDim2.fromOffset(dx, dy) })
+		tween(obj, instant and 0 or 0.35, { Position = obj.Position + UDim2.fromOffset(dx, dy) })
 	end
 end
 
@@ -6587,7 +6587,10 @@ local Root = make("Frame", {
 	Parent = Gui,
 })
 G.FitScale = make("UIScale", { Parent = Root })
-G.Holder = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = Root })
+-- O recorte muda de dimensão; o layout real conserva suas medidas lógicas.
+G.WindowClip = make("Frame", { Name="WindowClip", Size=UDim2.fromScale(1,1),
+	BackgroundTransparency=1, BorderSizePixel=0, ClipsDescendants=false, Parent=Root })
+G.Holder = make("Frame", { Size = UDim2.fromOffset(G.WIN_W,G.WIN_H), BackgroundTransparency = 1, Parent = G.WindowClip })
 
 G.Shadows = {}
 for _, s in ipairs({ { 8, 10, 0.86 }, { 22, 26, 0.92 }, { 42, 48, 0.96 } }) do
@@ -14109,17 +14112,6 @@ local function fabThemeColors()
 	return C.Salmon, C.Peach, C.Surface2, C.Gold
 end
 
-FabUI.ring = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = select(2, fabThemeColors()),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	Parent = Fab,
-})
-FabUI.ringCorner = corner(18)
-FabUI.ringCorner.Parent = FabUI.ring
 
 G.FabBtn = make("TextButton", {
 	Name = "FabButton",
@@ -14161,66 +14153,48 @@ if not FabUI.glow then
 	FabUI.glow.Position = UDim2.fromScale(0.5, 0.5)
 	FabUI.glow.ZIndex = 1
 end
-FabUI.press = make("UIScale", { Parent = G.FabBtn })
-
-G.FabBtn.MouseEnter:Connect(function()
-	tween(FabUI.press, 0.2, { Scale = 1.06 })
-end)
-G.FabBtn.MouseLeave:Connect(function()
-	tween(FabUI.press, 0.25, { Scale = 1 })
-end)
-G.FabBtn.InputBegan:Connect(function(i)
-	if isPress(i) then
-		tween(FabUI.press, 0.1, { Scale = 0.9 }, EASE.Quad)
-	end
-end)
-G.FabBtn.InputEnded:Connect(function(i)
-	if isPress(i) then
-		tween(FabUI.press, 0.45, { Scale = 1 }, EASE.Back)
-	end
-end)
-
-local function fabRipple()
-	if Prefs.reduceMotion then
-		return
-	end
-	FabUI.ring.Size = UDim2.fromScale(1, 1)
-	FabUI.ring.BackgroundTransparency = 0.55
-	TweenService:Create(FabUI.ring, TweenInfo.new(0.6, EASE.Quad), { Size = UDim2.fromScale(1.9, 1.9), BackgroundTransparency = 1 }):Play()
-end
-
--- Transição da janela: somente uma superfície decorativa muda de tamanho.
--- O conteúdo real mantém o layout final e não é reescalado durante a animação.
+-- Uma única janela real: recorte geométrico, dimensões internas fixas e
+-- revelação reversível. Nenhum clone de superfície ou UIScale animado.
 Ext.run(function()
 	local function releaseSplash()
 		local splash = G.Boot.splash
 		G.Boot.splash = nil
 		if splash and splash.Parent then splash:Destroy() end
 	end
+	local function smooth(t) t=math.clamp(t,0,1); return t*t*(3-2*t) end
+	local function fullLayout()
+		G.WindowClip.Size = UDim2.fromScale(1,1)
+		G.WindowClip.Position = UDim2.fromOffset(0,0)
+		G.WindowClip.ClipsDescendants = false
+		G.Holder.Position = UDim2.fromOffset(0,0)
+		G.Holder.Visible = true
+		G.Sidebar.Visible = true
+		G.Content.Visible = true
+	end
 	local function restoreIntro()
 		local intro = G.Boot.intro
 		G.Boot.intro = nil
 		releaseSplash()
-		if not intro then return end
-		if intro.connection then intro.connection:Disconnect() end
-		for _, entry in ipairs(intro.props) do
-			if entry.obj.Parent and entry.obj[entry.prop] == entry.last then
-				entry.obj[entry.prop] = entry.target
+		if intro and intro.connection then intro.connection:Disconnect() end
+		if intro then
+			for _, e in ipairs(intro.props) do
+				if e.obj.Parent and e.obj[e.prop] == e.last then e.obj[e.prop] = e.target end
 			end
-		end
-		for _, entry in ipairs(intro.labels) do
-			local obj = entry.obj
-			if obj.Parent then
-				if obj.MaxVisibleGraphemes == entry.lastMax then obj.MaxVisibleGraphemes = entry.max end
-				if obj.TextColor3 == entry.lastColor then obj.TextColor3 = entry.color end
+			for _, e in ipairs(intro.labels) do
+				if e.obj.Parent then
+					if e.obj.MaxVisibleGraphemes == e.lastMax then e.obj.MaxVisibleGraphemes = e.max end
+					if e.obj.TextColor3 == e.lastColor then e.obj.TextColor3 = e.color end
+				end
 			end
+			if intro.shield and intro.shield.Parent then intro.shield:Destroy() end
 		end
 		if Root.Parent then
 			Root.Visible = G.isOpen
-			G.Holder.Visible = true
+			fullLayout()
+			for _, shadow in ipairs(G.Shadows) do
+				shadow.frame.BackgroundTransparency = G.isOpen and shadow.shown or 1
+			end
 		end
-		if intro.shell and intro.shell.Parent then intro.shell:Destroy() end
-		if intro.shield and intro.shield.Parent then intro.shield:Destroy() end
 		if G.syncMonitor and not Destroyed then G.syncMonitor() end
 	end
 	Ext.cancelStartupIntro = restoreIntro
@@ -14233,60 +14207,25 @@ Ext.run(function()
 		boot.origin, boot.logoSize = nil, nil
 		if Prefs.reduceMotion or boot.skipWindowMotion then
 			boot.skipWindowMotion = nil
-			releaseSplash()
-			G.Holder.Visible = true
-			Root.Visible = opening
+			restoreIntro()
 			return false
 		end
-		local intro = { props = {}, labels = {}, viewport = viewportSize() }
+		-- Cliques rápidos invertem a mesma linha do tempo, sem saltar para o fim.
+		if boot.intro then boot.intro.opening = opening; return true end
+		local intro = {props={}, labels={}, viewport=viewportSize(), opening=opening, progress=opening and 0 or 1}
 		boot.intro = intro
 		local extent = Vector2.new(G.WIN_W,G.WIN_H)
-		local center = extent * 0.5
-		local sidebarWidth = Prefs.sidebarCollapsed and G.Side.compact or G.Side.expanded
-		local smallCenter = Vector2.new(sidebarWidth * 0.5,35)
-		local smallSize = Vector2.new(52,52)
-		local fit = math.max(0.01,G.FitScale.Scale)
+		local center = extent*0.5
+		local start = center
 		if origin and Root.AbsoluteSize.X > 1 and Root.AbsoluteSize.Y > 1 then
-			local localOrigin = (origin-Root.AbsolutePosition)/fit
-			local v = origin-Gui.AbsolutePosition
-			if v.X >= 0 and v.Y >= 0 and v.X <= intro.viewport.X and v.Y <= intro.viewport.Y then
-				smallCenter = localOrigin
-			end
+			local localOrigin = (origin-Root.AbsolutePosition)/math.max(0.01,G.FitScale.Scale)
+			start = Vector2.new(math.clamp(localOrigin.X,26,extent.X-26),math.clamp(localOrigin.Y,26,extent.Y-26))
 		end
-		local shell = make("Frame", {Name="WindowMotionSurface", AnchorPoint=Vector2.new(0.5,0.5),
-			Position=UDim2.fromOffset(center.X,center.Y), Size=UDim2.fromOffset(extent.X,extent.Y),
-			BackgroundColor3=Window.BackgroundColor3, BackgroundTransparency=Window.BackgroundTransparency,
-			BorderSizePixel=0, Active=false, ZIndex=40, Visible=opening, Parent=Root})
-		intro.shell = shell
-		for _, child in ipairs(Window:GetChildren()) do
-			if child:IsA("UICorner") or child:IsA("UIStroke") or child:IsA("UIGradient") then
-				child:Clone().Parent = shell
-			end
-		end
-		local shellCorner = shell:FindFirstChildOfClass("UICorner")
-		local shellStroke = shell:FindFirstChildOfClass("UIStroke")
-		local edgeAlpha = shellStroke and shellStroke.Transparency or 1
-		local mark
-		if Ext.iconIds.sidebar_galaxy then
-			mark = make("ImageLabel", {Name="WindowMotionLogo", Image=Ext.iconIds.sidebar_galaxy,
-				ImageColor3=C.White, BackgroundTransparency=1, AnchorPoint=Vector2.new(0.5,0.5),
-				Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(42,42),
-				ScaleType=Enum.ScaleType.Fit, ZIndex=41, Parent=shell},
-				{make("UIGradient",{Rotation=55,Color=ColorSequence.new(C.Pink,C.Peach)})})
-		end
-		-- Apenas a área da janela recebe proteção durante a transição; sem Modal global.
+		fullLayout()
+		Root.Visible = true
 		intro.shield = make("TextButton", {Name="WindowMotionShield", Text="", Size=UDim2.fromScale(1,1),
 			BackgroundTransparency=1, AutoButtonColor=false, Active=true, Modal=false,
-			Selectable=false, ZIndex=49, Parent=Root})
-		local function smooth(t) return t*t*(3-2*t) end
-		local function placeShell(p)
-			local size = smallSize:Lerp(extent,p)
-			local pos = smallCenter:Lerp(center,p)
-			shell.Size = UDim2.fromOffset(size.X,size.Y)
-			shell.Position = UDim2.fromOffset(pos.X,pos.Y)
-			if shellCorner then shellCorner.CornerRadius = UDim.new(0,13+9*p) end
-			if mark then mark.ImageTransparency = math.clamp(p*1.5,0,1) end
-		end
+			Selectable=false, ZIndex=49, Parent=G.WindowClip})
 		local revealEnd = 0
 		local function collect()
 			local top = Root.AbsolutePosition.Y
@@ -14296,20 +14235,19 @@ Ext.run(function()
 				if target >= 0.999 then return end
 				local entry = {obj=obj, prop=prop, target=target, last=target, delay=delay, duration=duration}
 				intro.props[#intro.props+1] = entry
-				if opening then obj[prop] = 1; entry.last = obj[prop] end
 				revealEnd = math.max(revealEnd,delay+duration)
 			end
 			local function visit(obj, depth, parentDelay, clipTop, clipBottom)
 				if obj:IsA("UIStroke") then
-					saveFade(obj,"Transparency",parentDelay,opening and 0.25 or 0.12)
+					saveFade(obj,"Transparency",parentDelay,0.25)
 					return
 				end
 				if not obj:IsA("GuiObject") or not obj.Visible then return end
 				local y, h = obj.AbsolutePosition.Y, obj.AbsoluteSize.Y
 				if obj ~= Window and (h <= 0 or y+h <= clipTop or y >= clipBottom) then return end
 				local row = math.clamp((y-top)/height,0,1)
-				local delay = opening and math.max(parentDelay,0.035+row*0.56+math.min(depth,5)*0.014) or 0
-				local fadeTime = opening and 0.28 or 0.12
+				local delay = math.max(parentDelay,0.025+row*0.40+math.min(depth,5)*0.012)
+				local fadeTime = 0.22
 				if obj ~= Window and obj ~= G.GlassDimmer and obj ~= G.GlassSheen then
 					saveFade(obj,"BackgroundTransparency",delay,fadeTime)
 				end
@@ -14318,8 +14256,8 @@ Ext.run(function()
 				end
 				if obj:IsA("ScrollingFrame") then saveFade(obj,"ScrollBarImageTransparency",delay,fadeTime) end
 				if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-					local textDelay = delay+(opening and 0.065 or 0)
-					if opening and not obj:IsA("TextBox") and obj.Text ~= "" and obj.TextTransparency < 0.95 then
+					local textDelay = delay+0.045
+					if not obj:IsA("TextBox") and obj.Text ~= "" and obj.TextTransparency < 0.95 then
 						local value = obj.ContentText
 						if value == "" then value = obj.Text end
 						local count = 0
@@ -14328,15 +14266,14 @@ Ext.run(function()
 						if obj.MaxVisibleGraphemes >= 0 then count = math.min(count,obj.MaxVisibleGraphemes) end
 						if count > 0 then
 							local color = obj.TextColor3
-							local duration = math.clamp(count*0.012,0.18,0.48)
+							local duration = math.clamp(count*0.009,0.14,0.36)
 							intro.labels[#intro.labels+1] = {obj=obj, count=count, max=obj.MaxVisibleGraphemes,
-								lastMax=0, color=color, lastColor=color, source=obj.Text, delay=textDelay,
+								lastMax=obj.MaxVisibleGraphemes, color=color, lastColor=color, source=obj.Text, delay=textDelay,
 								duration=duration, tint=(color==C.Text or color==C.Sub or color==C.Dim)}
-							obj.MaxVisibleGraphemes = 0
 							revealEnd = math.max(revealEnd,textDelay+duration)
 						end
 					end
-					saveFade(obj,"TextTransparency",textDelay,opening and 0.28 or 0.12)
+					saveFade(obj,"TextTransparency",textDelay,0.22)
 					saveFade(obj,"TextStrokeTransparency",textDelay,fadeTime)
 				end
 				if obj.ClipsDescendants or obj:IsA("ScrollingFrame") then
@@ -14348,92 +14285,78 @@ Ext.run(function()
 			end
 			visit(Window,0,0,top,top+height)
 		end
+		collect()
+		revealEnd = math.max(0.24,revealEnd)
 		local function fadeStep(elapsed)
-			for _, entry in ipairs(intro.props) do
-				local obj = entry.obj
-				if not entry.done and obj.Parent and elapsed >= entry.delay then
-					if obj[entry.prop] ~= entry.last then entry.done = true
+			for _, e in ipairs(intro.props) do
+				if e.obj.Parent and not e.skip then
+					if e.obj[e.prop] ~= e.last then e.skip=true
 					else
-						local t = math.clamp((elapsed-entry.delay)/entry.duration,0,1)
-						local opacity = opening and smooth(t) or (1-smooth(t))
-						obj[entry.prop] = 1-(1-entry.target)*opacity
-						entry.last = obj[entry.prop]
-						if t >= 1 then entry.done = true end
+						local opacity=smooth((elapsed-e.delay)/e.duration)
+						local value=1-(1-e.target)*opacity
+						if math.abs(value-e.last)>0.0001 then e.obj[e.prop]=value; e.last=e.obj[e.prop] end
 					end
 				end
 			end
-			for _, entry in ipairs(intro.labels) do
-				local obj = entry.obj
-				if not entry.done and obj.Parent and elapsed >= entry.delay then
-					if obj.Text ~= entry.source then
-						if obj.MaxVisibleGraphemes == entry.lastMax then obj.MaxVisibleGraphemes = entry.max end
-						if obj.TextColor3 == entry.lastColor then obj.TextColor3 = entry.color end
-						entry.done = true
+			for _, e in ipairs(intro.labels) do
+				local obj=e.obj
+				if obj.Parent and not e.skip then
+					if obj.Text ~= e.source then
+						if obj.MaxVisibleGraphemes==e.lastMax then obj.MaxVisibleGraphemes=e.max end
+						if obj.TextColor3==e.lastColor then obj.TextColor3=e.color end
+						e.skip=true
 					else
-						local t = math.clamp((elapsed-entry.delay)/entry.duration,0,1)
-						if obj.MaxVisibleGraphemes == entry.lastMax then
-							obj.MaxVisibleGraphemes = math.floor(entry.count*t+0.5)
-							entry.lastMax = obj.MaxVisibleGraphemes
+						local t=math.clamp((elapsed-e.delay)/e.duration,0,1)
+						if obj.MaxVisibleGraphemes==e.lastMax then
+							local count=t>=1 and e.max or math.floor(e.count*t)
+							if count~=e.lastMax then obj.MaxVisibleGraphemes=count; e.lastMax=obj.MaxVisibleGraphemes end
 						end
-						if entry.tint and obj.TextColor3 == entry.lastColor then
-							obj.TextColor3 = C.Peach:Lerp(entry.color,smooth(t))
-							entry.lastColor = obj.TextColor3
+						if e.tint and obj.TextColor3==e.lastColor then
+							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t)); e.lastColor=obj.TextColor3
 						end
-						if t >= 1 then entry.done = true end
 					end
 				end
 			end
 		end
-		local elapsed, phase = 0, opening and "expand" or "fadeOut"
-		local expandTime = first and 0.42 or 0.28
-		if opening then
-			G.Holder.Visible = false
-			placeShell(0)
-		else
-			collect()
+		local split=0.40
+		local lastGeometry, lastReveal
+		local function paint()
+			local p=intro.progress
+			local geometry=smooth(p/split)
+			local size=Vector2.new(52,52):Lerp(extent,geometry)
+			local offset=start:Lerp(center,geometry)-size*0.5
+			local full=p>=split
+			-- Enquanto o recorte é menor, nenhum texto ou controle é exibido pela metade.
+			if geometry~=lastGeometry then
+				G.WindowClip.ClipsDescendants=not full
+				G.WindowClip.Size=UDim2.fromOffset(size.X,size.Y)
+				G.WindowClip.Position=UDim2.fromOffset(offset.X,offset.Y)
+				G.Holder.Position=UDim2.fromOffset(-offset.X,-offset.Y)
+				G.Sidebar.Visible=full
+				G.Content.Visible=full
+				lastGeometry=geometry
+			end
+			local reveal=math.clamp((p-split)/(1-split),0,1)
+			if reveal~=lastReveal then
+				fadeStep(reveal*revealEnd)
+				for _, shadow in ipairs(G.Shadows) do
+					shadow.frame.BackgroundTransparency=1-(1-shadow.shown)*smooth(reveal)
+				end
+				lastReveal=reveal
+			end
 		end
-		Root.Visible = true
+		paint()
 		releaseSplash()
-		local function step(dt)
-			if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
-			elapsed += math.min(dt,1/30)
-			if phase == "expand" then
-				local t = math.clamp(elapsed/expandTime,0,1)
-				placeShell(smooth(t))
-				if t >= 1 then
-					-- Layout estabilizado na dimensão final antes de mostrar qualquer texto.
-					collect()
-					G.Holder.Visible = true
-					shell.Visible = false
-					phase, elapsed = "reveal", 0
-				end
-			elseif phase == "reveal" then
-				fadeStep(elapsed)
-				if elapsed >= revealEnd then restoreIntro() end
-			elseif phase == "fadeOut" then
-				fadeStep(elapsed)
-				if elapsed >= math.max(0.12,revealEnd) then
-					G.Holder.Visible = false
-					placeShell(1)
-					shell.Visible = true
-					phase, elapsed = "shrink", 0
-				end
-			else
-				local t = math.clamp(elapsed/0.26,0,1)
-				placeShell(1-smooth(t))
-				local disappear = math.clamp((t-0.76)/0.24,0,1)
-				shell.BackgroundTransparency = Window.BackgroundTransparency+(1-Window.BackgroundTransparency)*disappear
-				if shellStroke then shellStroke.Transparency = edgeAlpha+(1-edgeAlpha)*disappear end
-				if mark then mark.ImageTransparency = math.max(mark.ImageTransparency,disappear) end
-				if t >= 1 then restoreIntro() end
-			end
-		end
-		intro.connection = RunService.RenderStepped:Connect(function(dt)
-			local ok, err = pcall(step,dt)
-			if not ok then
-				restoreIntro()
-				warn("[Silly Hub] Transição da janela: "..tostring(err))
-			end
+		intro.connection=RunService.RenderStepped:Connect(function(dt)
+			local ok,err=pcall(function()
+				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
+				local direction=intro.opening and 1 or -1
+				local duration=intro.opening and 1.10 or 0.48
+				intro.progress=math.clamp(intro.progress+direction*math.min(dt,1/30)/duration,0,1)
+				paint()
+				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
+			end)
+			if not ok then restoreIntro(); warn("[Silly Hub] Transição da janela: "..tostring(err)) end
 		end)
 		return true
 	end
@@ -14443,7 +14366,7 @@ setOpen = function(v)
 	if not G.Boot.ready or v == G.isOpen or Destroyed then
 		return
 	end
-	if G.Boot.intro then Ext.cancelStartupIntro() end
+	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
 	G.openSerial += 1
 	local serial = G.openSerial
@@ -14453,7 +14376,6 @@ setOpen = function(v)
 	if G.syncMonitor then G.syncMonitor() end
 	syncLiquidGlass(v)
 	if G.SpectateOverlay then G.SpectateOverlay.Visible = G.SpectateActive == true and not v end
-	fabRipple()
 	local iconColor, glowColor = fabThemeColors()
 	local activeColor = v and glowColor or iconColor
 	for _, symbol in ipairs({ FabUI.glow, FabUI.mark }) do
@@ -14467,15 +14389,19 @@ setOpen = function(v)
 		end
 	end
 	tween(FabUI.grad, 0.6, { Rotation = v and 225 or 45 })
-	if v then
+	if v and not reversing then
 		fitWindow()
-		if G.Boot.openingNow then G.syncRows()
-		elseif Hooks.changed then Hooks.changed() end
-		if G.TabTick[G.CurrentTab] then G.TabTick[G.CurrentTab]() end
-		if Destroyed or G.openSerial ~= serial then return end
-		for _, shadow in ipairs(G.Shadows) do shadow.frame.BackgroundTransparency = shadow.shown end
-	else
-		for _, shadow in ipairs(G.Shadows) do shadow.frame.BackgroundTransparency = 1 end
+		clampInside(Root,nil,true)
+		-- Sincroniza os estados diretamente nas dimensões finais, sem animações
+		-- concorrentes disparadas pela atualização geral ao abrir.
+		G.Boot.layoutSync = Window
+		local synced, syncErr = pcall(function()
+			if G.Boot.openingNow then G.syncRows()
+			elseif Hooks.changed then Hooks.changed() end
+			if G.TabTick[G.CurrentTab] then G.TabTick[G.CurrentTab]() end
+		end)
+		G.Boot.layoutSync = nil
+		if not synced then warn("[Silly Hub] Atualização da janela: "..tostring(syncErr)) end
 	end
 	if Destroyed or G.openSerial ~= serial then return end
 	local ok, played = pcall(Ext.playWindowMotion,v)
@@ -14484,9 +14410,6 @@ setOpen = function(v)
 		G.Holder.Visible = true
 		Root.Visible = v
 		warn("[Silly Hub] Transição da janela: "..tostring(played))
-	end
-	if v then
-		task.defer(function() if not Destroyed and G.isOpen then clampInside(Root) end end)
 	end
 end
 G.SetOpen = setOpen
@@ -14502,7 +14425,7 @@ local function snapFab(instant)
 	if instant then
 		Fab.Position = UDim2.fromOffset(x, y)
 	else
-		tween(Fab, 0.5, { Position = UDim2.fromOffset(x, y) }, EASE.Back)
+		tween(Fab, 0.30, { Position = UDim2.fromOffset(x, y) }, EASE.Sine)
 	end
 end
 -- tela girou / mudou de tamanho: o botão volta para dentro
@@ -14527,7 +14450,7 @@ FabUI.chargeCorner.Parent = FabUI.charge
 G.FAB_SIZES, G.FAB_ALPHA = { 46, 56, 66 }, { 1, 0.8, 0.6, 0.4 }
 function Ext.applyFab()
 	local sz = G.FAB_SIZES[Prefs.fabSize] or 56
-	tween(Fab, 0.35, { Size = UDim2.fromOffset(sz, sz) }, EASE.Back)
+	tween(Fab, 0.25, { Size = UDim2.fromOffset(sz, sz) }, EASE.Sine)
 	local radius = math.max(14, math.floor(sz * 0.30 + 0.5))
 	local iconSize = math.floor(sz * 0.62 + 0.5)
 	local glowSize = math.floor(sz * 0.83 + 0.5)
@@ -14537,9 +14460,7 @@ function Ext.applyFab()
 	G.FabBtn.BackgroundColor3 = surfaceColor
 	G.FabBtn.BackgroundTransparency = 1 - 0.96 * a
 	FabUI.buttonCorner.CornerRadius = UDim.new(0, radius)
-	FabUI.ringCorner.CornerRadius = UDim.new(0, radius)
 	FabUI.chargeCorner.CornerRadius = UDim.new(0, radius)
-	FabUI.ring.BackgroundColor3 = glowColor
 	FabUI.charge.BackgroundColor3 = glowColor
 
 	FabUI.fillGrad.Color = ColorSequence.new({
@@ -15394,7 +15315,7 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
-			"Janela com abertura e fechamento suaves, sem reescalar o conteúdo; revelação hierárquica dos textos e controles.",
+			"Janela real com recorte progressivo, fontes em tamanho fixo e transição reversível sem elasticidade.",
 			"Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel.",
 			"Inicialização em fatias cooperativas, diagnóstico de tempo no console e abertura única com expansão a partir da logo e revelação de textos.",
 			"Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado.",
