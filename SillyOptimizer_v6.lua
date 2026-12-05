@@ -14451,7 +14451,6 @@ Ext.run(function()
 		persistentLabels = {[4]=true,[5]=true,[6]=true},
 		compactWidth = Env.touch and 62 or 56,
 		activeWidth = Env.touch and 158 or 146,
-		noBounce = true,
 		accent = A,
 		parent = page,
 		position = UDim2.fromOffset(20, barY),
@@ -15022,7 +15021,23 @@ if not FabUI.glow then
 	FabUI.glow.Position = UDim2.fromScale(0.5, 0.5)
 	FabUI.glow.ZIndex = 1
 end
--- Inicialização preservada; o botão flutuante usa a revelação hierárquica anterior em tempo reduzido.
+FabUI.press = make("UIScale", { Parent = G.FabBtn })
+
+
+G.FabBtn.InputBegan:Connect(function(i)
+	if isPress(i) then
+		tween(FabUI.press, 0.1, { Scale = 0.9 }, EASE.Quad)
+	end
+end)
+G.FabBtn.InputEnded:Connect(function(i)
+	if isPress(i) then
+		tween(FabUI.press, 0.45, { Scale = 1 }, EASE.Back)
+	end
+end)
+
+-- Botão flutuante: movimento recuperado de Cabecalhos_Compactos.
+-- A geometria mantém o tempo original; somente a revelação dos menus é acelerada.
+-- A inicialização conserva os parâmetros do Codex.
 Ext.run(function()
 	local function releaseSplash()
 		local splash = G.Boot.splash
@@ -15187,15 +15202,15 @@ Ext.run(function()
 							local count=t>=1 and e.max or math.floor(e.count*t)
 							if count~=e.lastMax then obj.MaxVisibleGraphemes=count; e.lastMax=obj.MaxVisibleGraphemes end
 						end
-						if e.tint and t~=e.lastTintTime and obj.TextColor3==e.lastColor then
-							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t))
-							e.lastColor,e.lastTintTime=obj.TextColor3,t
+						if e.tint and obj.TextColor3==e.lastColor and (not first or t~=e.lastTintTime) then
+							obj.TextColor3=C.Peach:Lerp(e.color,smooth(t)); e.lastColor=obj.TextColor3
+							if first then e.lastTintTime=t end
 						end
 					end
 				end
 			end
 		end
-		local split=0.40
+		local split=first and 0.40 or 0.60
 		local lastGeometry, lastReveal
 		local function paint()
 			local p=intro.progress
@@ -15203,7 +15218,7 @@ Ext.run(function()
 			local size=startSize:Lerp(extent,geometry)
 			local offset=start:Lerp(center,geometry)-size*0.5
 			local full=p>=split
-			-- Tanto no intro quanto no botão, os controles aguardam o recorte e aparecem em hierarquia.
+			-- Enquanto o recorte é menor, nenhum texto ou controle é exibido pela metade.
 			if geometry~=lastGeometry then
 				G.WindowClip.ClipsDescendants=not full
 				G.WindowClip.Size=UDim2.fromOffset(size.X,size.Y)
@@ -15228,7 +15243,7 @@ Ext.run(function()
 			local ok,err=pcall(function()
 				if Destroyed or not Root.Parent or Prefs.reduceMotion or not Gui.Enabled then restoreIntro(); return end
 				local direction=intro.opening and 1 or -1
-				local duration=first and 1.10 or (intro.opening and 0.52 or 0.28)
+				local duration=first and 1.10 or (intro.opening and (0.44/0.60) or (0.192/0.60))
 				intro.progress=math.clamp(intro.progress+direction*dt/duration,0,1)
 				paint()
 				if (intro.opening and intro.progress>=1) or (not intro.opening and intro.progress<=0) then restoreIntro() end
