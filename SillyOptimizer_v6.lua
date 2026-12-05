@@ -295,6 +295,7 @@ local EN = { -- EN_DICT
 	["Modificações removidas"] = "Modifications removed",
 	["Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria."] = "Skin Changer and Skin Cloner: independent base appearance and modifications; each reset affects only its own category.",
 	["Não foi possível reaplicar todas as modificações."] = "Could not reapply all modifications.",
+	["Cabeçalhos compactos de Desempenho a Scripts, com mais espaço para o conteúdo no PC e celular; Home e Universal preservados."] = "Compact headers from Performance to Scripts, with more room for content on desktop and mobile; Home and Universal preserved.",
 	["Cabeçalhos: ícones da navegação reaproveitados e cinco subabas Universal com altura compacta fixa no PC e celular."] = "Headers: reused navigation icons and five Universal sub-tabs with fixed compact headers on desktop and mobile.",
 	["Skin Changer: miniatura oficial do Headless Horseman; preview com rotação, zoom e poses ao vivo no Skin Cloner."] = "Skin Changer: official Headless Horseman thumbnail; preview rotation, zoom and live poses in Skin Cloner.",
 	["Skin Changer e Skin Cloner: novo palco 3D, cartões e ícones aprovados."] = "Skin Changer and Skin Cloner: new 3D stage, cards and approved icons.",
@@ -6670,8 +6671,8 @@ G.SUBBAR_TOP = 14
 G.SUBBAR_H = Env.touch and 64 or 60
 G.SUBBAR_GAP = 10
 G.SUB_Y = G.SUBBAR_TOP + G.SUBBAR_H + G.SUBBAR_GAP
-G.universalHeadH = Env.touch and 52 or 48
-G.universalBarY = G.SUB_Y + G.universalHeadH
+G.compactHeadH = Env.touch and 52 or 48
+G.universalBarY = G.SUB_Y + G.compactHeadH
 G.universalBodyY = G.universalBarY + G.SUBBAR_H + 8
 -- A navegação e o cabeçalho consultam exatamente os mesmos pictogramas.
 Ext.universalNav = {
@@ -6954,7 +6955,7 @@ G.TabUI, G.Pages, G.Bodies = {}, {}, {}
 G.TabTick = {}
 
 -- desenho decorativo de cada aba (canto do cabeçalho): dá identidade própria a cada uma
-function Ext.buildMotif(page, tab)
+function Ext.buildMotif(page, tab, compactPage)
 	local motifAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
 	local m = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0),
@@ -6999,14 +7000,18 @@ function Ext.buildMotif(page, tab)
 		-- Ext.PIC está definido antes da montagem das páginas. Para estes seis
 		-- cabeçalhos, usa a mesma referência da barra horizontal (ou lateral).
 		local pic = fallback and Ext.PIC[tab.id] or iconName
-		draw(m,pic,fallback or "spark",46,motifAccent,sideId)
+		if compactPage then
+			m.Size = UDim2.fromOffset(42,42)
+			m:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0,12)
+		end
+		draw(m,pic,fallback or "spark",compactPage and 30 or 46,motifAccent,sideId)
 	end
 	local scale = make("UIScale", { Parent = m })
 	return m, scale, motifs
 end
 
 -- Cabeçalho original das páginas: faixa colorida integral, sem cartão ou ícone encaixotado.
-local function buildPageHeader(page, tab, topOffset, hasFooterSubbar)
+local function buildPageHeader(page, tab, topOffset, hasFooterSubbar, compactPage)
 	-- A faixa de destaque acompanha a hierarquia da aba Áudio.
 	-- A navegação principal fica sobre a faixa; a navegação secundária de Configurações vem após o título.
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
@@ -7056,15 +7061,18 @@ local function buildPageHeader(page, tab, topOffset, hasFooterSubbar)
 			{ corner("full"), make("UIGradient", { Color = G.BRAND }) })
 		return title, nil, nil, nil, topOffset + 104
 	end
-	local motif, motifScale, motifParts = Ext.buildMotif(page, tab)
-	if tab.id == "universal" then
+	local motif, motifScale, motifParts = Ext.buildMotif(page, tab, compactPage)
+	if tab.id == "universal" or compactPage then
+		-- Título e subtítulo empilhados, com a mesma altura e o mesmo tile do Universal.
+		motif.Position = UDim2.new(1,-22,0,topOffset+1)
 		local title = text({ Text=tab.title, Font=F.Heavy, TextSize=23,
 			Position=UDim2.fromOffset(22,topOffset), Size=UDim2.new(1,-86,0,28),
 			TextTruncate=Enum.TextTruncate.AtEnd, Parent=page })
-		text({ Name="UniversalSubtitle", Text=tab.sub, TextSize=12, TextColor3=C.Sub,
+		text({ Name=tab.id=="universal" and "UniversalSubtitle" or "Subtitle", Text=tab.sub, TextSize=12, TextColor3=C.Sub,
 			Position=UDim2.fromOffset(22,topOffset+29), Size=UDim2.new(1,-86,0,16),
 			TextTruncate=Enum.TextTruncate.AtEnd, Parent=page })
-		return title,motif,motifScale,motifParts,G.universalBodyY
+		local bodyY = tab.id=="universal" and G.universalBodyY or topOffset+G.compactHeadH
+		return title,motif,motifScale,motifParts,bodyY
 	end
 	motif.Position = UDim2.new(1, -24, 0, topOffset + 18)
 	text({
@@ -7551,8 +7559,9 @@ for i, tab in ipairs(TABS) do
 		G.Pages[i], G.Bodies[i] = page, body
 	else
 		-- O cabeçalho vem depois da primeira navegação; as subabas de Configurações ficam abaixo do título.
-		local headerTop = grouped and G.SUB_Y or 0
-		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop, isSettingsPage)
+		local compactPage = not isHomeGroup and tab.id ~= "universal" and not G.compactHeader(tab.id)
+		local headerTop = grouped and G.SUB_Y or (compactPage and G.SUBBAR_TOP or 0)
+		local titleLabel, motif, motifScale, motifParts, bodyY = buildPageHeader(page, tab, headerTop, isSettingsPage, compactPage)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].motifParts, G.TabUI[i].title = motifParts, titleLabel
 
@@ -15511,6 +15520,7 @@ Ext.run(function()
 			"Skin Cloner: cabeças e rostos em malha, acessórios legados e captura completa; Headless reconhece acessórios que cobrem a cabeça.",
 			"Skins clonadas preservadas após respawn; previews com idle isolado e sem plataforma.",
 			"Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria.",
+			"Cabeçalhos compactos de Desempenho a Scripts, com mais espaço para o conteúdo no PC e celular; Home e Universal preservados.",
 			"Cabeçalhos: ícones da navegação reaproveitados e cinco subabas Universal com altura compacta fixa no PC e celular.",
 			"Skin Changer: miniatura oficial do Headless Horseman; preview com rotação, zoom e poses ao vivo no Skin Cloner.",
 			"Skin Changer e Skin Cloner: novo palco 3D, cartões e ícones aprovados.",
