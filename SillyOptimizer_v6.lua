@@ -14352,8 +14352,13 @@ Ext.run(function()
 		local hum=source and source:FindFirstChildOfClass("Humanoid")
 		if not hum then return nil end
 		local ids=Ext.avatarIdleIds(hum)
-		local rig=Ext.buildSkinCloneRig(hum,hum.RigType)
+		local rig=Ext.copyAvatarSnapshot(source)
 		if not rig then return nil end
+		for _,d in ipairs(rig:GetDescendants()) do
+			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
+				d:Destroy()
+			end
+		end
 		return rig,ids
 	end
 	local function clothing(inst)
@@ -14363,7 +14368,7 @@ Ext.run(function()
 		return inst:FindFirstChildWhichIsA("WrapLayer",true)~=nil
 	end
 	local function sameBodyPart(a,b)
-		if not a or not b or a.ClassName~=b.ClassName or (a.Size-b.Size).Magnitude>0.025 then return false end
+		if not a or not b or not a:IsA("BasePart") or not b:IsA("BasePart") or a.ClassName~=b.ClassName or (a.Size-b.Size).Magnitude>0.025 then return false end
 		if a:IsA("MeshPart") and a.MeshId~=b.MeshId then return false end
 		local ma,mb=a:FindFirstChildOfClass("SpecialMesh"),b:FindFirstChildOfClass("SpecialMesh")
 		if (ma~=nil)~=(mb~=nil) then return false end
@@ -14387,13 +14392,18 @@ Ext.run(function()
 		local char=LocalPlayer.Character
 		local sourceHum=source and source:FindFirstChildOfClass("Humanoid")
 		if not hum or not char or not sourceHum then return false,"Avatar indisponível neste executor" end
-		if sourceHum.RigType~=hum.RigType then return false,"Os avatares precisam usar o mesmo rig (R6 ou R15)." end
 		if original and original.hum~=hum then discardOriginal() end
-		local exactBody=true
-		for _,part in ipairs(source:GetChildren()) do
-			if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
+		local exactBody=sourceHum.RigType==hum.RigType
+		for _,part in ipairs(char:GetChildren()) do
+			if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(source:FindFirstChild(part.Name),part) then exactBody=false; break end
+		end
+		if exactBody then
+			for _,part in ipairs(source:GetChildren()) do
+				if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
+			end
 		end
 		local prepared,skipped={},0
+		local rigidWanted,rigidPrepared=0,0
 		local function cleanPrepared()
 			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
 		end
@@ -14411,28 +14421,36 @@ Ext.run(function()
 			local handle=clone:FindFirstChild("Handle")
 			local originalHandle=inst:FindFirstChild("Handle")
 			if not handle or not handle:IsA("BasePart") or not originalHandle then return false end
+			local nativePart,c0,c1,body
+			-- Acessórios clássicos: usar attachments homônimos mesmo que o
+			-- snapshot não possua AccessoryWeld (ou use outra estrutura de junta).
+			-- Priorizar a ligação nativa quando existir, sem exigir que todo o corpo coincida.
 			local weld=originalHandle:FindFirstChild("AccessoryWeld")
-			local nativePart,c0,c1
 			if weld and weld:IsA("JointInstance") then
 				if weld.Part0==originalHandle then nativePart,c0,c1=weld.Part1,weld.C1,weld.C0
 				elseif weld.Part1==originalHandle then nativePart,c0,c1=weld.Part0,weld.C0,weld.C1 end
 			end
-			if not nativePart or nativePart.Parent~=source or not nativePart:IsA("BasePart") then return false end
-			local body=char:FindFirstChild(nativePart.Name)
-			if not body or not body:IsA("BasePart") then return false end
-			-- Preserve a montagem feita pelo Roblox, mas use o attachment do avatar local.
-			if not sameBodyPart(nativePart,body) then
-				local fitted=false
-				for _,a in ipairs(handle:GetChildren()) do
-					local match=a:IsA("Attachment") and body:FindFirstChild(a.Name)
-					local sourceAttachment=nativePart:FindFirstChild(a.Name)
-					if match and match:IsA("Attachment") and sourceAttachment and sourceAttachment:IsA("Attachment") then
-						c0=match.CFrame*sourceAttachment.CFrame:Inverse()*c0
-						fitted=true; break
+			if nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
+				local candidate=char:FindFirstChild(nativePart.Name)
+				if candidate and candidate:IsA("BasePart") and sameBodyPart(nativePart,candidate) then body=candidate end
+			end
+			if not body then
+				for _,attachment in ipairs(handle:GetChildren()) do
+					if attachment:IsA("Attachment") then
+						for _,part in ipairs(char:GetChildren()) do
+							if part:IsA("BasePart") and bodyRegion(part.Name) then
+								local match=part:FindFirstChild(attachment.Name)
+								if match and match:IsA("Attachment") then
+									body,c0,c1=part,match.CFrame,attachment.CFrame
+									break
+								end
+							end
+						end
+						if body then break end
 					end
 				end
-				if not fitted then return false end
 			end
+			if not body then return false end
 			local oldCF=handle.CFrame
 			local nextCF=body.CFrame*c0*c1:Inverse()
 			for _,d in ipairs(clone:GetDescendants()) do
@@ -14455,9 +14473,17 @@ Ext.run(function()
 			joint.Name="AccessoryWeld"; joint.Part0=body; joint.Part1=handle; joint.C0=c0; joint.C1=c1; joint.Parent=handle
 			return true
 		end
+		local function classicFace(from,dest)
+			return from and dest and from.Name=="Head" and dest.Name=="Head"
+				and from:IsA("BasePart") and dest:IsA("BasePart")
+				and not from:FindFirstChildWhichIsA("FaceControls",true)
+				and not dest:FindFirstChildWhichIsA("FaceControls",true)
+				and from:FindFirstChildWhichIsA("Decal")~=nil
+		end
 		local ok,err=pcall(function()
 			for _,inst in ipairs(source:GetChildren()) do
 				if clothing(inst) or inst:IsA("Accoutrement") then
+					if inst:IsA("Accoutrement") and not layered(inst) then rigidWanted+=1 end
 					-- CharacterMesh é exclusivo de R6; não transplante geometria física.
 					if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then skipped+=1
 					else
@@ -14466,7 +14492,7 @@ Ext.run(function()
 							prepared[#prepared+1]={inst=clone,parent=char}
 							if inst:IsA("Accoutrement") and not prepareAccessory(inst,clone) then
 								clone:Destroy(); table.remove(prepared); skipped+=1
-							end
+							elseif inst:IsA("Accoutrement") and not layered(inst) then rigidPrepared+=1 end
 						else skipped+=1 end
 					end
 				end
@@ -14474,9 +14500,9 @@ Ext.run(function()
 			-- Copiar as superfícies reais, não o rosto padrão de uma descrição.
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
-				if from:IsA("BasePart") and bodyRegion(from.Name) and sameBodyPart(from,dest) then
+				if from:IsA("BasePart") and bodyRegion(from.Name) and (sameBodyPart(from,dest) or classicFace(from,dest)) then
 					for _,inst in ipairs(from:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("SurfaceAppearance") then
+						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then
 							local clone=copy(inst)
 							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1 end
 						end
@@ -14486,7 +14512,7 @@ Ext.run(function()
 		end)
 		if not ok then cleanPrepared(); return false,tostring(err) end
 		if Destroyed or hum~=localHum() then cleanPrepared(); return false,"Avatar indisponível neste executor" end
-		if #prepared==0 and skipped>0 then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
+		if (#prepared==0 and skipped>0) or (rigidWanted>0 and rigidPrepared==0) then cleanPrepared(); return false,"Nenhum acessório compatível pôde ser clonado." end
 		ok,err=pcall(restoreClone)
 		if not ok then cleanPrepared(); return false,tostring(err) end
 		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={}}
@@ -14496,9 +14522,23 @@ Ext.run(function()
 			inst.Parent=nil
 		end
 		ok,err=pcall(function()
+			local function region(name)
+				name=name:gsub(" ","")
+				if name=="Head" then return "Head" end
+				if name:find("Torso",1,true) then return "Torso" end
+				local side=name:sub(1,4)=="Left" and "Left" or name:sub(1,5)=="Right" and "Right"
+				if side then
+					if name:find("Arm",1,true) or name:find("Hand",1,true) then return side.."Arm" end
+					if name:find("Leg",1,true) or name:find("Foot",1,true) then return side.."Leg" end
+				end
+			end
+			local regionParts={}
+			for _,part in ipairs(source:GetChildren()) do
+				if part:IsA("BasePart") then local key=region(part.Name); if key and not regionParts[key] then regionParts[key]=part end end
+			end
 			for _,inst in ipairs(char:GetChildren()) do
 				if inst:IsA("BasePart") and bodyRegion(inst.Name) then
-					local from=source:FindFirstChild(inst.Name)
+					local from=source:FindFirstChild(inst.Name) or regionParts[region(inst.Name)]
 					if from and from:IsA("BasePart") then state.colors[#state.colors+1]={inst=inst,color=inst.Color}; inst.Color=from.Color end
 				elseif clothing(inst) or (inst:IsA("Accoutrement") and (exactBody or not layered(inst))) then detach(inst) end
 			end
@@ -14511,13 +14551,13 @@ Ext.run(function()
 			end
 			for _,from in ipairs(source:GetChildren()) do
 				local dest=char:FindFirstChild(from.Name)
-				if from:IsA("BasePart") and bodyRegion(from.Name) and sameBodyPart(from,dest) then
+				if from:IsA("BasePart") and bodyRegion(from.Name) and (sameBodyPart(from,dest) or classicFace(from,dest)) then
 					for _,inst in ipairs(dest:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or inst:IsA("SurfaceAppearance") then detach(inst) end
+						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest)) then detach(inst) end
 					end
-					if dest:IsA("MeshPart") then copyProperty(dest,from,"TextureID") end
+					if sameBodyPart(from,dest) and dest:IsA("MeshPart") then copyProperty(dest,from,"TextureID") end
 					local dm,fm=dest:FindFirstChildOfClass("SpecialMesh"),from:FindFirstChildOfClass("SpecialMesh")
-					if dm and fm then copyProperty(dm,fm,"TextureId"); copyProperty(dm,fm,"VertexColor") end
+					if sameBodyPart(from,dest) and dm and fm then copyProperty(dm,fm,"TextureId"); copyProperty(dm,fm,"VertexColor") end
 				end
 			end
 			for _,record in ipairs(prepared) do
