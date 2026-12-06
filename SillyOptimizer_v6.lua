@@ -14429,6 +14429,7 @@ Ext.run(function()
 				pcall(function() UserInputService.MouseBehavior = session.mouseBehavior end)
 			end
 			local cam = session.cam
+			if session.releaseAvatar then session.releaseAvatar() end
 			if session.firstPersonMode and LocalPlayer.CameraMode==Enum.CameraMode.Classic then
 				pcall(function() LocalPlayer.CameraMode=session.firstPersonMode end)
 			end
@@ -14442,12 +14443,12 @@ Ext.run(function()
 			-- nem restaura propriedades se o jogo já tiver trocado o CameraType.
 			if not session.lost and Workspace.CurrentCamera == cam and cam.CameraType == Enum.CameraType.Scriptable then
 				local subject = session.subject
-				if not subject or not subject.Parent then
-					local char = LocalPlayer.Character
+				local char = LocalPlayer.Character
+				if session.didRespawn or not subject or not subject.Parent then
 					subject = char and char:FindFirstChildOfClass("Humanoid")
 				end
 				if subject and subject.Parent then pcall(function() cam.CameraSubject = subject end) end
-				if not session.poseInterrupted then
+				if not session.poseInterrupted and not session.didRespawn then
 					pcall(function() cam.CFrame = session.originalFrame end)
 					pcall(function() cam.Focus = session.originalFocus end)
 				end
@@ -14496,6 +14497,32 @@ Ext.run(function()
 				local c = signal:Connect(fn)
 				table.insert(session.connections,c)
 			end
+			-- Save native Humanoid rotation independently of the camera pose. Never
+			-- write character transforms or fight a custom movement controller.
+			local rotationHum, rotationOriginal, diedConn
+			local function releaseAvatar()
+				if diedConn then diedConn:Disconnect(); diedConn=nil end
+				if rotationHum and rotationHum.Parent and rotationHum.AutoRotate==false then
+					pcall(function() rotationHum.AutoRotate=rotationOriginal end)
+				end
+				rotationHum=nil; rotationOriginal=nil
+			end
+			session.releaseAvatar=releaseAvatar
+			local function markRespawn()
+				session.didRespawn=true
+				session.respawning=true
+				session.resumeUntil=nil
+				session.externalFrame=nil; session.externalCount=0
+			end
+			local function attachAvatar(hum)
+				if not hum or rotationHum==hum then return end
+				releaseAvatar()
+				rotationHum=hum; rotationOriginal=hum.AutoRotate
+				pcall(function() hum.AutoRotate=false end)
+				diedConn=hum.Died:Connect(markRespawn)
+				if hum.Health<=0 then markRespawn() end
+			end
+			if nativeCamera(cam) then attachAvatar(cam.CameraSubject) end
 			local function clearInput()
 				table.clear(session.keys); table.clear(session.fingers)
 				session.lookTouch = nil; session.lastTouch = nil
@@ -14631,8 +14658,18 @@ Ext.run(function()
 				clearInput()
 				overlay.Visible=false
 			end)
-			connect(LocalPlayer.CharacterRemoving,turnOff)
-			connect(Workspace:GetPropertyChangedSignal("CurrentCamera"),function() session.lost=true; turnOff() end)
+			connect(LocalPlayer.CharacterRemoving,function()
+				markRespawn(); releaseAvatar(); clearInput()
+			end)
+			connect(LocalPlayer.CharacterAdded,function(newChar)
+				markRespawn()
+				task.spawn(function()
+					local hum=newChar:WaitForChild("Humanoid",10)
+					if free.session~=session or LocalPlayer.Character~=newChar then return end
+					if hum and hum:IsA("Humanoid") then attachAvatar(hum) end
+					session.resumeUntil=os.clock()+3
+				end)
+			end)
 			connect(Workspace:GetAttributeChangedSignal("AllowSillyFreecam"),function() if not allowed() then turnOff() end end)
 			cam.CameraType=Enum.CameraType.Scriptable
 			if cam.CameraType~=Enum.CameraType.Scriptable then stop(); return false,T("A câmera já está sob controle do jogo.") end
@@ -14641,13 +14678,37 @@ Ext.run(function()
 			end
 			session.lastFrame=cam.CFrame
 			session.initialFrame=true
-			connect(cam:GetPropertyChangedSignal("CameraType"),function()
-				if cam.CameraType~=Enum.CameraType.Scriptable then session.lost=true; turnOff() end
-			end)
+			local function poseDiffers(a,b)
+				local p=b.Position
+				local magnitude=math.max(math.abs(p.X),math.abs(p.Y),math.abs(p.Z))
+				local tolerance=math.max(0.05,magnitude*0.0000005)
+				return (a.Position-p).Magnitude>tolerance or a.LookVector:Dot(b.LookVector)<0.9999
+			end
 			connect(RunService.RenderStepped,function(dt)
 				if free.session~=session then return end
-				if Destroyed or not allowed() or Workspace.CurrentCamera~=cam or cam.CameraType~=Enum.CameraType.Scriptable then turnOff(); return end
-				-- If another controller takes over, yield instead of reasserting the camera.
+				if Destroyed or not allowed() then turnOff(); return end
+				if session.resumeUntil and os.clock()>session.resumeUntil then
+					session.respawning=false; session.resumeUntil=nil
+				end
+				local current=Workspace.CurrentCamera
+				if current~=cam or cam.CameraType~=Enum.CameraType.Scriptable then
+					-- Native camera resets on respawn are different from scripted
+					-- cutscenes. Reattach once per native character, otherwise yield.
+					if session.respawning and nativeCamera(current) and session.resumedSubject~=current.CameraSubject then
+						cam=current; session.cam=cam; session.subject=cam.CameraSubject
+						session.originalType=cam.CameraType
+						session.resumedSubject=cam.CameraSubject
+						attachAvatar(cam.CameraSubject)
+						cam.CameraType=Enum.CameraType.Scriptable
+						if cam.CameraType~=Enum.CameraType.Scriptable then session.lost=true; turnOff(); return end
+						local frame=CFrame.new(session.pos)*CFrame.fromOrientation(session.pitch,session.yaw,0)
+						cam.CFrame=frame; cam.Focus=frame*CFrame.new(0,0,-12)
+						session.lastFrame=cam.CFrame; session.initialFrame=false
+						session.externalFrame=nil; session.externalCount=0
+					elseif session.respawning and (not current or current.CameraType==Enum.CameraType.Custom) then
+						clearInput(); return
+					else session.lost=true; turnOff(); return end
+				end
 				if session.initialFrame then
 					session.initialFrame=false
 					for part in pairs(session.visibility or {}) do
@@ -14657,15 +14718,18 @@ Ext.run(function()
 					session.pos=cam.CFrame.Position; session.pitch=math.clamp(p,-1.5,1.5); session.yaw=y
 					session.lastFrame=cam.CFrame
 				else
-					local actual = cam.CFrame
-					local p = session.lastFrame.Position
-					-- A precisão espacial diminui longe da origem; não confundir
-					-- arredondamento do motor com outra rotina de câmera.
-					local magnitude = math.max(math.abs(p.X), math.abs(p.Y), math.abs(p.Z))
-					local tolerance = math.max(0.05, magnitude * 0.0000005)
-					if (actual.Position-p).Magnitude>tolerance or actual.LookVector:Dot(session.lastFrame.LookVector)<0.9999 then
-						session.poseInterrupted=true; turnOff(); return
+					local actual=cam.CFrame
+					if poseDiffers(actual,session.lastFrame) then
+						-- A single engine update is not loss of ownership. Observe
+						-- without writing until the external pose settles.
+						if not session.externalFrame or poseDiffers(actual,session.externalFrame) then
+							session.externalFrame=actual
+							session.externalCount=(session.externalCount or 0)+1
+							if session.externalCount>=3 then session.poseInterrupted=true; turnOff() end
+							return
+						end
 					end
+					session.externalFrame=nil; session.externalCount=0
 				end
 				local busy=uiBusy()
 				overlay.Visible=not busy
