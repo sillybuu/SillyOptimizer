@@ -6182,7 +6182,7 @@ function Ext.settingsRule(parent, bottom)
 end
 
 -- switch estilo iOS: trilho colorido + bolinha que "estica" ao mudar
-local function Switch(parent, accent, initial)
+local function Switch(parent, accent, initial, slideOnly)
 	local api = { value = initial }
 	local trackF = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -6211,11 +6211,11 @@ local function Switch(parent, accent, initial)
 		end
 		api.value = v
 		tween(trackF, 0.25, { BackgroundColor3 = v and accent or C.Off }, EASE.Quad)
-		tween(knob, 0.1, { Size = Env.touch and UDim2.fromOffset(31, 26) or UDim2.fromOffset(28, 22) }, EASE.Quad)
+		if not slideOnly then tween(knob, 0.1, { Size = Env.touch and UDim2.fromOffset(31, 26) or UDim2.fromOffset(28, 22) }, EASE.Quad) end
 		tween(knob, 0.20, { Position = UDim2.new(0, v and (Env.touch and 36 or 32) or (Env.touch and 16 or 14), 0.5, 0) }, EASE.Quint)
-		task.delay(0.1, function()
+		if not slideOnly then task.delay(0.1, function()
 			tween(knob, 0.16, { Size = Env.touch and UDim2.fromOffset(26, 26) or UDim2.fromOffset(22, 22) }, EASE.Quint)
-		end)
+		end) end
 		if not silent and api.onChange then
 			api.onChange(v)
 		end
@@ -14044,14 +14044,14 @@ Ext.run(function()
 			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=card},{corner(14)})
 			-- O fundo do botão não pode cobrir o UIStroke do cartão.
 			card.ClipsDescendants=false
-			Ext.avatarFeedback(header,accent)
+			Ext.avatarFeedback(header,accent,true)
 			local iconSize=touch and 38 or 34
 			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			pictogram(tile,index,fallback,touch and 29 or 27)
 			local tx=iconSize+20
 			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,key and (touch and 12 or 13) or 12),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 			local status=text({Text=key and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,key and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,key and 15 or (h-46)),TextWrapped=not key,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=key and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
-			local sw=Switch(header,accent,Active[id]==true)
+			local sw=Switch(header,accent,Active[id]==true,true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
 			local api={frame=card,accent=accent,switch=sw}
 			local locked=opt.locked==true
@@ -14361,13 +14361,31 @@ Ext.run(function()
 			restoreOffset()
 		end
 		local view={}
+		local function releaseViewZoom()
+			if view.minApplied and LocalPlayer.CameraMinZoomDistance==view.minApplied then
+				LocalPlayer.CameraMinZoomDistance=view.minOriginal
+			end
+			view.minApplied=nil; view.minOriginal=nil
+		end
 		local function applyView()
-			if not nativeCamera(Workspace.CurrentCamera) then return end
+			if free.session then return true end
+			if not nativeCamera(Workspace.CurrentCamera) then return false,T("A câmera já está sob controle do jogo.") end
+			local desired=tuning.perspective==1 and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
+			if desired==Enum.CameraMode.Classic and LocalPlayer.CameraMaxZoomDistance<2 then
+				return false,T("Este jogo controla a câmera")
+			end
 			if view.original==nil or (view.applied and LocalPlayer.CameraMode~=view.applied) then view.original=LocalPlayer.CameraMode end
-			LocalPlayer.CameraMode=tuning.perspective==1 and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
-			view.applied=LocalPlayer.CameraMode
+			if desired==Enum.CameraMode.LockFirstPerson then releaseViewZoom() end
+			LocalPlayer.CameraMode=desired; view.applied=desired
+			if LocalPlayer.CameraMode~=desired then return false,T("Este jogo controla a câmera") end
+			if desired==Enum.CameraMode.Classic and LocalPlayer.CameraMinZoomDistance<2 then
+				view.minOriginal=LocalPlayer.CameraMinZoomDistance
+				LocalPlayer.CameraMinZoomDistance=2; view.minApplied=2
+			end
+			return true
 		end
 		local function restoreView()
+			releaseViewZoom()
 			if view.original and LocalPlayer.CameraMode==view.applied then LocalPlayer.CameraMode=view.original end
 			table.clear(view)
 		end
@@ -14411,6 +14429,14 @@ Ext.run(function()
 				pcall(function() UserInputService.MouseBehavior = session.mouseBehavior end)
 			end
 			local cam = session.cam
+			if session.firstPersonMode and LocalPlayer.CameraMode==Enum.CameraMode.Classic then
+				pcall(function() LocalPlayer.CameraMode=session.firstPersonMode end)
+			end
+			for part,value in pairs(session.visibility or {}) do
+				if part.Parent and part.LocalTransparencyModifier==0 then
+					pcall(function() part.LocalTransparencyModifier=value end)
+				end
+			end
 			-- Libera o modo Scriptable adquirido nesta sessão, mesmo se uma
 			-- atualização de pose interromper o movimento. Não toca em outra câmera
 			-- nem restaura propriedades se o jogo já tiver trocado o CameraType.
@@ -14441,7 +14467,7 @@ Ext.run(function()
 			if not allowed() then return false, T("Câmera livre indisponível neste jogo.") end
 			if free.session then return true end
 			local cam = Workspace.CurrentCamera
-			if not cam or cam.CameraType == Enum.CameraType.Scriptable then
+			if not cam or (cam.CameraType == Enum.CameraType.Scriptable and Workspace:GetAttribute("AllowSillyFreecam")~=true) then
 				return false, T("A câmera já está sob controle do jogo.")
 			end
 			restoreFrame()
@@ -14451,6 +14477,21 @@ Ext.run(function()
 				pitch=math.clamp(pitch,-1.5,1.5), yaw=yaw, connections={}, keys={}, fingers={},
 				mouseBehavior=UserInputService.MouseBehavior, lastFrame=cam.CFrame}
 			free.session = session
+			-- Limpa somente o desaparecimento local gerado pela câmera nativa em primeira pessoa.
+			local char=LocalPlayer.Character
+			local head=char and char:FindFirstChild("Head")
+			local nativeFirst=nativeCamera(cam) and (LocalPlayer.CameraMode==Enum.CameraMode.LockFirstPerson
+				or (head and head:IsA("BasePart") and (cam.CFrame.Position-head.Position).Magnitude<1))
+			if nativeFirst then
+				session.visibility={}
+				for _,part in ipairs(char:GetDescendants()) do
+					if part:IsA("BasePart") and part.LocalTransparencyModifier>=0.99 then session.visibility[part]=part.LocalTransparencyModifier end
+				end
+				if LocalPlayer.CameraMode==Enum.CameraMode.LockFirstPerson then
+					session.firstPersonMode=LocalPlayer.CameraMode
+					LocalPlayer.CameraMode=Enum.CameraMode.Classic
+				end
+			end
 			local function connect(signal, fn)
 				local c = signal:Connect(fn)
 				table.insert(session.connections,c)
@@ -14595,6 +14636,9 @@ Ext.run(function()
 			connect(Workspace:GetAttributeChangedSignal("AllowSillyFreecam"),function() if not allowed() then turnOff() end end)
 			cam.CameraType=Enum.CameraType.Scriptable
 			if cam.CameraType~=Enum.CameraType.Scriptable then stop(); return false,T("A câmera já está sob controle do jogo.") end
+			for part in pairs(session.visibility or {}) do
+				if part.Parent then part.LocalTransparencyModifier=0 end
+			end
 			session.lastFrame=cam.CFrame
 			session.initialFrame=true
 			connect(cam:GetPropertyChangedSignal("CameraType"),function()
@@ -14606,6 +14650,9 @@ Ext.run(function()
 				-- If another controller takes over, yield instead of reasserting the camera.
 				if session.initialFrame then
 					session.initialFrame=false
+					for part in pairs(session.visibility or {}) do
+						if part.Parent and part.LocalTransparencyModifier>=0.99 then part.LocalTransparencyModifier=0 end
+					end
 					local p,y=cam.CFrame:ToOrientation()
 					session.pos=cam.CFrame.Position; session.pitch=math.clamp(p,-1.5,1.5); session.yaw=y
 					session.lastFrame=cam.CFrame
@@ -14695,9 +14742,10 @@ Ext.run(function()
 		end
 		local headH=touch and 89 or 78
 		local choiceH=touch and 46 or 39
-		local function card(id,index,fallback)
+		local function card(id,index,fallback,parent)
 			local opt=G.ById[id]
-			local frame,edge=Ext.card(panel,0,headH)
+			local frame,edge=Ext.card(parent or panel,0,headH)
+			if parent then frame.BackgroundTransparency=1; edge.Enabled=false end
 			frame.Name="CameraCard_"..id; frame.ClipsDescendants=false
 			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
 				Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headH-8),Parent=frame},{corner(14)})
@@ -14737,7 +14785,7 @@ Ext.run(function()
 				description.Text=msg; description.TextColor3=notice and color or C.Sub
 			end
 			sw.onChange=function(v)
-				if id=="vis_freecam" and v and (not allowed() or not Workspace.CurrentCamera or Workspace.CurrentCamera.CameraType==Enum.CameraType.Scriptable) then
+				if id=="vis_freecam" and v and (not allowed() or not Workspace.CurrentCamera or (Workspace.CurrentCamera.CameraType==Enum.CameraType.Scriptable and Workspace:GetAttribute("AllowSillyFreecam")~=true)) then
 					api.Set(false); toast(T(not allowed() and "Câmera livre indisponível neste jogo." or "A câmera já está sob controle do jogo."),C.Warn); return
 				end
 				local ok,err=pcall(setOptions,{[id]=v})
@@ -14799,7 +14847,7 @@ Ext.run(function()
 		cards[6]=card("vis_cam_offset",nil,"move")
 		cards[7]=card("vis_cam_view",nil,"eye")
 		cards[8]=card("vis_cam_shake",nil,"camera")
-		cards[9]=card("vis_freecam_inertia",nil,"move")
+		cards[9]=card("vis_freecam_inertia",nil,"move",cards[4].frame)
 		local gap,inset=12,6
 		local lastMode
 		local function layout()
@@ -14839,10 +14887,17 @@ Ext.run(function()
 				y=y+place(cards[2],0,inset,1,2*inset,1)+gap
 				y=y+place(cards[3],0,inset,1,2*inset,3)+gap
 			end
-			for _,i in ipairs({5,6,7,8,4,9}) do
-				local cols=i==6 and (compact and 2 or 4) or i==7 and 2 or (i==5 or i==9) and 3 or 1
-				y=y+place(cards[i],0,inset,1,2*inset,cols)+(i==9 and inset or gap)
+			for _,i in ipairs({5,6,7,8}) do
+				local cols=i==6 and (compact and 2 or 4) or i==7 and 2 or i==5 and 3 or 1
+				y=y+place(cards[i],0,inset,1,2*inset,cols)+gap
 			end
+			local outerY=y
+			local innerH=headH+choiceH+12
+			local totalH=headH+innerH+8
+			place(cards[4],0,inset,1,2*inset,1,totalH)
+			y=headH
+			place(cards[9],0,4,1,8,3)
+			y=outerY+totalH+inset
 			panel.Size=UDim2.new(1,-2,0,y)
 		end
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
