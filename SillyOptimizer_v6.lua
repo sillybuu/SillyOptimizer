@@ -3728,7 +3728,7 @@ end)
 --------------------------------------------------------------------------
 -- G.VISUAL_OPTIONS, G.PROTECT_LIST fica em G
 Ext.run(function()
-	Ext.time, Ext.sky, Ext.shader, Ext.zoom = 2, 2, 1, 400
+	Ext.time, Ext.sky, Ext.shader, Ext.zoom, Ext.fov = 2, 2, 1, 400, 90
 	local function lightingT()
 		return Lighting
 	end
@@ -3870,6 +3870,7 @@ Ext.run(function()
 	-- FOV: reaplica se o jogo mudar, e acompanha troca de câmera
 	local FOV = { conns = {}, cam = nil, orig = nil, guard = false }
 	local function fovSet()
+		if Destroyed or not Active.vis_fov then return end
 		local cam = Workspace.CurrentCamera
 		if not cam then
 			return
@@ -3877,6 +3878,10 @@ Ext.run(function()
 		if FOV.cam ~= cam then
 			if FOV.camConn then
 				FOV.camConn:Disconnect()
+				FOV.camConn = nil
+			end
+			if FOV.cam and FOV.orig then
+				pcall(function() FOV.cam.FieldOfView = FOV.orig end)
 			end
 			FOV.cam, FOV.orig = cam, cam.FieldOfView
 			FOV.camConn = cam:GetPropertyChangedSignal("FieldOfView"):Connect(function()
@@ -3917,6 +3922,7 @@ Ext.run(function()
 			end)
 		end
 		FOV.cam, FOV.orig = nil, nil
+		FOV.guard = false
 	end
 
 	-- ESP: Outline e Highlight (mesmo Highlight), Box, Nametag e Lines, cada um com cor e opacidade próprias
@@ -5829,6 +5835,13 @@ local function setOptions(map)
 				s.items = n
 				if opt.targets then
 					applyTargets(opt)
+					if opt.cat == "CÂMERA" and s.failed > 0 then
+						Active[id] = false
+						clearWatchers(id)
+						restore(opt, true)
+						s.ok = false
+						s.err = s.why or opt.blockedText
+					end
 				end
 				if opt.classes then
 					table.insert(toScan, opt)
@@ -5840,6 +5853,12 @@ local function setOptions(map)
 					if not s.ok then
 						s.err = tostring(not ok and res or why or "")
 						s.err = s.err:gsub("^.-:%d+: ", "")
+						if opt.cat == "CÂMERA" then
+							Active[id] = false
+							clearWatchers(id)
+							restore(opt, true)
+							pcall(opt.custom.off)
+						end
 						warn("[Silly Hub] " .. tostring(opt.id) .. ": " .. s.err)
 						Ext.errLog = Ext.errLog or {}
 						Ext.errLog[opt.id] = s.err
@@ -5863,7 +5882,7 @@ local function setOptions(map)
 				s.items = 0
 				G.Scanning[id] = nil
 				clearWatchers(id)
-				restore(opt, false)
+				restore(opt, opt.cat == "CÂMERA")
 				if opt.custom then
 					pcall(opt.custom.off)
 				end
@@ -6809,7 +6828,7 @@ G.universalBarY = G.SUBBAR_TOP + G.SUBBAR_H + 6
 G.universalBodyY = G.universalBarY + G.universalBarH + 8
 -- A navegação e o cabeçalho consultam exatamente os mesmos pictogramas.
 Ext.universalNav = {
-	{ id = "visual", name = "Visual", glyph = "eye", pic = "eye" },
+	{ id = "visual", name = "ESP", glyph = "eye", pic = "eye" },
 	{ id = "movement", name = "Movement", glyph = "move", pic = "move" },
 	{ id = "camera", name = "Câmera", glyph = "camera", pic = "camera" },
 	{ id = "skin", name = "Skin Changer", glyph = "card", pic = "skin_hanger", accent = Prefs.theme=="classic" and C.Coral or C.Pink },
@@ -12653,7 +12672,7 @@ do
 			end
 		end
 	end
-	function Ext.avatarFeedback(button, accent)
+	function Ext.avatarFeedback(button, accent, stableHitbox)
 		local edge=button:FindFirstChildOfClass("UIStroke")
 		local scale=make("UIScale",{Scale=1,Parent=button})
 		local state={color=button.BackgroundColor3,edgeColor=edge and edge.Color,edgeAlpha=edge and edge.Transparency,hover=false,held=false}
@@ -12665,7 +12684,7 @@ do
 			local over=active and state.hover
 			local color=state.color
 			if pressed then color=color:Lerp(accent,0.15) elseif over then color=color:Lerp(accent,0.075) end
-			Ext.avatarVisualTween(scale,duration,{Scale=Prefs.reduceMotion and 1 or (pressed and 0.97 or 1)})
+			Ext.avatarVisualTween(scale,duration,{Scale=(Prefs.reduceMotion or stableHitbox) and 1 or (pressed and 0.97 or 1)})
 			Ext.avatarVisualTween(button,duration,{BackgroundColor3=color})
 			if edge then
 				Ext.avatarVisualTween(edge,duration,{Color=(pressed or over) and state.edgeColor:Lerp(accent,0.40) or state.edgeColor,
@@ -14295,7 +14314,7 @@ Ext.run(function()
 			RunService:BindToRenderStep(beforeName,Enum.RenderPriority.Camera.Value-1,restoreFrame)
 			RunService:BindToRenderStep(afterName,Enum.RenderPriority.Camera.Value+1,function(dt)
 				local cam=Workspace.CurrentCamera
-				if free.session or not nativeCamera(cam) or GuiService.MenuIsOpen or G.isOpen then
+				if free.session or not nativeCamera(cam) or GuiService.MenuIsOpen then
 					filter.pose=nil; filter.cam=nil; return
 				end
 				local raw=cam.CFrame
@@ -14352,6 +14371,26 @@ Ext.run(function()
 			if view.original and LocalPlayer.CameraMode==view.applied then LocalPlayer.CameraMode=view.original end
 			table.clear(view)
 		end
+		local nativeConnections={}
+		local function refreshNative()
+			if Destroyed or free.session or not nativeCamera(Workspace.CurrentCamera) then return end
+			if Active.vis_cam_offset then applyOffset() end
+			if Active.vis_cam_view then applyView() end
+		end
+		local function watchNativeCamera()
+			for _,c in ipairs(nativeConnections) do c:Disconnect() end
+			table.clear(nativeConnections)
+			local cam=Workspace.CurrentCamera
+			if cam then
+				for _,prop in ipairs({"CameraType","CameraSubject"}) do
+					local c=cam:GetPropertyChangedSignal(prop):Connect(function() task.defer(refreshNative) end)
+					table.insert(nativeConnections,c); track(c)
+				end
+			end
+			task.defer(refreshNative)
+		end
+		track(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchNativeCamera))
+		watchNativeCamera()
 		Ext.freecamCaptureSession = function() return free.session end
 		local CAS = game:GetService("ContextActionService")
 		local actionName = "SillyHubAuthorizedFreecam"
@@ -14615,7 +14654,6 @@ Ext.run(function()
 				local ok,result,reason=pcall(begin)
 				if not ok or result~=true then
 					stop()
-					task.defer(function() if Active.vis_freecam and not free.session then turnOff() end end)
 					return false,ok and reason or tostring(result)
 				end
 				return true
@@ -14663,7 +14701,7 @@ Ext.run(function()
 			frame.Name="CameraCard_"..id; frame.ClipsDescendants=false
 			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
 				Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headH-8),Parent=frame},{corner(14)})
-			Ext.avatarFeedback(header,accent)
+			Ext.avatarFeedback(header,accent,true)
 			local tileSize=touch and 44 or 42
 			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headH-8-tileSize)/2)),
 				Size=UDim2.fromOffset(tileSize,tileSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(12)})
@@ -14702,11 +14740,18 @@ Ext.run(function()
 				if id=="vis_freecam" and v and (not allowed() or not Workspace.CurrentCamera or Workspace.CurrentCamera.CameraType==Enum.CameraType.Scriptable) then
 					api.Set(false); toast(T(not allowed() and "Câmera livre indisponível neste jogo." or "A câmera já está sob controle do jogo."),C.Warn); return
 				end
-				paint(v); setOptions({[id]=v})
+				local ok,err=pcall(setOptions,{[id]=v})
+				if not ok then warn("[Silly Hub / Câmera] "..tostring(err)) end
+				api.Set(Active[id]==true)
+				if v and not Active[id] then
+					local stat=G.Stat[id]
+					local message=stat and (stat.err or stat.why) or nil
+					toast(T(opt.blockedText or "Não funcionou aqui")..(message and message~="" and (" · "..string.sub(tostring(message),1,75)) or ""),C.Warn)
+				end
 			end
 			header.Activated:Connect(function()
 				if locked then toast(T(opt.blockedText or "Indisponível neste executor/versão do Roblox"),C.Warn); return end
-				sw.Toggle()
+				sw.onChange(not (Active[id]==true))
 			end)
 			local choicesHost,choiceButtons
 			if opt.choices then
@@ -14722,7 +14767,11 @@ Ext.run(function()
 						b.TextColor3=selected and C.Black or C.Text
 					end
 					if changed and not silent then
-						opt.choiceIndex=i; if opt.onChoice then opt.onChoice(opt.choices[i]) end
+						opt.choiceIndex=i
+						if opt.onChoice then
+							local ok,err=pcall(opt.onChoice,opt.choices[i])
+							if not ok then warn("[Silly Hub / Câmera] "..tostring(err)); toast(T("Não funcionou aqui"),C.Warn) end
+						end
 						if scheduleSave then scheduleSave() end
 					end
 				end
@@ -14734,7 +14783,7 @@ Ext.run(function()
 					local button=make("TextButton",{Text=opt.fmt(v),Font=F.Bold,TextSize=touch and 14 or 13,
 						TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=choicesHost},
 						{corner(10),stroke(C.Stroke,1,0.32)})
-					Ext.avatarFeedback(button,accent); choiceButtons[j]=button
+					Ext.avatarFeedback(button,accent,true); choiceButtons[j]=button
 					button.Activated:Connect(function() if not picker.locked then picker.Set(j) end end)
 				end
 				api.stepper=picker; opt.stepper=picker; picker.Set(picker.index,true)
@@ -17867,16 +17916,25 @@ Ext.run(function()
 	})
 	local CHANGELOG = {
 		{ v = "1.2", items = {
+			"Temas: galeria de paletas com miniaturas, destaque do tema ativo, cores adaptadas por página e transição de troca de tema.",
+			"Scripts — Universal: seis subabas com cabeçalhos compactos, ícones próprios, cartões reorganizados e layout para PC e celular.",
+			"ESP: novo nome da antiga subaba Visual do Universal; cartões, controles de cor e opacidade reorganizados. A aba Visual da barra lateral mantém seu nome.",
+			"Movement: cartões de velocidade, voo e outros controles reorganizados, com seletores e ícones adaptados ao tema.",
+			"Skin Changer: catálogo de acessórios com miniaturas oficiais, seleção independente e preview 3D com rotação horizontal e zoom.",
+			"Skin Cloner: seleção de jogadores, captura cosmética, preview 3D e reaplicação após respawn, com restauração da aparência-base.",
+			"Animations: galeria de pacotes de animação, preview 3D e reaplicação do pacote selecionado após respawn.",
+			"Câmera: redesign com ícones próprios, seletores de FOV e zoom, Freecam, suavização, deslocamento, perspectiva e redução de tremores.",
+			"Freecam: controles de mouse e teclado, joystick analógico no celular, inércia ajustável e modo foto Cinema manual com restauração das configurações.",
 			"Janela real com recorte progressivo, fontes em tamanho fixo e transição reversível sem elasticidade.",
 			"Arraste da janela pela logo e pelas áreas livres dos cabeçalhos; câmera e controles do jogo livres fora do painel.",
 			"Inicialização em fatias cooperativas, diagnóstico de tempo no console e abertura única com expansão a partir da logo e revelação de textos.",
 			"Prévia das skins: poses ao vivo nos dois painéis, raiz centralizada e contato com a plataforma sem deslocamento acumulado.",
+			"Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria.",
+			"Cabeçalhos compactos de Desempenho a Scripts, com mais espaço para o conteúdo no PC e celular; Home e Universal preservados.",
+			"Cabeçalhos: ícones da navegação reaproveitados e seis subabas Universal com altura compacta fixa no PC e celular.",
 			"Skin Changer: nove acessórios originais, miniaturas oficiais e carregamento sob demanda.",
 			"Skin Cloner: cabeças e rostos em malha, acessórios legados e captura completa; Headless reconhece acessórios que cobrem a cabeça.",
 			"Skins clonadas preservadas após respawn; previews com idle isolado e sem plataforma.",
-			"Skin Changer e Skin Cloner: aparência-base e modificações independentes; cada reset atua somente na sua categoria.",
-			"Cabeçalhos compactos de Desempenho a Scripts, com mais espaço para o conteúdo no PC e celular; Home e Universal preservados.",
-			"Cabeçalhos: ícones da navegação reaproveitados e cinco subabas Universal com altura compacta fixa no PC e celular.",
 			"Skin Changer: miniatura oficial do Headless Horseman; preview com rotação, zoom e poses ao vivo no Skin Cloner.",
 			"Skin Changer e Skin Cloner: novo palco 3D, cartões e ícones aprovados.",
 			"Arte real do Headless Horseman e clonagem cosmética local com restauração de roupas e acessórios.",
