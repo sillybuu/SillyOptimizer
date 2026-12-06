@@ -7112,7 +7112,7 @@ local TABS = {
 	{ id = "universal", name = "Universal", kicker = "UNIVERSAL", accent = C.Peach,
 	  title = "Universal", sub = "Opções para qualquer jogo" },
 	{ id = "murder", name = "MM2", kicker = "MM2", accent = C.Peach,
-	  title = "MM2", sub = "Configurações visuais" },
+	  title = "MM2", sub = "" },
 }
 G.settingsIds = {"config", "profiles", "fab", "compat", "system"}
 G.settingsIndex = {}
@@ -7362,7 +7362,7 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local grouped = #group.subs > 1
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
 	local bodyY = G.SUB_Y
-	if tab.id=="universal" then
+	if tab.id=="universal" or tab.id=="murder" then
 		bodyY=G.universalBodyY
 	elseif hasFooterSubbar then
 		bodyY=G.settingsBarY+G.settingsBarH+8
@@ -8249,7 +8249,7 @@ Ext.run(function()
 		if tab.id ~= "home" then
 			local top = #group.subs > 1 and G.SUB_Y or G.SUBBAR_TOP
 			local bottom = body.Position.Y.Offset
-			if tab.id == "universal" then bottom = G.universalBarY
+			if tab.id == "universal" or tab.id == "murder" then bottom = G.universalBarY
 			elseif G.settingsIndex[tab.id] then bottom = G.settingsBarY end
 			addHandle(page, 0, top, bottom - top)
 		end
@@ -10266,11 +10266,13 @@ function Ext.slider(parent, cfg, accent)
 	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
 	local touch = Env.touch
 	local buttonSize = touch and 44 or 34
-	local controlY = touch and 25 or 22
+	local controlY = cfg.hideLabel and 4 or (touch and 25 or 22)
 	local fieldWidth = touch and 62 or 62
 	local controlsWidth = fieldWidth + buttonSize * 2 + 18
-	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, touch and 80 or 64), BackgroundTransparency = 1, Parent = parent })
-	text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, cfg.hideLabel and (touch and 60 or 50) or (touch and 80 or 64)), BackgroundTransparency = 1, Parent = parent })
+	if not cfg.hideLabel then
+		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
+	end
 	local box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -(buttonSize * 2 + 12), 0, controlY),
@@ -10323,7 +10325,7 @@ function Ext.slider(parent, cfg, accent)
 	end
 
 	-- Conexões globais existem apenas durante uma interação do slider.
-	local drag, hold, changed, ended, focusLost
+	local drag, hold, changed, ended, focusLost, inputState, pageVisibility
 	local captureToken={}
 	local function releaseCapture()
 		if Ext._sliderCapture==captureToken then Ext._sliderCapture=nil end
@@ -10337,6 +10339,8 @@ function Ext.slider(parent, cfg, accent)
 		if changed then changed:Disconnect(); changed=nil end
 		if ended then ended:Disconnect(); ended=nil end
 		if focusLost then focusLost:Disconnect(); focusLost=nil end
+		if inputState then inputState:Disconnect(); inputState=nil end
+		if pageVisibility then pageVisibility:Disconnect(); pageVisibility=nil end
 		if not drag and not hold then releaseCapture() end
 	end
 	local function stopDrag()
@@ -10361,6 +10365,15 @@ function Ext.slider(parent, cfg, accent)
 	end
 	local function listen()
 		if ended then return end
+		local owner=(drag or hold).input
+		if cfg.visibilityRoot then
+			inputState=owner:GetPropertyChangedSignal("UserInputState"):Connect(function()
+				if owner.UserInputState==Enum.UserInputState.End or owner.UserInputState==Enum.UserInputState.Cancel then cancelInteraction() end
+			end)
+			pageVisibility=cfg.visibilityRoot:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not cfg.visibilityRoot.Visible then cancelInteraction() end
+			end)
+		end
 		changed=UserInputService.InputChanged:Connect(function(input)
 			local d=drag
 			if not d then return end
@@ -19314,10 +19327,11 @@ Ext.run(function()
 end)
 
 --------------------------------------------------------------------------
--- ABA MM2 · ESP (configuração visual independente, sem rastreamento)
+-- ABA MM2 · ESP
 --------------------------------------------------------------------------
 Ext.run(function()
 	local tab, body = TABS[G.TI.murder], G.Bodies[G.TI.murder]
+	local page = G.Pages[G.TI.murder]
 	local A, touch = tab.accent, Env.touch
 	local palette = {rgb(255,25,48),rgb(255,102,0),rgb(255,206,0),rgb(0,220,65),rgb(0,222,238),rgb(22,78,255),rgb(153,28,255),rgb(255,48,180),rgb(255,255,255)}
 	local definitions = {
@@ -19331,62 +19345,129 @@ Ext.run(function()
 	local state = {}
 	Ext.mm2Visual = state
 	local function save() if scheduleSave then scheduleSave() end end
-	local nav = Ext.card(body,1,touch and 52 or 44)
-	nav.BackgroundColor3=C.Surface
-	local selected=make("Frame",{Position=UDim2.fromOffset(5,5),Size=UDim2.fromOffset(touch and 138 or 122,touch and 42 or 34),BackgroundColor3=C.Surface2:Lerp(A,0.22),BorderSizePixel=0,Parent=nav},{corner(10),stroke(A,1,0.25)})
-	local eye=make("Frame",{Position=UDim2.fromOffset(12,0),Size=UDim2.new(0,28,1,0),BackgroundTransparency=1,Parent=selected})
-	if not Ext.icon(eye,"eye",22,A) then text({Text="ESP",TextColor3=A,TextSize=12,Size=UDim2.fromScale(1,1),Parent=eye}) end
-	text({Text="ESP",Font=F.Bold,TextSize=16,Position=UDim2.fromOffset(45,0),Size=UDim2.new(1,-45,1,0),Parent=selected})
-	local notice=Ext.card(body,2,touch and 56 or 40)
-	notice.BackgroundColor3=C.Surface:Lerp(A,0.07)
-	text({Text="ESP do MM2  ·  Configuração visual, sem rastreamento no jogo.",Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Sub,TextWrapped=true,Position=UDim2.fromOffset(12,0),Size=UDim2.new(1,-24,1,0),Parent=notice})
-	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=3,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
+	body.Active=true
+	local nav
+	nav=Ext.subBar({
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"}},
+		height=G.universalBarH,
+		itemW=touch and 184 or 174,
+		compactWidth=touch and 54 or 56,
+		activeWidth=touch and 156 or 150,
+		labelStart=48,labeledIconX=25,accent=A,parent=page,
+		position=UDim2.fromOffset(20,G.universalBarY),visible=true,
+		onChange=function(k) nav.Set(k) end,
+	})
+	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 	local cards={}
+	local headerH=touch and 62 or 54
+	local tileSize=touch and 46 or 40
+	local toggleH=touch and 44 or 32
+	local sliderH=touch and 60 or 50
+	local effectH=toggleH+sliderH
+	local paletteY=headerH+24
+	local pendingApply=false
+	local function changed()
+		-- Uma atualização visual por ciclo, sem repetir trabalho durante a construção.
+		if Ext.mm2Apply and not pendingApply then
+			pendingApply=true
+			task.defer(function()
+				pendingApply=false
+				if not Destroyed and Ext.mm2Apply then Ext.mm2Apply() end
+			end)
+		end
+		save()
+	end
+	local function number(v,fallback,lo,hi)
+		if type(v)~="number" or v~=v then return fallback end
+		return math.clamp(math.floor(v+0.5),lo,hi)
+	end
+	local function updateLegacy(cfg)
+		cfg.opacity=math.max(cfg.fillEnabled and cfg.fillOpacity or 0,cfg.outlineEnabled and cfg.outlineOpacity or 0)
+	end
 	for i,def in ipairs(definitions) do
 		local prior=type(saved)=="table" and saved[def.key] or nil
-		local cfg={enabled=false,color=def.color,opacity=def.opacity}
-		if type(prior)=="table" then
-			cfg.enabled=prior.enabled==true
-			if type(prior.color)=="number" and prior.color==prior.color then cfg.color=math.clamp(math.floor(prior.color+0.5),1,#palette) end
-			if type(prior.opacity)=="number" and prior.opacity==prior.opacity then cfg.opacity=math.clamp(math.floor(prior.opacity+0.5),0,100) end
-		end
+		if type(prior)~="table" then prior={} end
+		local oldOpacity=number(prior.opacity,def.opacity,0,100)
+		local cfg={enabled=prior.enabled==true,color=number(prior.color,def.color,1,#palette),
+			fillEnabled=prior.fillEnabled~=false,
+			outlineEnabled=prior.outlineEnabled==true or (prior.outlineEnabled==nil and def.key~="coin"),
+			fillOpacity=number(prior.fillOpacity,def.key=="coin" and oldOpacity or math.floor(oldOpacity*0.25+0.5),0,100),
+			outlineOpacity=number(prior.outlineOpacity,oldOpacity,0,100)}
+		updateLegacy(cfg)
 		state[def.key]=cfg
 		local frame,edge=Ext.card(panel,i,1)
-		frame.BackgroundColor3=C.Surface:Lerp(C.Bg,0.12)
-		local tile=make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.fromOffset(54,54),BackgroundTransparency=1,Parent=frame})
-		if not Ext.icon(tile,"mm2_tile_"..def.key,54,Color3.new(1,1,1)) then
-			tile.BackgroundTransparency=0; tile.BackgroundColor3=C.Surface2; corner(12).Parent=tile
-			text({Text=def.title:sub(5,5),Font=F.Heavy,TextSize=24,TextColor3=palette[def.color],TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=tile})
+		frame.ClipsDescendants=false
+		local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=frame},{corner(14)})
+		Ext.avatarFeedback(header,A,true)
+		local tile=make("Frame",{Position=UDim2.fromOffset(8,math.floor((headerH-8-tileSize)/2)),Size=UDim2.fromOffset(tileSize,tileSize),BackgroundTransparency=1,Parent=header})
+		if not Ext.icon(tile,"mm2_tile_"..def.key,tileSize,Color3.new(1,1,1)) then
+			tile.BackgroundTransparency=0; tile.BackgroundColor3=C.Surface2; corner(10).Parent=tile
+			text({Text=def.title:sub(5,5),Font=F.Heavy,TextSize=20,TextColor3=palette[def.color],TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=tile})
 		end
-		text({Text=def.title,Font=F.Heavy,TextSize=touch and 18 or 17,Position=UDim2.fromOffset(78,11),Size=UDim2.new(1,-160,0,25),TextTruncate=Enum.TextTruncate.AtEnd,Parent=frame})
-		text({Text=def.desc,Font=F.Reg,TextColor3=C.Sub,TextSize=13,Position=UDim2.fromOffset(78,36),Size=UDim2.new(1,-160,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=frame})
-		local switchRow=make("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,4,0,12),Size=UDim2.fromOffset(80,48),BackgroundTransparency=1,Parent=frame})
-		local sw=Switch(switchRow,A,cfg.enabled,true)
-		local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=5,Parent=switchRow})
-		local colorLabel=text({Text="Cor",Font=F.Semi,TextSize=14,Position=UDim2.fromOffset(12,72),Size=UDim2.fromOffset(64,20),Parent=frame})
-		local swatches=make("Frame",{Position=UDim2.fromOffset(12,96),Size=UDim2.new(1,-24,0,40),BackgroundTransparency=1,Parent=frame})
+		local tx=tileSize+18
+		text({Text=def.title,Font=F.Bold,TextSize=touch and 16 or 16,Position=UDim2.fromOffset(tx,4),Size=UDim2.new(1,-tx-72,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Text=def.desc,Font=F.Reg,TextColor3=C.Sub,TextSize=12,Position=UDim2.fromOffset(tx,26),Size=UDim2.new(1,-tx-72,0,17),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		local sw=Switch(header,A,cfg.enabled,true)
+		sw.frame.Position=UDim2.new(1,-10,0.5,0)
+		text({Text="Cor",Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Sub,Position=UDim2.fromOffset(12,headerH+2),Size=UDim2.fromOffset(64,20),Parent=frame})
+		local swatches=make("Frame",{Position=UDim2.fromOffset(12,paletteY),Size=UDim2.new(1,-24,0,1),BackgroundTransparency=1,Parent=frame})
 		local buttons={}
-		local opacityHolder=make("Frame",{Position=UDim2.fromOffset(12,148),Size=UDim2.new(1,-24,0,touch and 80 or 64),BackgroundTransparency=1,Parent=frame})
-		local sample=make("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,72),Size=UDim2.fromOffset(44,18),BackgroundColor3=palette[cfg.color],BorderSizePixel=0,Parent=frame},{corner(5),stroke(C.Stroke,1,0.25)})
+		local sample=make("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,headerH+3),Size=UDim2.fromOffset(44,17),BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=frame},{corner(5),stroke(C.Stroke,1,0.25)})
+		local sampleFill=make("Frame",{Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),BackgroundColor3=palette[cfg.color],BorderSizePixel=0,Parent=sample},{corner(4)})
+		local sampleOutline=stroke(palette[cfg.color],1.5,0); sampleOutline.Parent=sampleFill
+		local lastOn,lastColor
 		local function paint()
-			sample.BackgroundColor3=palette[cfg.color]; sample.BackgroundTransparency=1-cfg.opacity/100
-			if edge then edge.Color=cfg.enabled and palette[cfg.color] or C.Stroke; edge.Transparency=cfg.enabled and 0.25 or 0.18 end
-			for j,b in ipairs(buttons) do b.mark.Visible=j==cfg.color; b.edge.Color=j==cfg.color and C.White or C.Stroke; b.edge.Thickness=j==cfg.color and 2 or 1; b.edge.Transparency=j==cfg.color and 0 or 0.65 end
-			if Ext.mm2Apply then Ext.mm2Apply() end
+			local color=palette[cfg.color]
+			sampleFill.BackgroundColor3=color
+			sampleFill.BackgroundTransparency=cfg.fillEnabled and (1-cfg.fillOpacity/100) or 1
+			sampleOutline.Color=color
+			sampleOutline.Transparency=cfg.outlineEnabled and (1-cfg.outlineOpacity/100) or 1
+			if lastOn~=cfg.enabled then
+				lastOn=cfg.enabled
+				local base=cfg.enabled and C.Surface:Lerp(A,0.09) or C.Surface
+				Ext.avatarVisualTween(frame,0.18,{BackgroundColor3=base})
+				if edge then Ext.avatarVisualTween(edge,0.18,{Color=cfg.enabled and A or C.Stroke,Transparency=cfg.enabled and 0.18 or 0.12}) end
+				Ext.avatarFeedbackState(header,base)
+			end
+			if lastColor~=cfg.color then
+				lastColor=cfg.color
+				for j,b in ipairs(buttons) do
+					local selected=j==cfg.color
+					b.mark.Visible=selected; b.edge.Color=selected and C.White or C.Stroke
+					b.edge.Thickness=selected and 2 or 1; b.edge.Transparency=selected and 0 or 0.65
+				end
+			end
+		end
+		local function commit()
+			updateLegacy(cfg); paint(); changed()
 		end
 		for j,color in ipairs(palette) do
+			local index=j
 			local b=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=color,BorderSizePixel=0,Parent=swatches},{corner(8)})
 			local border=stroke(C.Stroke,1,0.65); border.Parent=b
-			local mark=text({Text="✓",Font=F.Heavy,TextSize=19,TextColor3=(j==3 or j==5 or j==9) and Color3.new(0,0,0) or Color3.new(1,1,1),TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=b})
+			local mark=text({Text="✓",Font=F.Heavy,TextSize=17,TextColor3=(j==3 or j==5 or j==9) and C.Black or C.White,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=b})
 			buttons[j]={button=b,edge=border,mark=mark}
-			b.Activated:Connect(function() cfg.color=j; paint(); save() end)
+			b.Activated:Connect(function() if cfg.color~=index then cfg.color=index; commit() end end)
 		end
-		local slider=Ext.slider(opacityHolder,{label="Opacidade (%)",min=0,max=100,step=1,value=cfg.opacity,scroller=body,onChange=function(v) cfg.opacity=v; paint(); save() end},A)
-		slider.SetActive(true)
-		sw.onChange=function(v) cfg.enabled=v; paint(); save() end
-		hit.Activated:Connect(function() sw.Toggle() end)
+		local function effectBlock(caption,enabledKey,opacityKey)
+			local holder=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,-24,0,effectH),Parent=frame})
+			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BackgroundTransparency=0.42,BorderSizePixel=0,Size=UDim2.new(1,0,0,toggleH),Parent=holder},{corner(9)})
+			text({Text=caption.." · Opacidade (%)",Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Text,Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-76,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+			local effectSwitch=Switch(row,A,cfg[enabledKey],true)
+			effectSwitch.frame.Position=UDim2.new(1,-7,0.5,0)
+			local sliderHolder=make("Frame",{Position=UDim2.fromOffset(0,toggleH),Size=UDim2.new(1,0,0,sliderH),BackgroundTransparency=1,Parent=holder})
+			local slider=Ext.slider(sliderHolder,{hideLabel=true,min=0,max=100,step=1,value=cfg[opacityKey],scroller=body,visibilityRoot=page,onChange=function(v) cfg[opacityKey]=v; commit() end},A)
+			slider.SetActive(cfg[enabledKey])
+			effectSwitch.onChange=function(v) cfg[enabledKey]=v; slider.SetActive(v); commit() end
+			row.Activated:Connect(function() effectSwitch.Toggle() end)
+			return holder
+		end
+		local fillHolder=effectBlock("Highlight","fillEnabled","fillOpacity")
+		local outlineHolder=effectBlock("Outline","outlineEnabled","outlineOpacity")
+		sw.onChange=function(v) cfg.enabled=v; commit() end
+		header.Activated:Connect(function() sw.Toggle() end)
 		paint()
-		cards[i]={frame=frame,swatches=swatches,buttons=buttons,opacityHolder=opacityHolder}
+		cards[i]={frame=frame,swatches=swatches,buttons=buttons,fillHolder=fillHolder,outlineHolder=outlineHolder}
 	end
 
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
@@ -19405,8 +19486,8 @@ Ext.run(function()
 		local color = palette[cfg.color]
 		hl.FillColor = color
 		hl.OutlineColor = color
-		hl.FillTransparency = 1 - cfg.opacity / 100 * 0.25
-		hl.OutlineTransparency = 1 - cfg.opacity / 100
+		hl.FillTransparency = cfg.fillEnabled and (1-cfg.fillOpacity/100) or 1
+		hl.OutlineTransparency = cfg.outlineEnabled and (1-cfg.outlineOpacity/100) or 1
 	end
 	local function findTool(player, name)
 		local char = player.Character
@@ -19548,7 +19629,7 @@ Ext.run(function()
 		label.TextColor3 = palette[cfg.color]
 		label.TextTransparency = 1 - cfg.opacity / 100
 		label.TextStrokeColor3 = Color3.new(0, 0, 0)
-		label.TextStrokeTransparency = 0.2
+		label.TextStrokeTransparency = cfg.opacity>0 and 0.2 or 1
 		label.Parent = bb
 		local e = {highlight = hl, billboard = bb, label = label, conns = {}}
 		gunEntries[inst] = e
@@ -19581,6 +19662,7 @@ Ext.run(function()
 				style(e.highlight, cfg)
 				e.label.TextColor3 = palette[cfg.color]
 				e.label.TextTransparency = 1 - cfg.opacity / 100
+				e.label.TextStrokeTransparency = cfg.opacity>0 and 0.2 or 1
 			end
 		elseif gunScanned then
 			gunScanned = false
@@ -19588,10 +19670,75 @@ Ext.run(function()
 		end
 	end
 
+	-- ESP das moedas (Coin): caixa 3D por moeda (adornment, não conta no limite de Highlights)
+	local COIN_NAME = "Coin_Server" -- NÃO VERIFICADO nesta build: nome da moeda vem de memória, confirme no Dex
+	local coinEntries, coinScanned = {}, false
+	local function removeCoin(part)
+		local e = coinEntries[part]
+		if not e then return end
+		coinEntries[part] = nil
+		clear(e.conns)
+		e.box:Destroy()
+		if e.outline then e.outline:Destroy() end
+	end
+	local function styleCoin(e, cfg)
+		local color=palette[cfg.color]
+		e.box.Color3=color
+		e.box.Transparency=1-cfg.fillOpacity/100
+		e.box.Visible=cfg.fillEnabled and cfg.fillOpacity>0
+		if cfg.outlineEnabled and cfg.outlineOpacity>0 then
+			if not e.outline then
+				local outline=Instance.new("SelectionBox")
+				outline.Name="CoinOutline"
+				outline.Adornee=e.box.Adornee
+				outline.SurfaceTransparency=1
+				outline.LineThickness=0.03
+				outline.Parent=espFolder
+				e.outline=outline
+			end
+			e.outline.Color3=color
+			e.outline.Transparency=1-cfg.outlineOpacity/100
+		elseif e.outline then
+			e.outline:Destroy(); e.outline=nil
+		end
+	end
+	local function addCoin(part)
+		if coinEntries[part] or not part:IsA("BasePart") then return end
+		local box = Instance.new("BoxHandleAdornment")
+		box.Name = "Coin"
+		box.Adornee = part
+		box.Size = part.Size + Vector3.new(0.4, 0.4, 0.4)
+		box.AlwaysOnTop = true
+		box.ZIndex = 1
+		box.Parent = espFolder
+		local e = {box = box, conns = {}}
+		coinEntries[part] = e
+		styleCoin(e, state.coin)
+		table.insert(e.conns, part.AncestryChanged:Connect(function()
+			if not part:IsDescendantOf(Workspace) then removeCoin(part) end
+		end))
+	end
+	local function applyCoin()
+		local cfg = state.coin
+		if cfg.enabled then
+			if not coinScanned then
+				coinScanned = true
+				for _, d in ipairs(Workspace:GetDescendants()) do
+					if d.Name == COIN_NAME and d:IsA("BasePart") then addCoin(d) end
+				end
+			end
+			for _, e in pairs(coinEntries) do styleCoin(e, cfg) end
+		elseif coinScanned then
+			coinScanned = false
+			for part in pairs(coinEntries) do removeCoin(part) end
+		end
+	end
+
 	local function applyAll()
 		if not running then return end
 		for player in pairs(entries) do refresh(player) end
 		applyGun()
+		applyCoin()
 	end
 	Ext.mm2Apply = applyAll
 	Ext.mm2Destroy = function()
@@ -19599,6 +19746,7 @@ Ext.run(function()
 		Ext.mm2Apply = nil
 		for player in pairs(entries) do removePlayer(player) end
 		for inst in pairs(gunEntries) do removeGun(inst) end
+		for part in pairs(coinEntries) do removeCoin(part) end
 		espFolder:Destroy()
 	end
 
@@ -19606,6 +19754,7 @@ Ext.run(function()
 	track(Players.PlayerRemoving:Connect(removePlayer))
 	for _, p in ipairs(Players:GetPlayers()) do addPlayer(p) end
 	track(Workspace.DescendantAdded:Connect(function(d)
+		if coinScanned and state.coin.enabled and d.Name == COIN_NAME then addCoin(d) end
 		if not (gunScanned and state.gun.enabled) then return end
 		local n = d.Name
 		if (n == DROPPED_GUN or n == SHERIFF_TOOL) and isDroppedGun(d) then addGun(d) end
@@ -19634,17 +19783,25 @@ Ext.run(function()
 			local chipGap=5; local minChip=touch and 44 or 28
 			local cols=math.max(1,math.min(9,math.floor((inner+chipGap)/(minChip+chipGap))))
 			if cols<9 and cols>=5 then cols=5 end
-			local chipW=(inner-(cols-1)*chipGap)/cols
-			local chipH=touch and 44 or 34
+			local chipW=math.max(1,(inner-(cols-1)*chipGap)/cols)
+			local chipH=touch and 44 or 30
 			local paletteH=math.ceil(9/cols)*(chipH+chipGap)-chipGap
 			for j,b in ipairs(c.buttons) do
 				b.button.Position=UDim2.fromOffset(((j-1)%cols)*(chipW+chipGap),math.floor((j-1)/cols)*(chipH+chipGap))
 				b.button.Size=UDim2.fromOffset(chipW,chipH)
 			end
 			c.swatches.Size=UDim2.new(1,-24,0,paletteH)
-			local opY=96+paletteH+10
-			c.opacityHolder.Position=UDim2.fromOffset(12,opY)
-			local h=opY+(touch and 80 or 64)+10
+			local opY=paletteY+paletteH+8
+			local inline=not touch and inner>=640
+			if inline then
+				local ew=(inner-gap)/2
+				c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.fromOffset(ew,effectH)
+				c.outlineHolder.Position=UDim2.fromOffset(12+ew+gap,opY); c.outlineHolder.Size=UDim2.fromOffset(ew,effectH)
+			else
+				c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.new(1,-24,0,effectH)
+				c.outlineHolder.Position=UDim2.fromOffset(12,opY+effectH+6); c.outlineHolder.Size=UDim2.new(1,-24,0,effectH)
+			end
+			local h=opY+(inline and effectH or 2*effectH+6)+8
 			c.frame.Position=UDim2.fromOffset(half and (i%2==0 and w+gap or 0) or 0,y)
 			c.frame.Size=UDim2.fromOffset(w,h)
 			rowHeight=math.max(rowHeight,h)
