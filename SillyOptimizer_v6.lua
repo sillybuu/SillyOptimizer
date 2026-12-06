@@ -14367,6 +14367,31 @@ Ext.run(function()
 			return cam and (cam.CameraType==Enum.CameraType.Custom
 				or cam.CameraType==Enum.CameraType.Follow or cam.CameraType==Enum.CameraType.Orbital)
 		end
+		local viewMouseStep="SillyHubPerspectiveMouseTransition"
+		local function cancelViewMouseTransition()
+			if view.mousePending then
+				view.mousePending=false
+				RunService:UnbindFromRenderStep(viewMouseStep)
+			end
+		end
+		local function releaseViewMouse(cam)
+			-- One-shot transition: let the native camera process the new zoom/mode
+			-- first. Never keep overriding its normal drag or Shift Lock state.
+			cancelViewMouseTransition()
+			if touch or not UserInputService.MouseEnabled then return end
+			view.mousePending=true
+			RunService:BindToRenderStep(viewMouseStep,Enum.RenderPriority.Camera.Value+2,function()
+				cancelViewMouseTransition()
+				if Destroyed or free.session or not Active.vis_cam_view or tuning.perspective~=2
+					or Workspace.CurrentCamera~=cam or not viewCompatible(cam)
+					or LocalPlayer.CameraMode~=Enum.CameraMode.Classic then return end
+				if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox()
+					or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return end
+				if UserInputService.MouseBehavior==Enum.MouseBehavior.LockCenter then
+					UserInputService.MouseBehavior=Enum.MouseBehavior.Default
+				end
+			end)
+		end
 		local function releaseViewZoom()
 			-- Restore minimum first: Roblox clamps maximum to the current minimum.
 			if view.minApplied~=nil and LocalPlayer.CameraMinZoomDistance==view.minApplied then
@@ -14380,6 +14405,7 @@ Ext.run(function()
 			view.maxApplied=nil; view.maxOriginal=nil
 		end
 		local function restoreView()
+			cancelViewMouseTransition()
 			pcall(releaseViewZoom)
 			if view.original~=nil and LocalPlayer.CameraMode==view.applied then
 				pcall(function() LocalPlayer.CameraMode=view.original end)
@@ -14388,16 +14414,19 @@ Ext.run(function()
 		end
 		local function applyView()
 			if free.session then return true end
-			if not viewCompatible(Workspace.CurrentCamera) then return false,T("A câmera já está sob controle do jogo.") end
+			local cam=Workspace.CurrentCamera
+			if not viewCompatible(cam) then return false,T("A câmera já está sob controle do jogo.") end
 			local first=tuning.perspective==1
 			local desired=first and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
+			local enteringThird=not first and (view.applied~=desired or LocalPlayer.CameraMode~=desired or view.cam~=cam)
 			if view.original==nil or (view.applied~=nil and LocalPlayer.CameraMode~=view.applied) then
 				view.original=LocalPlayer.CameraMode
 			end
-			if first then releaseViewZoom() end
+			if first then
+				cancelViewMouseTransition()
+				releaseViewZoom()
+			end
 			view.applied=desired
-			LocalPlayer.CameraMode=desired
-			if LocalPlayer.CameraMode~=desired then return false,T("Este jogo controla a câmera") end
 			if not first then
 				local target=6
 				local max=LocalPlayer.CameraMaxZoomDistance
@@ -14415,6 +14444,12 @@ Ext.run(function()
 					if LocalPlayer.CameraMinZoomDistance<target then return false,T("Este jogo controla a câmera") end
 				end
 			end
+			-- Establish the third-person zoom bounds before notifying the native
+			-- controller of the CameraMode change, so it can exit first person.
+			LocalPlayer.CameraMode=desired
+			if LocalPlayer.CameraMode~=desired then return false,T("Este jogo controla a câmera") end
+			view.cam=cam
+			if enteringThird then releaseViewMouse(cam) end
 			return true
 		end
 		local function refreshView()
