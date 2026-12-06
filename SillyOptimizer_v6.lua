@@ -10320,10 +10320,20 @@ function Ext.slider(parent, cfg, accent)
 
 	-- Conexões globais existem apenas durante uma interação do slider.
 	local drag, hold, changed, ended, focusLost
+	local captureToken={}
+	local function releaseCapture()
+		if Ext._sliderCapture==captureToken then Ext._sliderCapture=nil end
+	end
+	local function acquireCapture()
+		if Ext._sliderCapture and Ext._sliderCapture~=captureToken then return false end
+		Ext._sliderCapture=captureToken
+		return true
+	end
 	local function disconnectInput()
 		if changed then changed:Disconnect(); changed=nil end
 		if ended then ended:Disconnect(); ended=nil end
 		if focusLost then focusLost:Disconnect(); focusLost=nil end
+		if not drag and not hold then releaseCapture() end
 	end
 	local function stopDrag()
 		if not drag then return end
@@ -10334,11 +10344,13 @@ function Ext.slider(parent, cfg, accent)
 		if holder.Parent and not Destroyed then
 			tween(knob,0.15,{BackgroundColor3=C.White})
 		end
+		if not hold then releaseCapture() end
 	end
 	local function cancelInteraction()
 		hold=nil
 		stopDrag()
 		disconnectInput()
+		releaseCapture()
 	end
 	local function sameInput(a,b)
 		return a==b or (a.UserInputType==Enum.UserInputType.MouseButton1 and b.UserInputType==Enum.UserInputType.MouseButton1)
@@ -10362,7 +10374,7 @@ function Ext.slider(parent, cfg, accent)
 		ended=UserInputService.InputEnded:Connect(function(input)
 			if drag and sameInput(drag.input,input) then stopDrag() end
 			if hold and sameInput(hold.input,input) then hold=nil end
-			if not drag and not hold then disconnectInput() end
+			if not drag and not hold then disconnectInput(); releaseCapture() end
 		end)
 		focusLost=UserInputService.WindowFocusReleased:Connect(cancelInteraction)
 	end
@@ -10377,7 +10389,7 @@ function Ext.slider(parent, cfg, accent)
 		end)
 	end
 	hit.InputBegan:Connect(function(input)
-		if not isPress(input) or drag or hold then return end
+		if not isPress(input) or drag or hold or not acquireCapture() then return end
 		local width=math.max(1,rail.AbsoluteSize.X)
 		local raw=min+math.clamp((input.Position.X-rail.AbsolutePosition.X)/width,0,1)*(max-min)
 		drag={input=input,x=input.Position.X,y=input.Position.Y,v=raw,raw=raw,fine=false,
@@ -10388,7 +10400,7 @@ function Ext.slider(parent, cfg, accent)
 	end)
 	local function bindHold(btn,dir)
 		btn.InputBegan:Connect(function(input)
-			if not isPress(input) or drag or hold then return end
+			if not isPress(input) or drag or hold or not acquireCapture() then return end
 			local ticket={input=input}
 			hold=ticket
 			listen()
@@ -14594,7 +14606,7 @@ Ext.run(function()
 		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
 	end)
 
-	-- AIM: protótipo de interface. Todos os valores ficam isolados da lógica do jogo.
+	-- AIM: interface reorganizada com foco em conforto no PC e mobile.
 	collect(3, function()
 		local touch,accent=Env.touch,A
 		local defaults={assist=false,precision=50,smooth=40,fov=120,showFov=true,color=1,opacity=80,thickness=2,activation=1,
@@ -14633,87 +14645,106 @@ Ext.run(function()
 				end
 			end
 		end
+		local function iconBubble(parent,pic,fallback,size,box,y)
+			local holder=make("Frame",{Position=UDim2.fromOffset(0,y or 0),Size=UDim2.fromOffset(box or 28,box or 28),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=parent},{corner(8),stroke(C.Stroke,1,0.3)})
+			icon(holder,pic,fallback,size or 18)
+			return holder
+		end
 		local panel=make("Frame",{Name="AimPreviewPage",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
-		local hero=Ext.card(panel,0,156)
-		hero.BackgroundColor3=C.Surface:Lerp(accent,0.07)
-		local tile=make("Frame",{Position=UDim2.fromOffset(14,15),Size=UDim2.fromOffset(48,48),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=hero},{corner(13)})
+		local hero=Ext.card(panel,0,touch and 104 or 92)
+		hero.BackgroundColor3=C.Surface:Lerp(accent,0.08)
+		local tile=make("Frame",{Position=UDim2.fromOffset(14,14),Size=UDim2.fromOffset(50,50),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=hero},{corner(14),stroke(C.Stroke,1,0.22)})
 		icon(tile,"aim_reticle","target",36)
-		text({Text="AIM",Font=F.Heavy,TextSize=24,Position=UDim2.fromOffset(74,13),Size=UDim2.new(0.65,-76,0,30),Parent=hero})
-		text({Text="Prévia de configuração",Font=F.Semi,TextSize=14,TextColor3=accent,Position=UDim2.fromOffset(74,46),Size=UDim2.new(0.65,-76,0,22),Parent=hero})
-		text({Text="Somente interface e prévia visual. Não controla a mira nem dispara no jogo.",TextSize=13,TextWrapped=true,TextColor3=C.Sub,TextYAlignment=Enum.TextYAlignment.Top,Position=UDim2.fromOffset(16,82),Size=UDim2.new(0.65,-28,0,60),Parent=hero})
-		local preview=make("Frame",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-12,0.5,0),Size=UDim2.new(0.35,-8,1,-24),BackgroundColor3=C.Bg,BorderSizePixel=0,ClipsDescendants=true,Parent=hero},{corner(13),stroke(C.Stroke,1,0.25)})
-		local circle=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(75,75),BackgroundTransparency=1,Parent=preview},{corner("full")})
-		local circleEdge=stroke(accent,2,0.2); circleEdge.Parent=circle
-		make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(4,4),BackgroundColor3=C.White,BorderSizePixel=0,Parent=preview},{corner("full")})
-		local fovLabel=text({Text="",Font=F.Bold,TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Center,Position=UDim2.new(0,0,1,-21),Size=UDim2.new(1,0,0,18),Parent=preview})
+		text({Text="AIM",Font=F.Heavy,TextSize=26,Position=UDim2.fromOffset(76,14),Size=UDim2.new(1,-156,0,30),Parent=hero})
+		text({Text="Aim Assist e Triggerbot organizados com ajustes centrais, preview do FOV no mesmo card e leitura melhor no PC e mobile.",TextSize=13,TextWrapped=true,TextColor3=C.Sub,TextYAlignment=Enum.TextYAlignment.Top,Position=UDim2.fromOffset(76,46),Size=UDim2.new(1,-172,0,touch and 44 or 32),Parent=hero})
+		local heroGhost=make("Frame",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-14,0.5,0),Size=UDim2.fromOffset(touch and 40 or 54,touch and 40 or 54),BackgroundTransparency=1,Parent=hero})
+		if not Ext.icon(heroGhost,"aim_reticle",touch and 40 or 54,accent) then Ext.icon(heroGhost,"target",touch and 40 or 54,accent) end
+		for _,child in ipairs(heroGhost:GetDescendants()) do if child:IsA("GuiObject") then child.BackgroundTransparency=0.35 end end
 		local palette={accent,C.White,rgb(110,230,165),rgb(105,178,255),rgb(255,105,130)}
 		local function group(name,pic,fallback)
 			local frame=Ext.card(panel,0,1)
-			local head=make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.fromOffset(35,35),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=frame},{corner(10)})
-			icon(head,pic,fallback,26)
-			text({Text=name,Font=F.Heavy,TextSize=17,Position=UDim2.fromOffset(57,10),Size=UDim2.new(1,-69,0,35),Parent=frame})
+			frame.BackgroundColor3=C.Surface:Lerp(accent,0.03)
+			local head=make("Frame",{Position=UDim2.fromOffset(12,12),Size=UDim2.fromOffset(36,36),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=frame},{corner(10),stroke(C.Stroke,1,0.25)})
+			icon(head,pic,fallback,24)
+			text({Text=name,Font=F.Heavy,TextSize=18,Position=UDim2.fromOffset(58,12),Size=UDim2.new(1,-70,0,24),Parent=frame})
+			make("Frame",{Position=UDim2.fromOffset(58,39),Size=UDim2.new(1,-70,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,BackgroundTransparency=0.55,Parent=frame})
 			local g={frame=frame,y=56}
 			function g.add(height)
 				local row=make("Frame",{Position=UDim2.fromOffset(12,g.y),Size=UDim2.new(1,-24,0,height),BackgroundTransparency=1,Parent=frame})
-				g.y=g.y+height+4
+				g.y=g.y+height+6
 				return row
 			end
-			function g.finish() g.height=g.y+8 end
+			function g.finish(pad) g.height=g.y+(pad or 8) end
 			return g
 		end
-		local function label(row,caption,w)
-			text({Text=caption,TextSize=touch and 15 or 13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-w,1,0),TextWrapped=true,Parent=row})
+		local function label(row,caption,w,pic,fallback,top)
+			iconBubble(row,pic,fallback,18,28,top or (touch and 9 or 4))
+			text({Text=caption,TextSize=touch and 15 or 13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-w-40,1,0),TextWrapped=true,Parent=row})
 		end
-		local function toggle(g,key,caption)
-			local row=g.add(touch and 46 or 36)
-			label(row,caption,76)
+		local function toggle(g,key,caption,pic,fallback)
+			local row=g.add(touch and 48 or 38)
+			label(row,caption,76,pic,fallback)
 			local sw=Switch(row,accent,state[key],true)
 			local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=5,Parent=row})
 			hit.Activated:Connect(function() sw.Toggle() end)
 			sw.onChange=function(v) change(key,v) end
 			rows[key]=function() sw.Set(state[key],true) end
 		end
-		local function slider(g,key,caption,min,max,step)
-			local row=g.add(touch and 84 or 68)
-			local api=Ext.slider(row,{label=caption,min=min,max=max,step=step,value=state[key],scroller=body,onChange=function(v) change(key,v) end},accent)
+		local function slider(g,key,caption,min,max,step,pic,fallback)
+			local row=g.add(touch and 88 or 72)
+			iconBubble(row,pic,fallback,18,28,0)
+			local holder=make("Frame",{Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,1,0),BackgroundTransparency=1,Parent=row})
+			local api=Ext.slider(holder,{label=caption,min=min,max=max,step=step,value=state[key],scroller=body,onChange=function(v) change(key,v) end},accent)
 			api.SetActive(true)
 			rows[key]=function() api.Set(state[key],true) end
 		end
-		local function choice(g,key,caption,values)
+		local function choice(g,key,caption,values,pic,fallback)
 			local row=g.add(touch and 48 or 40)
-			label(row,caption,164)
+			label(row,caption,164,pic,fallback)
 			local indices={}; for i=1,#values do indices[i]=i end
-			local api=Stepper(row,{choices=indices,index=state[key],width=156,fmt=function(v) return T(values[v]) end,onChange=function(v) change(key,v) end},accent,0)
+			local api=Stepper(row,{choices=indices,index=state[key],width=touch and 146 or 156,fmt=function(v) return T(values[v]) end,onChange=function(v) change(key,v) end},accent,0)
 			rows[key]=function() api.Set(state[key],true) end
 		end
-		local assist=group("Aim Assist · Prévia","aim_bullseye","target")
-		toggle(assist,"assist","Ativar na prévia")
-		slider(assist,"precision","Precisão (%)",0,100,1)
-		slider(assist,"smooth","Smooth (%)",0,100,1)
-		slider(assist,"fov","FOV (px)",30,300,1)
-		toggle(assist,"showFov","Mostrar FOV")
-		choice(assist,"color","Cor do FOV",{"Tema","Branco","Verde","Azul","Rosa"})
-		slider(assist,"opacity","Opacidade do FOV (%)",0,100,1)
-		slider(assist,"thickness","Espessura do FOV",1,6,1)
-		choice(assist,"activation","Ativação",{"Contínua","Manual"})
+		local assist=group("Aim Assist","aim_bullseye","target")
+		toggle(assist,"assist","Ativar","aim_bullseye","target")
+		slider(assist,"precision","Precisão (%)",0,100,1,"target","target")
+		slider(assist,"smooth","Smooth (%)",0,100,1,"wave","wave")
+		slider(assist,"fov","FOV (px)",30,300,1,"aim_fov","target")
+		local previewRow=assist.add(touch and 158 or 142)
+		iconBubble(previewRow,"aim_fov","target",18,28,0)
+		text({Text="Visual do FOV",Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,0,20),Parent=previewRow})
+		text({Text="Ajuste o FOV e veja o resultado sem sair do card.",TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(40,18),Size=UDim2.new(1,-40,0,18),Parent=previewRow})
+		local preview=make("Frame",{Position=UDim2.fromOffset(0,42),Size=UDim2.new(1,0,1,-42),BackgroundColor3=C.Bg,BorderSizePixel=0,ClipsDescendants=true,Parent=previewRow},{corner(12),stroke(C.Stroke,1,0.24)})
+		local previewGlow=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(0.72,0.72),BackgroundColor3=accent,BorderSizePixel=0,BackgroundTransparency=0.95,Parent=preview},{corner("full")})
+		local circle=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(75,75),BackgroundTransparency=1,Parent=preview},{corner("full")})
+		local circleEdge=stroke(accent,2,0.2); circleEdge.Parent=circle
+		make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.White,BorderSizePixel=0,Parent=preview},{corner("full")})
+		local fovLabel=text({Text="",Font=F.Bold,TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Center,Position=UDim2.new(0,0,1,-20),Size=UDim2.new(1,0,0,16),Parent=preview})
+		toggle(assist,"showFov","Mostrar FOV","eye","eye")
+		choice(assist,"color","Cor do FOV",{"Tema","Branco","Verde","Azul","Rosa"},"sparkle","spark")
+		slider(assist,"opacity","Opacidade do FOV (%)",0,100,1,"layers","layers")
+		slider(assist,"thickness","Espessura do FOV",1,6,1,"sliders","sliders")
+		choice(assist,"activation","Ativação",{"Contínua","Manual"},"layout","layout")
 		assist.finish()
-		local settings=group("Configuração · Prévia","aim_fov","sliders")
-		choice(settings,"target","Target",{"Crosshair","Distance"})
-		choice(settings,"lockOn","Lock On",{"Cabeça","Peito"})
-		toggle(settings,"visibleOnly","Visible Only")
-		toggle(settings,"teamCheck","Team Check")
-		toggle(settings,"prediction","Prediction")
+		local settings=group("Configuração","aim_reticle","target")
+		choice(settings,"target","Target",{"Crosshair","Distance"},"target","target")
+		choice(settings,"lockOn","Lock On",{"Cabeça","Peito"},"aim_reticle","target")
+		toggle(settings,"visibleOnly","Visible Only","eye","eye")
+		toggle(settings,"teamCheck","Team Check","users","users")
+		toggle(settings,"prediction","Prediction","wave","wave")
 		settings.finish()
-		local trigger=group("Triggerbot · Prévia","aim_bolt","zap")
-		toggle(trigger,"trigger","Ativar na prévia")
-		slider(trigger,"delay","Atraso (ms)",0,500,1)
-		choice(trigger,"rangeMode","Alcance",{"Máximo","Personalizado"})
-		slider(trigger,"range","Distância (studs)",10,500,1)
-		choice(trigger,"triggerMode","Ativação",{"Contínua","Manual"})
-		toggle(trigger,"indicator","Indicador visual")
+		local trigger=group("Triggerbot","aim_bolt","zap")
+		toggle(trigger,"trigger","Ativar","aim_bolt","zap")
+		choice(trigger,"rangeMode","Alcance",{"Máximo","Personalizado"},"target","target")
+		slider(trigger,"range","Distância (studs)",10,500,1,"target","target")
+		slider(trigger,"delay","Atraso (ms)",0,500,1,"moon","moon")
+		choice(trigger,"triggerMode","Ativação",{"Contínua","Manual"},"layout","layout")
+		toggle(trigger,"indicator","Indicador visual","pulse","pulse")
 		trigger.finish()
-		local profiles=group("Meu perfil","aim_profile","card")
-		local profileStatus=text({Text="",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Size=UDim2.fromScale(1,1),Parent=profiles.add(24)})
+		local profiles=group("Perfis","aim_profile","card")
+		local profileInfo=profiles.add(28)
+		iconBubble(profileInfo,"card","card",18,28,0)
+		local profileStatus=text({Text="",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,1,0),Parent=profileInfo})
 		local function refresh()
 			for _,fn in pairs(rows) do fn() end
 			redraw()
@@ -14724,15 +14755,17 @@ Ext.run(function()
 			for k,v in pairs(replacement) do state[k]=v end
 			refresh()
 		end
-		local function action(caption,callback)
-			local row=profiles.add(touch and 46 or 38)
-			local b=make("TextButton",{Text=T(caption),Font=F.Bold,TextSize=14,TextColor3=C.Text,AutoButtonColor=false,Size=UDim2.fromScale(1,1),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10),stroke(C.Stroke,1,0.28)})
+		local function action(caption,callback,pic,fallback)
+			local row=profiles.add(touch and 46 or 40)
+			local b=make("TextButton",{Text="",AutoButtonColor=false,Size=UDim2.fromScale(1,1),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10),stroke(C.Stroke,1,0.28)})
 			Ext.avatarFeedback(b,accent,true)
+			iconBubble(b,pic,fallback,18,28,touch and 9 or 6)
+			text({Text=T(caption),Font=F.Bold,TextSize=14,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-52,1,0),Parent=b})
 			b.Activated:Connect(callback)
 		end
-		action("Salvar perfil",function() profile=table.clone(state); Ext.aimPreview.profile=profile; refresh() end)
-		action("Carregar perfil",function() if profile then setState(profile) else toast(T("Nenhum perfil salvo"),C.Warn) end end)
-		action("Restaurar padrão",function() setState(defaults) end)
+		action("Salvar perfil",function() profile=table.clone(state); Ext.aimPreview.profile=profile; refresh() end,"bookmark","bookmark")
+		action("Carregar perfil",function() if profile then setState(profile) else toast(T("Nenhum perfil salvo"),C.Warn) end end,"layers","layers")
+		action("Restaurar padrão",function() setState(defaults) end,"sliders","sliders")
 		profiles.finish()
 		redraw=function()
 			circle.Visible=state.showFov
@@ -14741,26 +14774,39 @@ Ext.run(function()
 			circleEdge.Color=palette[state.color]
 			circleEdge.Transparency=1-state.opacity/100
 			circleEdge.Thickness=state.thickness
+			previewGlow.BackgroundTransparency=0.96-(state.opacity/100)*0.08
+			previewGlow.BackgroundColor3=palette[state.color]
 			fovLabel.Text=tostring(state.fov).." px"
 			profileStatus.Text=profile and T("Perfil salvo") or T("Nenhum perfil salvo")
+		end
+		local function place(g,x,top,w,offset,gap)
+			g.frame.Position=UDim2.new(x,offset,0,top)
+			g.frame.Size=UDim2.new(w,w==1 and 0 or -(gap or 10),0,g.height)
 		end
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
 			if width<=0 then return end
 			local gap=10
-			hero.Position=UDim2.fromOffset(0,0); hero.Size=UDim2.new(1,0,0,156)
-			local y=156+gap
-			local function place(g,x,top,w,offset)
-				g.frame.Position=UDim2.new(x,offset,0,top); g.frame.Size=UDim2.new(w,w==1 and 0 or -gap/2,0,g.height)
-			end
-			if touch or width<700 then
-				for _,g in ipairs({assist,settings,trigger,profiles}) do place(g,0,y,1,0); y=y+g.height+gap end
+			hero.Position=UDim2.fromOffset(0,0)
+			hero.Size=UDim2.new(1,0,0,touch and 104 or 92)
+			local y=hero.AbsoluteSize.Y+gap
+			if touch or width<760 then
+				for _,g in ipairs({assist,settings,trigger,profiles}) do
+					g.frame.Position=UDim2.fromOffset(0,y)
+					g.frame.Size=UDim2.new(1,0,0,g.height)
+					y=y+g.height+gap
+				end
 			else
-				place(assist,0,y,0.5,0); place(settings,0.5,y,0.5,gap/2)
+				local leftW=0.58
+				local rightW=1-leftW
+				place(assist,0,y,leftW,0,gap)
+				place(settings,leftW,y,rightW,gap,gap)
 				local rightY=y+settings.height+gap
-				place(trigger,0.5,rightY,0.5,gap/2)
-				place(profiles,0,y+assist.height+gap,0.5,0)
-				y=math.max(y+assist.height+gap+profiles.height,rightY+trigger.height)+gap
+				place(trigger,leftW,rightY,rightW,gap,gap)
+				local lowerY=math.max(y+assist.height,rightY+trigger.height)+gap
+				profiles.frame.Position=UDim2.fromOffset(0,lowerY)
+				profiles.frame.Size=UDim2.new(1,0,0,profiles.height)
+				y=lowerY+profiles.height+gap
 			end
 			panel.Size=UDim2.new(1,-2,0,y-gap)
 			redraw()
