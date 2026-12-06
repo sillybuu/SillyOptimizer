@@ -14368,10 +14368,16 @@ Ext.run(function()
 				or cam.CameraType==Enum.CameraType.Follow or cam.CameraType==Enum.CameraType.Orbital)
 		end
 		local function releaseViewZoom()
+			-- Restore minimum first: Roblox clamps maximum to the current minimum.
 			if view.minApplied~=nil and LocalPlayer.CameraMinZoomDistance==view.minApplied then
 				LocalPlayer.CameraMinZoomDistance=math.min(view.minOriginal,LocalPlayer.CameraMaxZoomDistance)
 			end
+			if view.maxApplied~=nil and LocalPlayer.CameraMaxZoomDistance==view.maxApplied
+				and LocalPlayer.CameraMinZoomDistance<=view.maxOriginal then
+				LocalPlayer.CameraMaxZoomDistance=view.maxOriginal
+			end
 			view.minApplied=nil; view.minOriginal=nil
+			view.maxApplied=nil; view.maxOriginal=nil
 		end
 		local function restoreView()
 			pcall(releaseViewZoom)
@@ -14381,12 +14387,10 @@ Ext.run(function()
 			table.clear(view)
 		end
 		local function applyView()
-			if free.session then return true end -- deferred until Freecam releases the camera
+			if free.session then return true end
 			if not viewCompatible(Workspace.CurrentCamera) then return false,T("A câmera já está sob controle do jogo.") end
 			local first=tuning.perspective==1
 			local desired=first and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
-			local max=LocalPlayer.CameraMaxZoomDistance
-			if not first and max<=1 then return false,T("Este jogo controla a câmera") end
 			if view.original==nil or (view.applied~=nil and LocalPlayer.CameraMode~=view.applied) then
 				view.original=LocalPlayer.CameraMode
 			end
@@ -14395,8 +14399,15 @@ Ext.run(function()
 			LocalPlayer.CameraMode=desired
 			if LocalPlayer.CameraMode~=desired then return false,T("Este jogo controla a câmera") end
 			if not first then
+				local target=6
+				local max=LocalPlayer.CameraMaxZoomDistance
+				if max<target then
+					if view.maxApplied==nil or max~=view.maxApplied then view.maxOriginal=max end
+					view.maxApplied=12
+					LocalPlayer.CameraMaxZoomDistance=view.maxApplied
+					if LocalPlayer.CameraMaxZoomDistance<target then return false,T("Este jogo controla a câmera") end
+				end
 				local min=LocalPlayer.CameraMinZoomDistance
-				local target=math.min(2,max)
 				if min<target then
 					if view.minApplied==nil or min~=view.minApplied then view.minOriginal=min end
 					view.minApplied=target
