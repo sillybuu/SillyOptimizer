@@ -1256,7 +1256,6 @@ local EN = { -- EN_DICT
 	["Barra de vida"] = "Health bar",
 	["Esqueleto R6 e R15"] = "R6 and R15 skeleton",
 	["Mapa local de 150 studs"] = "150-stud local map",
-	["Preenchimento visível da malha; Highlight e Outline têm prioridade"] = "Visible mesh fill; Highlight and Outline take priority",
 	["Fundo preto"] = "Black background",
 }
 local function T(s)
@@ -1271,7 +1270,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, cColor = 1, cAlpha = 8, cPalette = 0, nBackground = 0 },
+	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, nBackground = 0 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -1396,6 +1395,10 @@ end
 
 -- grava os ícones e devolve o "content id" de cada um (só com executor)
 Ext.iconIds = {}
+ICON_DATA.esp_health_icon = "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"
+ICON_DATA.esp_radar_icon = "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"
+ICON_DATA.esp_distance_icon = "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"
+
 function Ext.loadIcons(onLogo)
 	if not (Env.getcustomasset and Env.writefile) then
 		return 0
@@ -3973,7 +3976,7 @@ Ext.run(function()
 	end
 	local function espAny()
 		return Active.vis_outline or Active.vis_highlight or Active.vis_box or Active.vis_name or Active.vis_lines
-			or Active.vis_health or Active.vis_skeleton or Active.vis_distance or Active.vis_radar or Active.vis_chams
+			or Active.vis_health or Active.vis_skeleton or Active.vis_distance or Active.vis_radar
 	end
 	local function drop(it, k)
 		if it[k] then
@@ -3983,11 +3986,9 @@ Ext.run(function()
 	end
 
 	local function hlStyle(h)
-		-- Chams: preenchimento da malha visível; o Highlight existente tem precedência.
-		local chams = Active.vis_chams and not Active.vis_highlight and not Active.vis_outline
-		h.DepthMode = chams and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
-		h.FillColor = espCol(chams and "c" or "f")
-		h.FillTransparency = chams and espTr("c") or (Active.vis_highlight and espTr("f") or 1)
+		h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		h.FillColor = espCol("f")
+		h.FillTransparency = Active.vis_highlight and espTr("f") or 1
 		h.OutlineColor = espCol("o")
 		h.OutlineTransparency = Active.vis_outline and espTr("o") or 1
 	end
@@ -4027,7 +4028,7 @@ Ext.run(function()
 			return
 		end
 		if ESP.radar and ESP.radar.Parent then return end
-		local size=Env.touch and 116 or 154
+		local size=Env.touch and 116 or 220
 		local radar=make("Frame",{Name="SillyRadar",AnchorPoint=Vector2.new(1,0),
 			Position=UDim2.new(1,-12,0,Env.touch and 72 or 54),Size=UDim2.fromOffset(size,size),
 			BackgroundColor3=C.Surface,BackgroundTransparency=0.17,BorderSizePixel=0,Parent=ESP.gui},
@@ -4066,7 +4067,7 @@ Ext.run(function()
 		local alive = char ~= nil and char.Parent ~= nil and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
 
-		if alive and (Active.vis_outline or Active.vis_highlight or Active.vis_chams) then
+		if alive and (Active.vis_outline or Active.vis_highlight) then
 			if not (it.hl and it.hl.Parent) then
 				drop(it, "hl")
 				local h = Instance.new("Highlight")
@@ -5131,7 +5132,6 @@ Ext.run(function()
 		{ id = "vis_health", cat = "JOGADORES", title = "Health", desc = "Barra de vida", custom = ESP_CUSTOM },
 		{ id = "vis_skeleton", cat = "JOGADORES", title = "Skeleton", desc = "Esqueleto R6 e R15", custom = ESP_CUSTOM },
 		{ id = "vis_radar", cat = "JOGADORES", title = "Radar", desc = "Mapa local de 150 studs", custom = ESP_CUSTOM },
-		{ id = "vis_chams", cat = "JOGADORES", title = "Chams", desc = "Preenchimento visível da malha; Highlight e Outline têm prioridade", custom = ESP_CUSTOM },
 		{ id = "vis_lines", cat = "JOGADORES", title = "Lines",
 		  desc = "Linhas da parte de baixo da tela até cada jogador", custom = ESP_CUSTOM },
 		{ id = "sk_headless", cat = "SKIN", title = "Headless",
@@ -14116,7 +14116,7 @@ Ext.run(function()
 		local touch = Env.touch
 		local accent = A
 		local gap, inset = 12, 6
-		local generalH, effectH = touch and 86 or 76, touch and 172 or 156
+		local generalH, effectH = touch and 112 or 104, touch and 172 or 156
 		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 		local cards = {}
 		local drag, releaseConnection
@@ -14145,8 +14145,10 @@ Ext.run(function()
 			if index~=nil and asset then
 				return make("ImageLabel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Image=asset,ImageColor3=accent,ImageRectOffset=Vector2.new(index*128,0),ImageRectSize=Vector2.new(128,128),ScaleType=Enum.ScaleType.Fit,Parent=parent})
 			end
-			if not Ext.icon(parent,fallback,size,accent) then
-				local _,fg,holes=Ext.drawIcon(parent,fallback,size)
+			local _,loaded=Ext.icon(parent,fallback,size,accent)
+			if not loaded then
+				local glyph=({esp_health_icon="pulse",esp_radar_icon="target",esp_distance_icon="sliders",layers="eye"})[fallback] or fallback
+				local _,fg,holes=Ext.drawIcon(parent,glyph,size)
 				for _,part in ipairs(fg) do part.BackgroundColor3=accent end
 				for _,part in ipairs(holes) do part.BackgroundColor3=C.Surface2 end
 			end
@@ -14157,6 +14159,7 @@ Ext.run(function()
 			scheduleSave()
 		end
 		local function makeCard(id,key,index,fallback)
+			local compact=key==nil
 			local opt=G.ById[id]
 			local h=key and effectH or generalH
 			if id=="vis_name" then h+=touch and 48 or 40 end
@@ -14175,6 +14178,24 @@ Ext.run(function()
 			local status=text({Text=key and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,key and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,key and 15 or (h-46)),TextWrapped=not key,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=key and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
 			local sw=Switch(header,accent,Active[id]==true,true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
+			if compact then
+				tile.AnchorPoint=Vector2.new(0.5,0)
+				tile.Position=UDim2.new(0.5,0,0,4)
+				tile.Size=UDim2.fromOffset(32,32)
+				title.Position=UDim2.fromOffset(3,37)
+				title.Size=UDim2.new(1,-6,0,20)
+				title.TextSize=touch and 14 or 13
+				title.TextXAlignment=Enum.TextXAlignment.Center
+				status.Position=UDim2.fromOffset(2,55)
+				status.Size=UDim2.new(1,-4,0,14)
+				status.TextSize=10
+				status.TextWrapped=false
+				status.TextTruncate=Enum.TextTruncate.AtEnd
+				status.TextXAlignment=Enum.TextXAlignment.Center
+				status.Visible=false
+				sw.frame.AnchorPoint=Vector2.new(0.5,0.5)
+				sw.frame.Position=UDim2.new(0.5,0,1,touch and -20 or -16)
+			end
 			local api={frame=card,accent=accent,switch=sw}
 			local locked=opt.locked==true
 			local lastOn
@@ -14195,6 +14216,7 @@ Ext.run(function()
 			function api.SetStatus(t,color)
 				local notice=locked or color==C.Warn
 				local message=notice and t or (key and "" or T(opt.desc))
+				if compact then status.Visible=notice end
 				if status.Text~=message then
 					status.Text=message
 					if key then title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 13)) end
@@ -14311,25 +14333,26 @@ Ext.run(function()
 			end
 			return card
 		end
-		cards[1]=makeCard("vis_team",nil,nil,"people")
-		cards[2]=makeCard("vis_xray",nil,nil,"eye")
-		cards[3]=makeCard("vis_outline","o",0,"target")
-		cards[4]=makeCard("vis_highlight","f",1,"spark")
-		cards[5]=makeCard("vis_box","b",2,"target")
-		cards[6]=makeCard("vis_name","n",3,"card")
-		cards[7]=makeCard("vis_lines","l",4,"move")
-		cards[8]=makeCard("vis_distance","d",nil,"target")
-		cards[9]=makeCard("vis_skeleton","s",nil,"motionRun")
-		cards[10]=makeCard("vis_chams","c",nil,"spark")
-		cards[11]=makeCard("vis_health",nil,nil,"card")
-		cards[12]=makeCard("vis_radar",nil,nil,"target")
-		local lastColumns
+		cards[1]=makeCard("vis_xray",nil,nil,"layers")
+		cards[2]=makeCard("vis_team",nil,nil,"people")
+		cards[3]=makeCard("vis_health",nil,nil,"esp_health_icon")
+		cards[4]=makeCard("vis_radar",nil,nil,"esp_radar_icon")
+		cards[5]=makeCard("vis_outline","o",0,"target")
+		cards[6]=makeCard("vis_highlight","f",1,"spark")
+		cards[7]=makeCard("vis_box","b",2,"target")
+		cards[8]=makeCard("vis_name","n",3,"card")
+		cards[9]=makeCard("vis_lines","l",4,"move")
+		cards[10]=makeCard("vis_distance","d",nil,"esp_distance_icon")
+		cards[11]=makeCard("vis_skeleton","s",nil,"motionRun")
+		local lastLayout
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
 			if width<=0 then return end
 			local columns=width<440 and 1 or ((touch or width<660) and 2 or 3)
-			if columns==lastColumns then return end
-			lastColumns=columns
+			local topColumns=width>=420 and 4 or (width>=208 and 2 or 1)
+			local layoutKey=columns*10+topColumns
+			if layoutKey==lastLayout then return end
+			lastLayout=layoutKey
 			local y=inset
 			local function row(first,count,height)
 				local deduction=(gap*(count-1)+2*inset)/count
@@ -14340,19 +14363,14 @@ Ext.run(function()
 				end
 				y+=height+gap
 			end
+			for i=1,4,topColumns do row(i,topColumns,generalH) end
 			local nameH=effectH+(touch and 48 or 40)
 			if columns==1 then
-				row(1,1,generalH); row(2,1,generalH)
-				for i=3,10 do row(i,1,i==6 and nameH or effectH) end
-				row(11,1,generalH); row(12,1,generalH)
+				for i=5,11 do row(i,1,i==8 and nameH or effectH) end
+			elseif columns==3 then
+				row(5,3,effectH); row(8,3,nameH); row(11,1,effectH)
 			else
-				row(1,2,generalH)
-				if columns==3 then
-					row(3,3,effectH); row(6,3,nameH); row(9,2,effectH)
-				else
-					row(3,2,effectH); row(5,2,nameH); row(7,2,effectH); row(9,2,effectH)
-				end
-				row(11,2,generalH)
+				row(5,2,effectH); row(7,2,nameH); row(9,2,effectH); row(11,1,effectH)
 			end
 			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
 		end
