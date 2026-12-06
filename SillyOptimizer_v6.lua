@@ -14267,6 +14267,91 @@ Ext.run(function()
 		local touch = Env.touch
 		local accent = A
 		local free = { session = nil }
+		local tuning = {smooth=2, offset=2, perspective=2, inertia=2}
+		-- Camera modifiers are confined to the native local-player camera.
+		local function nativeCamera(cam)
+			local char=LocalPlayer.Character
+			return cam and char and cam.CameraType==Enum.CameraType.Custom
+				and cam.CameraSubject==char:FindFirstChildOfClass("Humanoid") and cam.CameraSubject~=nil
+		end
+		local filter={}
+		local beforeName="SillyHubCameraFilterBefore"
+		local afterName="SillyHubCameraFilterAfter"
+		local function restoreFrame()
+			if filter.cam and filter.raw and filter.output and Workspace.CurrentCamera==filter.cam
+				and nativeCamera(filter.cam) and filter.cam.CFrame==filter.output then
+				filter.cam.CFrame=filter.raw
+			end
+			filter.raw=nil; filter.output=nil
+		end
+		local function syncFilter()
+			local enabled=not Destroyed and (Active.vis_cam_smooth or Active.vis_cam_shake)
+			if not enabled then
+				if filter.bound then RunService:UnbindFromRenderStep(beforeName); RunService:UnbindFromRenderStep(afterName) end
+				restoreFrame(); table.clear(filter); return true
+			end
+			if filter.bound then return true end
+			filter.bound=true
+			RunService:BindToRenderStep(beforeName,Enum.RenderPriority.Camera.Value-1,restoreFrame)
+			RunService:BindToRenderStep(afterName,Enum.RenderPriority.Camera.Value+1,function(dt)
+				local cam=Workspace.CurrentCamera
+				if free.session or not nativeCamera(cam) or GuiService.MenuIsOpen or G.isOpen then
+					filter.pose=nil; filter.cam=nil; return
+				end
+				local raw=cam.CFrame
+				if filter.cam~=cam or not filter.pose or (raw.Position-filter.pose.Position).Magnitude>25 then filter.pose=raw end
+				filter.cam=cam
+				local rate=({20,12,7})[tuning.smooth]
+				local alpha=1-math.exp(-rate*math.clamp(dt,0,0.1))
+				local rotAlpha=Active.vis_cam_shake and math.min(alpha,1-math.exp(-8*math.clamp(dt,0,0.1))) or alpha
+				local old=filter.pose
+				local pos=Active.vis_cam_smooth and old.Position:Lerp(raw.Position,alpha) or raw.Position
+				local rot=old.Rotation:Lerp(raw.Rotation,rotAlpha)
+				local pose=CFrame.new(pos)*rot
+				filter.pose=pose; filter.raw=raw; cam.CFrame=pose; filter.output=cam.CFrame
+			end)
+			return true
+		end
+		local offset={}
+		local offsets={Vector3.new(-1.5,0.4,0),Vector3.zero,Vector3.new(1.5,0.4,0),Vector3.new(0,1,0)}
+		local function restoreOffset()
+			if offset.hum and offset.hum.Parent and offset.hum.CameraOffset==offset.applied then offset.hum.CameraOffset=offset.original end
+			offset.hum=nil; offset.original=nil; offset.applied=nil
+		end
+		local function applyOffset()
+			local char=LocalPlayer.Character
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			if offset.hum~=hum then restoreOffset() end
+			if not hum or not nativeCamera(Workspace.CurrentCamera) then return end
+			if not offset.hum then offset.hum=hum; offset.original=hum.CameraOffset
+			elseif hum.CameraOffset~=offset.applied then offset.original=hum.CameraOffset end
+			hum.CameraOffset=offset.original+offsets[tuning.offset]; offset.applied=hum.CameraOffset
+		end
+		local function offsetOn()
+			applyOffset()
+			offset.conn=LocalPlayer.CharacterAdded:Connect(function(char)
+				task.spawn(function()
+					char:WaitForChild("Humanoid",5)
+					if Active.vis_cam_offset and LocalPlayer.Character==char and not Destroyed then applyOffset() end
+				end)
+			end)
+			return true
+		end
+		local function offsetOff()
+			if offset.conn then offset.conn:Disconnect(); offset.conn=nil end
+			restoreOffset()
+		end
+		local view={}
+		local function applyView()
+			if not nativeCamera(Workspace.CurrentCamera) then return end
+			if view.original==nil or (view.applied and LocalPlayer.CameraMode~=view.applied) then view.original=LocalPlayer.CameraMode end
+			LocalPlayer.CameraMode=tuning.perspective==1 and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
+			view.applied=LocalPlayer.CameraMode
+		end
+		local function restoreView()
+			if view.original and LocalPlayer.CameraMode==view.applied then LocalPlayer.CameraMode=view.original end
+			table.clear(view)
+		end
 		Ext.freecamCaptureSession = function() return free.session end
 		local CAS = game:GetService("ContextActionService")
 		local actionName = "SillyHubAuthorizedFreecam"
@@ -14303,6 +14388,11 @@ Ext.run(function()
 				end
 				-- Uma falha em Focus, CFrame ou CameraSubject não pode deixar o modo preso.
 				pcall(function() cam.CameraType = session.originalType end)
+				task.defer(function()
+					if Destroyed or free.session or not nativeCamera(Workspace.CurrentCamera) then return end
+					if Active.vis_cam_offset then applyOffset() end
+					if Active.vis_cam_view then applyView() end
+				end)
 			end
 		end
 		local function turnOff()
@@ -14315,6 +14405,7 @@ Ext.run(function()
 			if not cam or cam.CameraType == Enum.CameraType.Scriptable then
 				return false, T("A câmera já está sob controle do jogo.")
 			end
+			restoreFrame()
 			local pitch, yaw = cam.CFrame:ToOrientation()
 			local session = {cam=cam, originalType=cam.CameraType, originalFrame=cam.CFrame,
 				originalFocus=cam.Focus, subject=cam.CameraSubject, pos=cam.CFrame.Position,
@@ -14328,6 +14419,9 @@ Ext.run(function()
 			local function clearInput()
 				table.clear(session.keys); table.clear(session.fingers)
 				session.lookTouch = nil; session.lastTouch = nil
+				session.velocity=Vector3.zero
+				session.joyTouch=nil
+				if session.joyKnob then session.joyKnob.Position=UDim2.fromScale(0.5,0.5) end
 				if session.mouseLocked then
 					UserInputService.MouseBehavior = session.mouseBehavior
 					session.mouseLocked = false
@@ -14369,10 +14463,34 @@ Ext.run(function()
 						end
 					end)
 				end
-				hold("↑",UDim2.new(0,82,1,-127),Vector3.new(0,0,-1))
-				hold("←",UDim2.new(0,24,1,-69),Vector3.new(-1,0,0))
-				hold("↓",UDim2.new(0,82,1,-69),Vector3.new(0,0,1))
-				hold("→",UDim2.new(0,140,1,-69),Vector3.new(1,0,0))
+				local pad=make("Frame",{Name="FreecamJoystick",AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,22,1,-22),
+					Size=UDim2.fromOffset(132,132),BackgroundColor3=C.Surface2,BackgroundTransparency=0.38,
+					BorderSizePixel=0,Active=true,ZIndex=22,Parent=overlay},{corner(66),stroke(accent,1,0.55)})
+				local knob=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+					Size=UDim2.fromOffset(48,48),BackgroundColor3=accent,BackgroundTransparency=0.25,
+					BorderSizePixel=0,Active=false,ZIndex=23,Parent=pad},{corner(24),stroke(accent,1,0.2)})
+				session.joyKnob=knob
+				local function moveStick(input)
+					local center=pad.AbsolutePosition+pad.AbsoluteSize/2
+					local delta=Vector2.new(input.Position.X,input.Position.Y)-center
+					local radius=math.max(1,(pad.AbsoluteSize.X-knob.AbsoluteSize.X)/2)
+					local axis=delta/radius
+					if axis.Magnitude>1 then axis=axis.Unit end
+					knob.Position=UDim2.new(0.5,axis.X*radius,0.5,axis.Y*radius)
+					local mag=axis.Magnitude
+					local analog=mag>0.12 and axis.Unit*((mag-0.12)/0.88) or Vector2.zero
+					session.fingers[input]=Vector3.new(analog.X,0,analog.Y)
+				end
+				session.moveStick=moveStick
+				local function startStick(input)
+					if input.UserInputType==Enum.UserInputType.Touch and not session.joyTouch and not uiBusy() then
+						session.joyTouch=input
+						if session.lookTouch==input then session.lookTouch=nil; session.lastTouch=nil end
+						moveStick(input)
+					end
+				end
+				pad.InputBegan:Connect(startStick)
+				knob.InputBegan:Connect(startStick)
 				hold("+",UDim2.new(1,-23,1,-127),Vector3.new(0,1,0),Vector2.new(1,0))
 				hold("−",UDim2.new(1,-23,1,-69),Vector3.new(0,-1,0),Vector2.new(1,0))
 				text({Text="Subir",TextSize=11,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,
@@ -14381,7 +14499,7 @@ Ext.run(function()
 					Position=UDim2.new(1,-83,1,-56),Size=UDim2.fromOffset(53,26),AnchorPoint=Vector2.new(1,0),ZIndex=21,Parent=overlay})
 				-- A rotação começa apenas em toques no mundo, não em uma camada sobre a UI.
 				connect(UserInputService.InputBegan,function(input,processed)
-					if processed or uiBusy() or session.lookTouch then return end
+					if processed or uiBusy() or session.lookTouch or session.joyTouch==input then return end
 					if input.UserInputType==Enum.UserInputType.Touch then
 						session.lookTouch=input; session.lastTouch=input.Position
 					end
@@ -14410,7 +14528,9 @@ Ext.run(function()
 			end
 			connect(UserInputService.InputChanged,function(input)
 				if uiBusy() then clearInput(); return end
-				if input==session.lookTouch and session.lastTouch then
+				if input==session.joyTouch and session.moveStick then
+					session.moveStick(input)
+				elseif input==session.lookTouch and session.lastTouch then
 					local delta=input.Position-session.lastTouch; session.lastTouch=input.Position
 					look(delta.X,delta.Y)
 				elseif session.mouseLocked and input.UserInputType==Enum.UserInputType.MouseMovement then
@@ -14419,6 +14539,7 @@ Ext.run(function()
 			end)
 			connect(UserInputService.InputEnded,function(input)
 				session.fingers[input]=nil
+				if input==session.joyTouch then session.joyTouch=nil; session.joyKnob.Position=UDim2.fromScale(0.5,0.5) end
 				if input==session.lookTouch then session.lookTouch=nil; session.lastTouch=nil end
 				if session.mouseLocked and input.UserInputType==Enum.UserInputType.MouseButton2 then
 					UserInputService.MouseBehavior=session.mouseBehavior; session.mouseLocked=false
@@ -14472,7 +14593,13 @@ Ext.run(function()
 				local velocity=rotation.RightVector*dir.X+Vector3.yAxis*dir.Y-rotation.LookVector*dir.Z
 				if velocity.Magnitude>1 then velocity=velocity.Unit end
 				local speed=session.keys[Enum.KeyCode.LeftShift] and 78 or 36
-				session.pos=session.pos+velocity*speed*math.min(dt,0.05)
+				local targetVelocity=velocity*speed
+				if Active.vis_freecam_inertia then
+					local rate=({16,9,5})[tuning.inertia]
+					session.velocity=(session.velocity or Vector3.zero):Lerp(targetVelocity,1-math.exp(-rate*math.min(dt,0.1)))
+					if targetVelocity.Magnitude==0 and session.velocity.Magnitude<0.04 then session.velocity=Vector3.zero end
+				else session.velocity=targetVelocity end
+				session.pos=session.pos+session.velocity*math.min(dt,0.05)
 				local requestedFrame=CFrame.new(session.pos)*rotation
 				cam.CFrame=requestedFrame
 				cam.Focus=requestedFrame*CFrame.new(0,0,-12)
@@ -14494,12 +14621,29 @@ Ext.run(function()
 				return true
 			end,off=stop}}
 		table.insert(G.VISUAL_OPTIONS,freeOpt); register(freeOpt)
+		local function addOption(id,title,desc,choices,index,fmt,onChoice,on,off)
+			local opt={id=id,cat="CÂMERA",title=title,desc=desc,choices=choices,choiceIndex=index,fmt=fmt,onChoice=onChoice,
+				custom={on=on or function() return true end,off=off or function() end}}
+			table.insert(G.VISUAL_OPTIONS,opt); register(opt)
+		end
+		local function strength(v) return T(({"Leve","Média","Forte"})[v]) end
+		addOption("vis_cam_smooth","Suavização de câmera","Movimentos e rotações mais fluidos.",{1,2,3},2,strength,
+			function(v) tuning.smooth=v end,syncFilter,syncFilter)
+		addOption("vis_cam_offset","Deslocamento de câmera","Ajusta a posição em relação ao personagem.",{1,2,3,4},2,
+			function(v) return T(({"Esquerda","Centro","Direita","Alto"})[v]) end,
+			function(v) tuning.offset=v; if Active.vis_cam_offset then applyOffset() end end,offsetOn,offsetOff)
+		addOption("vis_cam_view","Perspectiva","Primeira pessoa ou câmera clássica.",{1,2},2,
+			function(v) return T(({"1ª pessoa","3ª pessoa"})[v]) end,
+			function(v) tuning.perspective=v; if Active.vis_cam_view then applyView() end end,applyView,restoreView)
+		addOption("vis_cam_shake","Reduzir tremores","Filtra oscilações rápidas de rotação na câmera nativa.",nil,nil,nil,nil,syncFilter,syncFilter)
+		addOption("vis_freecam_inertia","Inércia da Freecam","Aceleração e desaceleração suaves.",{1,2,3},2,strength,
+			function(v) tuning.inertia=v end)
 
 		local panel=make("Frame",{Name="CameraCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),
 			BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 		local cards={}
 		local function pictogram(parent,index,fallback,size)
-			if Ext.iconIds.camera_controls_atlas then
+			if index and Ext.iconIds.camera_controls_atlas then
 				return make("ImageLabel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
 					Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Image=Ext.iconIds.camera_controls_atlas,
 					ImageColor3=accent,ImageRectOffset=Vector2.new(index*128,0),ImageRectSize=Vector2.new(128,128),
@@ -14602,6 +14746,11 @@ Ext.run(function()
 		cards[2]=card("vis_nocollide",1,"camera")
 		cards[3]=card("vis_zoom",2,"target")
 		cards[4]=card("vis_freecam",3,"camera")
+		cards[5]=card("vis_cam_smooth",nil,"move")
+		cards[6]=card("vis_cam_offset",nil,"move")
+		cards[7]=card("vis_cam_view",nil,"eye")
+		cards[8]=card("vis_cam_shake",nil,"camera")
+		cards[9]=card("vis_freecam_inertia",nil,"move")
 		local gap,inset=12,6
 		local lastMode
 		local function layout()
@@ -14641,7 +14790,10 @@ Ext.run(function()
 				y=y+place(cards[2],0,inset,1,2*inset,1)+gap
 				y=y+place(cards[3],0,inset,1,2*inset,3)+gap
 			end
-			y=y+place(cards[4],0,inset,1,2*inset,1)+inset
+			for _,i in ipairs({5,6,7,8,4,9}) do
+				local cols=i==6 and (compact and 2 or 4) or i==7 and 2 or (i==5 or i==9) and 3 or 1
+				y=y+place(cards[i],0,inset,1,2*inset,cols)+(i==9 and inset or gap)
+			end
 			panel.Size=UDim2.new(1,-2,0,y)
 		end
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
