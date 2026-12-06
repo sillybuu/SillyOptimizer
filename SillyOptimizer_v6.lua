@@ -8687,22 +8687,69 @@ Ext.run(function()
 		cflyRelease()
 	end
 
-	-- Infinite Jump: cada pedido de pulo vira um pulo novo, mesmo no ar
-	local JUMP = { conn = nil }
+	-- Infinite Jump: Tap = um pulo por pressão; Hold = repete enquanto pressionado.
+	local JUMP = { conns = {}, held = {}, last = -math.huge }
+	local function jumpOnce()
+		local now = os.clock()
+		if now - JUMP.last < 0.04 or UserInputService:GetFocusedTextBox() then return end
+		local hum = myHum()
+		if hum and hum.Health > 0 then
+			JUMP.last = now
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end
+	local function jumpInput(input)
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			return true
+		end
+		if input.UserInputType ~= Enum.UserInputType.Touch then return false end
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local gui = pg and pg:FindFirstChild("TouchGui")
+		local button = gui and gui:FindFirstChild("JumpButton", true)
+		if not (button and button:IsA("GuiButton") and button.Visible and button.Active and gui.Enabled) then return false end
+		for _, obj in ipairs(pg:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)) do
+			if obj == button or obj:IsDescendantOf(button) then return true end
+		end
+		return false
+	end
+	local function jumpOff()
+		for _, conn in ipairs(JUMP.conns) do conn:Disconnect() end
+		table.clear(JUMP.conns)
+		table.clear(JUMP.held)
+		JUMP.last = -math.huge
+	end
 	local function jumpOn()
-		JUMP.conn = UserInputService.JumpRequest:Connect(function()
-			local hum = myHum()
-			if hum and hum.Health > 0 then
-				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		jumpOff()
+		local function connect(signal, callback)
+			table.insert(JUMP.conns, signal:Connect(callback))
+		end
+		connect(UserInputService.InputBegan, function(input)
+			if not UserInputService:GetFocusedTextBox() and jumpInput(input) and not JUMP.held[input] then
+				JUMP.held[input] = true
+				jumpOnce()
+			end
+		end)
+		connect(UserInputService.InputEnded, function(input)
+			JUMP.held[input] = nil
+		end)
+		connect(UserInputService.WindowFocusReleased, function()
+			table.clear(JUMP.held)
+		end)
+		connect(UserInputService.JumpRequest, function()
+			-- Mantém o pedido nativo como fallback para controles personalizados.
+			if next(JUMP.held) == nil then jumpOnce() end
+		end)
+		connect(RunService.Heartbeat, function()
+			for input in pairs(JUMP.held) do
+				if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel then
+					JUMP.held[input] = nil
+				end
+			end
+			if G.ById.mv_jump.choiceIndex == 2 and next(JUMP.held) ~= nil and os.clock() - JUMP.last >= 0.16 then
+				jumpOnce()
 			end
 		end)
 		return true
-	end
-	local function jumpOff()
-		if JUMP.conn then
-			JUMP.conn:Disconnect()
-			JUMP.conn = nil
-		end
 	end
 
 	-- NoClip: tira a colisão das partes do personagem a cada passo da física e devolve ao desligar
@@ -8752,6 +8799,7 @@ Ext.run(function()
 			  return T("Ativo") .. " · " .. Ext.mv.cflySpeed
 		  end },
 		{ id = "mv_jump", cat = "OUTROS", title = "Infinite Jump", desc = "Pula de novo no ar, quantas vezes quiser",
+		  choices = { "Tap", "Hold" }, choiceIndex = 1,
 		  custom = { on = jumpOn, off = jumpOff } },
 		{ id = "mv_noclip", cat = "OUTROS", title = "NoClip", desc = "Atravessa paredes e chão · use com Fly",
 		  custom = { on = clipOn, off = clipOff } },
@@ -14313,9 +14361,44 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 		alternate.frame.Position=UDim2.fromOffset(0,flightHeight+gap)
 		alternate.frame.Size=UDim2.new(1,0,0,flightHeight)
 		make("Frame",{Position=UDim2.fromOffset(10,flightHeight+math.floor(gap/2)),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=shared})
-		local others=group("OUTROS","layers",head)
-		place(moveCard(others,"mv_jump","arrowup",nil,head,head,false),1,true,head)
+		local modeH = touch and 44 or 32
+		local jumpHeight = head + modeH + 12
+		local others=group("OUTROS","layers",jumpHeight)
+		local jump = moveCard(others,"mv_jump","arrowup",nil,jumpHeight,head,false)
+		place(jump,1,true,jumpHeight)
 		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
+		local opt = G.ById.mv_jump
+		make("Frame",{Position=UDim2.fromOffset(10,head),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=jump.frame})
+		local holder=make("Frame",{Position=UDim2.fromOffset(8,head+5),Size=UDim2.new(1,-16,0,modeH),BackgroundTransparency=1,Parent=jump.frame})
+		local buttons={}
+		local function paintMode(index)
+			for i,b in ipairs(buttons) do
+				local selected=i==index
+				Ext.avatarFeedbackState(b,selected and A or C.Surface2,selected and A or C.Stroke,selected and 0.12 or 0.32)
+				b.TextColor3=selected and C.Black or C.Text
+			end
+		end
+		-- O stepper compartilhado atualiza as duas páginas e a restauração de preferências.
+		if not opt.stepper then
+			local listeners={}
+			opt.stepper={listeners=listeners,Set=function(index)
+				for _, paint in ipairs(listeners) do paint(index) end
+			end}
+		end
+		for i,label in ipairs(opt.choices) do
+			local button=make("TextButton",{Text=label,Font=F.Bold,TextSize=touch and 13 or 12,
+				TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,
+				Position=UDim2.new((i-1)/2,2,0,0),Size=UDim2.new(0.5,-4,1,0),Parent=holder},
+				{corner(8),stroke(C.Stroke,1,0.32)})
+			Ext.avatarFeedback(button,A,true)
+			buttons[i]=button
+			button.Activated:Connect(function()
+				setChoice(opt,label)
+				if scheduleSave then scheduleSave() end
+			end)
+		end
+		table.insert(opt.stepper.listeners,paintMode)
+		paintMode(opt.choiceIndex)
 		return {speed, flight, others}
 	end
 end
