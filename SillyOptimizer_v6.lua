@@ -1237,6 +1237,7 @@ local EN = { -- EN_DICT
 	["salvo"] = "saved",
 	["BOTÃO FLUTUANTE"] = "FLOATING BUTTON",
 	["Tamanho do botão na tela"] = "Button size on screen",
+	["Opacidade do fundo"] = "Background opacity",
 	["Opacidade"] = "Opacity",
 	["Paleta de cores"] = "Color palette",
 	["Pastel"] = "Pastel",
@@ -1270,7 +1271,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, nBackground = 0 },
+	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, nBackground = 0, radarSize = 2, radarOpacity = 3, radarX = 1, radarY = 0.075 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -4022,25 +4023,80 @@ Ext.run(function()
 		end
 		it.tag.Size=UDim2.fromOffset(320,math.max(y,1))
 	end
+	-- Radar: presentation settings only; the marker update path is unchanged.
+	function Ext.radarAppearance()
+		local radar=ESP.radar
+		if not radar or not radar.Parent then return end
+		local w,h=radar.Parent.AbsoluteSize.X,radar.Parent.AbsoluteSize.Y
+		local sizes=Env.touch and {120,156,192} or {180,220,280}
+		local size=sizes[math.clamp(math.floor(tonumber(Ext.hl.radarSize) or 2),1,3)]
+		if w<=0 or h<=0 then return end
+		size=math.max(1,math.min(size,w-16,h-16))
+		local opacity=({0.25,0.50,0.75,1})[math.clamp(math.floor(tonumber(Ext.hl.radarOpacity) or 3),1,4)]
+		local x=math.clamp(tonumber(Ext.hl.radarX) or 1,0,1)
+		local y=math.clamp(tonumber(Ext.hl.radarY) or 0.075,0,1)
+		radar.Size=UDim2.fromOffset(size,size)
+		radar.Position=UDim2.fromOffset(8+math.max(0,w-size-16)*x,8+math.max(0,h-size-16)*y)
+		radar.BackgroundTransparency=1-opacity
+		radar.Field.BackgroundTransparency=1-opacity*0.42
+	end
 	function ESP.radarSync()
 		if not Active.vis_radar or not ESP.gui then
 			if ESP.radar then ESP.radar:Destroy(); ESP.radar=nil end
 			return
 		end
-		if ESP.radar and ESP.radar.Parent then return end
-		local size=Env.touch and 116 or 220
-		local radar=make("Frame",{Name="SillyRadar",AnchorPoint=Vector2.new(1,0),
-			Position=UDim2.new(1,-12,0,Env.touch and 72 or 54),Size=UDim2.fromOffset(size,size),
-			BackgroundColor3=C.Surface,BackgroundTransparency=0.17,BorderSizePixel=0,Parent=ESP.gui},
+		if ESP.radar and ESP.radar.Parent then Ext.radarAppearance(); return end
+		local gui=ESP.gui
+		local head=Env.touch and 44 or 30
+		local radar=make("Frame",{Name="SillyRadar",AnchorPoint=Vector2.zero,
+			Position=UDim2.fromOffset(8,8),Size=UDim2.fromOffset(Env.touch and 156 or 220,Env.touch and 156 or 220),
+			BackgroundColor3=C.Surface,BackgroundTransparency=0.25,BorderSizePixel=0,Parent=gui},
 			{corner(12),stroke(C.Stroke,1,0.2)})
-		local field=make("Frame",{Name="Field",Position=UDim2.fromOffset(8,23),Size=UDim2.new(1,-16,1,-31),
-			BackgroundColor3=C.Black,BackgroundTransparency=0.65,BorderSizePixel=0,ClipsDescendants=true,Parent=radar},{corner(8)})
+		local field=make("Frame",{Name="Field",Position=UDim2.fromOffset(8,head),Size=UDim2.new(1,-16,1,-head-8),
+			BackgroundColor3=C.Black,BackgroundTransparency=0.685,BorderSizePixel=0,ClipsDescendants=true,Parent=radar},{corner(8)})
 		for _,scale in ipairs({0.33,0.66,0.96}) do
 			make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(scale,scale),BackgroundTransparency=1,Parent=field},{corner("full"),stroke(C.Sub,1,0.78)})
 		end
 		make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(7,7),BackgroundColor3=C.White,BorderSizePixel=0,ZIndex=3,Parent=field},{corner("full")})
-		make("TextLabel",{Text="Radar · 150 st",Font=F.Bold,TextSize=12,TextColor3=C.Text,BackgroundTransparency=1,Size=UDim2.new(1,-14,0,22),Position=UDim2.fromOffset(7,0),Parent=radar})
+		local handle=make("TextButton",{Name="DragHandle",Text="Radar · 150 st",Font=F.Bold,TextSize=Env.touch and 14 or 13,
+			TextColor3=C.Text,BackgroundTransparency=1,AutoButtonColor=false,Size=UDim2.new(1,-16,0,head),
+			Position=UDim2.fromOffset(8,0),Parent=radar})
 		ESP.radar=radar
+		local moveConn,endConn,stateConn,focusConn
+		local function endDrag(save)
+			if moveConn then moveConn:Disconnect(); moveConn=nil end
+			if endConn then endConn:Disconnect(); endConn=nil end
+			if stateConn then stateConn:Disconnect(); stateConn=nil end
+			if focusConn then focusConn:Disconnect(); focusConn=nil end
+			if save and Ext.radarSave then Ext.radarSave() end
+		end
+		handle.InputBegan:Connect(function(input)
+			if moveConn or not isPress(input) then return end
+			local touch=input.UserInputType==Enum.UserInputType.Touch
+			local from=input.Position
+			local origin=Vector2.new(radar.Position.X.Offset,radar.Position.Y.Offset)
+			moveConn=UserInputService.InputChanged:Connect(function(changed)
+				if touch then if changed~=input then return end
+				elseif changed.UserInputType~=Enum.UserInputType.MouseMovement then return end
+				local bounds=gui.AbsoluteSize-radar.AbsoluteSize-Vector2.new(16,16)
+				local dx,dy=changed.Position.X-from.X,changed.Position.Y-from.Y
+				if bounds.X>0 then Ext.hl.radarX=math.clamp((origin.X+dx-8)/bounds.X,0,1) end
+				if bounds.Y>0 then Ext.hl.radarY=math.clamp((origin.Y+dy-8)/bounds.Y,0,1) end
+				Ext.radarAppearance()
+			end)
+			endConn=UserInputService.InputEnded:Connect(function(ended)
+				if ended==input or (not touch and ended.UserInputType==Enum.UserInputType.MouseButton1) then endDrag(true) end
+			end)
+			stateConn=input:GetPropertyChangedSignal("UserInputState"):Connect(function()
+				if input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel then endDrag(true) end
+			end)
+			focusConn=UserInputService.WindowFocusReleased:Connect(function() endDrag(true) end)
+		end)
+		local resizeConn=gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Ext.radarAppearance)
+		radar.Destroying:Connect(function()
+			endDrag(false); resizeConn:Disconnect()
+		end)
+		Ext.radarAppearance()
 	end
 	ESP.bones = {{"Head","UpperTorso"},{"UpperTorso","LowerTorso"},{"UpperTorso","LeftUpperArm"},
 		{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},{"UpperTorso","RightUpperArm"},
@@ -4340,6 +4396,7 @@ Ext.run(function()
 	end
 	local ESP_CUSTOM = { on = espUse, off = espUse }
 	function Ext.hlRestyle()
+		Ext.radarAppearance()
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
@@ -14132,6 +14189,8 @@ Ext.run(function()
 		local accent = A
 		local gap, inset = 12, 6
 		local generalH, effectH = touch and 112 or 104, touch and 172 or 156
+		local radarH=touch and 194 or 166
+		Ext.radarSave=function() scheduleSave() end
 		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 		local cards = {}
 		local drag, releaseConnection
@@ -14174,13 +14233,15 @@ Ext.run(function()
 			scheduleSave()
 		end
 		local function makeCard(id,key,index,fallback)
-			local compact=key==nil
+			local radarCard=id=="vis_radar"
+			local detail=key~=nil or radarCard
+			local compact=not detail
 			local opt=G.ById[id]
-			local h=key and effectH or generalH
+			local h=radarCard and radarH or (key and effectH or generalH)
 			if id=="vis_name" then h+=touch and 48 or 40 end
 			local card,edge=Ext.card(panel,0,h)
 			card.Name="VisualCard_"..id
-			local headerH=key and (touch and 54 or 50) or h
+			local headerH=detail and (touch and 54 or 50) or h
 			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=card},{corner(14)})
 			-- O fundo do botão não pode cobrir o UIStroke do cartão.
 			card.ClipsDescendants=false
@@ -14189,8 +14250,8 @@ Ext.run(function()
 			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			pictogram(tile,index,fallback,touch and 29 or 27)
 			local tx=iconSize+20
-			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,key and (touch and 12 or 13) or 12),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local status=text({Text=key and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,key and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,key and 15 or (h-46)),TextWrapped=not key,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=key and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
+			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,detail and (touch and 12 or 13) or 12),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			local status=text({Text=detail and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,detail and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,detail and 15 or (h-46)),TextWrapped=not detail,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=detail and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
 			local sw=Switch(header,accent,Active[id]==true,true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
 			if compact then
@@ -14230,11 +14291,11 @@ Ext.run(function()
 			end
 			function api.SetStatus(t,color)
 				local notice=locked or color==C.Warn
-				local message=notice and t or (key and "" or T(opt.desc))
+				local message=notice and t or (detail and "" or T(opt.desc))
 				if compact then status.Visible=notice end
 				if status.Text~=message then
 					status.Text=message
-					if key then title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 13)) end
+					if detail then title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 13)) end
 				end
 				status.TextColor3=notice and color or C.Sub
 			end
@@ -14245,6 +14306,39 @@ Ext.run(function()
 			end)
 			api.SetLocked(locked); paint(sw.value)
 			G.registerRow(id,api)
+			if radarCard then
+				local buttonH=touch and 44 or 31
+				local function choices(setting,caption,labels,top)
+					text({Text=caption,Font=F.Semi,TextSize=touch and 14 or 12,TextColor3=C.Sub,
+						Position=UDim2.fromOffset(10,top),Size=UDim2.new(1,-20,0,18),Parent=card})
+					local holder=make("Frame",{Position=UDim2.fromOffset(10,top+18),Size=UDim2.new(1,-20,0,buttonH),BackgroundTransparency=1,Parent=card})
+					local buttons={}
+					local control={}
+					function control.Set(v,silent)
+						v=math.clamp(math.floor(tonumber(v) or 1),1,#labels)
+						for i,button in ipairs(buttons) do
+							local on=i==v
+							Ext.avatarFeedbackState(button,on and C.Surface2:Lerp(accent,0.35) or C.Surface2,on and accent or C.Stroke,on and 0.16 or 0.44)
+						end
+						if not silent then Ext.hl[setting]=v; Ext.radarAppearance(); scheduleSave() end
+					end
+					for i,label in ipairs(labels) do
+						local index=i
+						local button=make("TextButton",{Text=T(label),Font=F.Semi,TextSize=touch and 13 or 12,TextColor3=C.Text,
+							AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,
+							Position=UDim2.new((i-1)/#labels,2,0,0),Size=UDim2.new(1/#labels,-4,1,0),Parent=holder},
+							{corner(7),stroke(C.Stroke,1,0.36)})
+						Ext.avatarFeedback(button,accent,true)
+						buttons[i]=button
+						button.Activated:Connect(function() control.Set(index,false) end)
+					end
+					Ext.hlSteppers[setting]=control
+					control.Set(Ext.hl[setting],true)
+				end
+				choices("radarSize","Tamanho",{"P","M","G"},headerH+4)
+				choices("radarOpacity","Opacidade do fundo",{"25%","50%","75%","100%"},headerH+8+18+buttonH)
+				return card
+			end
 			if not key then return card end
 
 			make("Frame",{Position=UDim2.fromOffset(12,headerH),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.3,BorderSizePixel=0,Parent=card})
@@ -14351,20 +14445,20 @@ Ext.run(function()
 		cards[1]=makeCard("vis_xray",nil,nil,"layers")
 		cards[2]=makeCard("vis_team",nil,nil,"people")
 		cards[3]=makeCard("vis_health",nil,nil,"esp_health_icon")
-		cards[4]=makeCard("vis_radar",nil,nil,"esp_radar_icon")
-		cards[5]=makeCard("vis_outline","o",0,"target")
-		cards[6]=makeCard("vis_highlight","f",1,"spark")
-		cards[7]=makeCard("vis_box","b",2,"target")
-		cards[8]=makeCard("vis_name","n",3,"card")
-		cards[9]=makeCard("vis_lines","l",4,"move")
-		cards[10]=makeCard("vis_distance","d",nil,"esp_distance_icon")
-		cards[11]=makeCard("vis_skeleton","s",nil,"motionRun")
+		cards[4]=makeCard("vis_outline","o",0,"target")
+		cards[5]=makeCard("vis_highlight","f",1,"spark")
+		cards[6]=makeCard("vis_box","b",2,"target")
+		cards[7]=makeCard("vis_name","n",3,"card")
+		cards[8]=makeCard("vis_lines","l",4,"move")
+		cards[9]=makeCard("vis_distance","d",nil,"esp_distance_icon")
+		cards[10]=makeCard("vis_skeleton","s",nil,"motionRun")
+		cards[11]=makeCard("vis_radar",nil,nil,"esp_radar_icon")
 		local lastLayout
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
 			if width<=0 then return end
 			local columns=width<440 and 1 or ((touch or width<660) and 2 or 3)
-			local topColumns=width>=420 and 4 or (width>=208 and 2 or 1)
+			local topColumns=width>=340 and 3 or (width>=208 and 2 or 1)
 			local layoutKey=columns*10+topColumns
 			if layoutKey==lastLayout then return end
 			lastLayout=layoutKey
@@ -14378,14 +14472,15 @@ Ext.run(function()
 				end
 				y+=height+gap
 			end
-			for i=1,4,topColumns do row(i,topColumns,generalH) end
+			for i=1,3,topColumns do row(i,math.min(topColumns,4-i),generalH) end
 			local nameH=effectH+(touch and 48 or 40)
 			if columns==1 then
-				for i=5,11 do row(i,1,i==8 and nameH or effectH) end
+				for i=4,10 do row(i,1,i==7 and nameH or effectH) end
+				row(11,1,radarH)
 			elseif columns==3 then
-				row(5,3,effectH); row(8,3,nameH); row(11,1,effectH)
+				row(4,3,effectH); row(7,3,nameH); row(10,2,math.max(effectH,radarH))
 			else
-				row(5,2,effectH); row(7,2,nameH); row(9,2,effectH); row(11,1,effectH)
+				row(4,2,effectH); row(6,2,nameH); row(8,2,effectH); row(10,2,math.max(effectH,radarH))
 			end
 			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
 		end
