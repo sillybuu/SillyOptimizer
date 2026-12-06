@@ -14361,39 +14361,64 @@ Ext.run(function()
 			restoreOffset()
 		end
 		local view={}
+		-- CameraMode is a player preference: it does not require a Humanoid
+		-- CameraSubject. Never change CameraType or take ownership of a custom camera.
+		local function viewCompatible(cam)
+			return cam and (cam.CameraType==Enum.CameraType.Custom
+				or cam.CameraType==Enum.CameraType.Follow or cam.CameraType==Enum.CameraType.Orbital)
+		end
 		local function releaseViewZoom()
-			if view.minApplied and LocalPlayer.CameraMinZoomDistance==view.minApplied then
-				LocalPlayer.CameraMinZoomDistance=view.minOriginal
+			if view.minApplied~=nil and LocalPlayer.CameraMinZoomDistance==view.minApplied then
+				LocalPlayer.CameraMinZoomDistance=math.min(view.minOriginal,LocalPlayer.CameraMaxZoomDistance)
 			end
 			view.minApplied=nil; view.minOriginal=nil
 		end
-		local function applyView()
-			if free.session then return true end
-			if not nativeCamera(Workspace.CurrentCamera) then return false,T("A câmera já está sob controle do jogo.") end
-			local desired=tuning.perspective==1 and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
-			if desired==Enum.CameraMode.Classic and LocalPlayer.CameraMaxZoomDistance<2 then
-				return false,T("Este jogo controla a câmera")
+		local function restoreView()
+			pcall(releaseViewZoom)
+			if view.original~=nil and LocalPlayer.CameraMode==view.applied then
+				pcall(function() LocalPlayer.CameraMode=view.original end)
 			end
-			if view.original==nil or (view.applied and LocalPlayer.CameraMode~=view.applied) then view.original=LocalPlayer.CameraMode end
-			if desired==Enum.CameraMode.LockFirstPerson then releaseViewZoom() end
-			LocalPlayer.CameraMode=desired; view.applied=desired
+			table.clear(view)
+		end
+		local function applyView()
+			if free.session then return true end -- deferred until Freecam releases the camera
+			if not viewCompatible(Workspace.CurrentCamera) then return false,T("A câmera já está sob controle do jogo.") end
+			local first=tuning.perspective==1
+			local desired=first and Enum.CameraMode.LockFirstPerson or Enum.CameraMode.Classic
+			local max=LocalPlayer.CameraMaxZoomDistance
+			if not first and max<=1 then return false,T("Este jogo controla a câmera") end
+			if view.original==nil or (view.applied~=nil and LocalPlayer.CameraMode~=view.applied) then
+				view.original=LocalPlayer.CameraMode
+			end
+			if first then releaseViewZoom() end
+			view.applied=desired
+			LocalPlayer.CameraMode=desired
 			if LocalPlayer.CameraMode~=desired then return false,T("Este jogo controla a câmera") end
-			if desired==Enum.CameraMode.Classic and LocalPlayer.CameraMinZoomDistance<2 then
-				view.minOriginal=LocalPlayer.CameraMinZoomDistance
-				LocalPlayer.CameraMinZoomDistance=2; view.minApplied=2
+			if not first then
+				local min=LocalPlayer.CameraMinZoomDistance
+				local target=math.min(2,max)
+				if min<target then
+					if view.minApplied==nil or min~=view.minApplied then view.minOriginal=min end
+					view.minApplied=target
+					LocalPlayer.CameraMinZoomDistance=target
+					if LocalPlayer.CameraMinZoomDistance<target then return false,T("Este jogo controla a câmera") end
+				end
 			end
 			return true
 		end
-		local function restoreView()
-			releaseViewZoom()
-			if view.original and LocalPlayer.CameraMode==view.applied then LocalPlayer.CameraMode=view.original end
-			table.clear(view)
+		local function refreshView()
+			if Destroyed or free.session or not Active.vis_cam_view then return end
+			local ok,result,reason=pcall(applyView)
+			if not ok or result==false then
+				setOptions({vis_cam_view=false})
+				if Hooks.toast then Hooks.toast(T("Não funcionou aqui").." · "..tostring(ok and reason or result),C.Warn) end
+			end
 		end
 		local nativeConnections={}
 		local function refreshNative()
-			if Destroyed or free.session or not nativeCamera(Workspace.CurrentCamera) then return end
-			if Active.vis_cam_offset then applyOffset() end
-			if Active.vis_cam_view then applyView() end
+			if Destroyed or free.session then return end
+			if Active.vis_cam_offset and nativeCamera(Workspace.CurrentCamera) then applyOffset() end
+			if Active.vis_cam_view and viewCompatible(Workspace.CurrentCamera) then refreshView() end
 		end
 		local function watchNativeCamera()
 			for _,c in ipairs(nativeConnections) do c:Disconnect() end
@@ -14455,9 +14480,9 @@ Ext.run(function()
 				-- Uma falha em Focus, CFrame ou CameraSubject não pode deixar o modo preso.
 				pcall(function() cam.CameraType = session.originalType end)
 				task.defer(function()
-					if Destroyed or free.session or not nativeCamera(Workspace.CurrentCamera) then return end
-					if Active.vis_cam_offset then applyOffset() end
-					if Active.vis_cam_view then applyView() end
+					if Destroyed or free.session then return end
+					if Active.vis_cam_offset and nativeCamera(Workspace.CurrentCamera) then applyOffset() end
+					if Active.vis_cam_view then refreshView() end
 				end)
 			end
 		end
@@ -14783,7 +14808,7 @@ Ext.run(function()
 			function(v) tuning.offset=v; if Active.vis_cam_offset then applyOffset() end end,offsetOn,offsetOff)
 		addOption("vis_cam_view","Perspectiva","Primeira pessoa ou câmera clássica.",{1,2},2,
 			function(v) return T(({"1ª pessoa","3ª pessoa"})[v]) end,
-			function(v) tuning.perspective=v; if Active.vis_cam_view then applyView() end end,applyView,restoreView)
+			function(v) tuning.perspective=v; refreshView() end,applyView,restoreView)
 		addOption("vis_cam_shake","Reduzir tremores","Filtra oscilações rápidas de rotação na câmera nativa.",nil,nil,nil,nil,syncFilter,syncFilter)
 		addOption("vis_freecam_inertia","Inércia da Freecam","Aceleração e desaceleração suaves.",{1,2,3},2,strength,
 			function(v) tuning.inertia=v end)
