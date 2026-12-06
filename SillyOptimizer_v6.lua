@@ -14230,6 +14230,96 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	return ui
 end
 
+-- MOVEMENT: conteúdo compartilhado entre Universal e MM2.
+function Ext.buildMovement(body, A, nextOrder, tabIndex)
+	local rows = {}
+	local function moveCard(parent, id, icon, slider, height, headHeight, inline, joined)
+		local opt = G.ById[id]
+		local card = Ext.toggleCard(parent, 0, {
+			height = height, headHeight = headHeight, inlineSlider = inline, scroller = body, joined = joined,
+			title = opt.title,
+			desc = opt.desc,
+			accent = A,
+			icon = icon,
+			slider = slider,
+			onToggle = function(v)
+				local other = id == "mv_fly" and "mv_cfly" or (id == "mv_cfly" and "mv_fly" or nil)
+				if v and other and Active[other] then
+					setOptions({ [other] = false, [id] = true })
+				else
+					setOptions({ [id] = v })
+				end
+			end,
+		})
+		rows[id] = card
+		if tabIndex == G.TI.universal then
+			G.registerRow(id, card)
+		else
+			G.rowsByTab[tabIndex] = G.rowsByTab[tabIndex] or {}
+			G.rowsByTab[tabIndex][id] = card
+		end
+		if slider then
+			local set = card.Set
+			card.Set = function(v)
+				set(v)
+				local value = slider.currentValue()
+				if card.slider.value ~= value then card.slider.Set(value, true) end
+			end
+		end
+		return card
+	end
+	local function sliderCfg(id, label, key, min, max)
+		return {
+			label = label,
+			min = min,
+			max = max,
+			step = 1,
+			value = Ext.mv[key],
+			currentValue = function() return Ext.mv[key] end,
+			onChange = function(v)
+				Ext.mv[key] = v
+				local t, kind = statusOf(id)
+				rows[id].SetStatus(t, kindColor(kind, A))
+			end,
+		}
+	end
+	do
+		local touch = Env.touch
+		local head = touch and 96 or 80
+		local flightHead = touch and 86 or 74
+		local flightHeight = flightHead + (touch and 88 or 70)
+		local top, bottom, gap = 29, 8, 9
+		local function group(title, icon, height)
+			local panel = make("Frame", {Name="MovementSection",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,top+height+bottom),BackgroundColor3=C.Surface:Lerp(C.Surface2,0.38),BorderSizePixel=0,Parent=body},{corner(17),stroke(C.Stroke,1,0.26)})
+			local iconHost=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.fromOffset(20,21),Parent=panel})
+			Ext.icon(iconHost,icon,18,A)
+			text({Text=title,Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(36,3),Size=UDim2.new(1,-48,0,21),Parent=panel})
+			return panel
+		end
+		local function place(api, column, paired, height)
+			api.frame.Position = paired and UDim2.new(column==1 and 0 or 0.5,column==1 and 8 or gap/2,0,top) or UDim2.fromOffset(8,top)
+			api.frame.Size = paired and UDim2.new(0.5,-8-gap/2,0,height) or UDim2.new(1,-16,0,height)
+		end
+		local speed = group("VELOCIDADE","zap",head)
+		place(moveCard(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),head,head,true),1,false,head)
+		-- Uma superfície comum, duas opções existentes; sem alterar seus callbacks.
+		local flight = group("VOO","plane",2*flightHeight+gap)
+		local shared = Ext.card(flight,0,2*flightHeight+gap)
+		shared.Position=UDim2.fromOffset(8,top)
+		shared.Size=UDim2.new(1,-16,0,2*flightHeight+gap)
+		local normal=moveCard(shared,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false,true)
+		normal.frame.Size=UDim2.new(1,0,0,flightHeight)
+		local alternate=moveCard(shared,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false,true)
+		alternate.frame.Position=UDim2.fromOffset(0,flightHeight+gap)
+		alternate.frame.Size=UDim2.new(1,0,0,flightHeight)
+		make("Frame",{Position=UDim2.fromOffset(10,flightHeight+math.floor(gap/2)),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=shared})
+		local others=group("OUTROS","layers",head)
+		place(moveCard(others,"mv_jump","arrowup",nil,head,head,false),1,true,head)
+		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
+		return {speed, flight, others}
+	end
+end
+
 Ext.run(function()
 	local tab, body = TABS[G.TI.universal], G.Bodies[G.TI.universal]
 	local page = G.Pages[G.TI.universal]
@@ -14565,75 +14655,9 @@ Ext.run(function()
 		layout()
 	end)
 
-	-- MOVEMENT: grupos compactos, mantendo os controles e callbacks originais.
-	local function moveCard(parent, id, icon, slider, height, headHeight, inline, joined)
-		local opt = G.ById[id]
-		local card = Ext.toggleCard(parent, 0, {
-			height = height, headHeight = headHeight, inlineSlider = inline, scroller = body, joined = joined,
-			title = opt.title,
-			desc = opt.desc,
-			accent = A,
-			icon = icon,
-			slider = slider,
-			onToggle = function(v)
-				local other = id == "mv_fly" and "mv_cfly" or (id == "mv_cfly" and "mv_fly" or nil)
-				if v and other and Active[other] then
-					setOptions({ [other] = false, [id] = true })
-				else
-					setOptions({ [id] = v })
-				end
-			end,
-		})
-		G.registerRow(id, card)
-		return card
-	end
-	local function sliderCfg(id, label, key, min, max)
-		return {
-			label = label,
-			min = min,
-			max = max,
-			step = 1,
-			value = Ext.mv[key],
-			onChange = function(v)
-				Ext.mv[key] = v
-				local t, kind = statusOf(id)
-				G.OptionRows[id].SetStatus(t, kindColor(kind, A))
-			end,
-		}
-	end
+	-- MOVEMENT: mesma página usada no Universal e MM2.
 	collect(2, function()
-		local touch = Env.touch
-		local head = touch and 96 or 80
-		local flightHead = touch and 86 or 74
-		local flightHeight = flightHead + (touch and 88 or 70)
-		local top, bottom, gap = 29, 8, 9
-		local function group(title, icon, height)
-			local panel = make("Frame", {Name="MovementSection",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,top+height+bottom),BackgroundColor3=C.Surface:Lerp(C.Surface2,0.38),BorderSizePixel=0,Parent=body},{corner(17),stroke(C.Stroke,1,0.26)})
-			local iconHost=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.fromOffset(20,21),Parent=panel})
-			Ext.icon(iconHost,icon,18,A)
-			text({Text=title,Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(36,3),Size=UDim2.new(1,-48,0,21),Parent=panel})
-			return panel
-		end
-		local function place(api, column, paired, height)
-			api.frame.Position = paired and UDim2.new(column==1 and 0 or 0.5,column==1 and 8 or gap/2,0,top) or UDim2.fromOffset(8,top)
-			api.frame.Size = paired and UDim2.new(0.5,-8-gap/2,0,height) or UDim2.new(1,-16,0,height)
-		end
-		local speed = group("VELOCIDADE","zap",head)
-		place(moveCard(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),head,head,true),1,false,head)
-		-- Uma superfície comum, duas opções existentes; sem alterar seus callbacks.
-		local flight = group("VOO","plane",2*flightHeight+gap)
-		local shared = Ext.card(flight,0,2*flightHeight+gap)
-		shared.Position=UDim2.fromOffset(8,top)
-		shared.Size=UDim2.new(1,-16,0,2*flightHeight+gap)
-		local normal=moveCard(shared,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false,true)
-		normal.frame.Size=UDim2.new(1,0,0,flightHeight)
-		local alternate=moveCard(shared,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false,true)
-		alternate.frame.Position=UDim2.fromOffset(0,flightHeight+gap)
-		alternate.frame.Size=UDim2.new(1,0,0,flightHeight)
-		make("Frame",{Position=UDim2.fromOffset(10,flightHeight+math.floor(gap/2)),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=shared})
-		local others=group("OUTROS","layers",head)
-		place(moveCard(others,"mv_jump","arrowup",nil,head,head,false),1,true,head)
-		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
+		Ext.buildMovement(body, A, nextOrder, G.TI.universal)
 	end)
 
 	-- AIM: interface reorganizada com foco em conforto no PC e mobile.
@@ -19359,18 +19383,29 @@ Ext.run(function()
 	Ext.mm2Visual = state
 	local function save() if scheduleSave then scheduleSave() end end
 	body.Active=true
+	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
+	local movementPanels = Ext.buildMovement(body, A, (function()
+		local order = 1
+		return function() order += 1; return order end
+	end)(), G.TI.murder)
+	for _, frame in ipairs(movementPanels) do frame.Visible = false end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"}},
 		height=G.universalBarH,
 		itemW=touch and 184 or 174,
 		compactWidth=touch and 54 or 56,
 		activeWidth=touch and 156 or 150,
 		labelStart=48,labeledIconX=25,accent=A,parent=page,
 		position=UDim2.fromOffset(20,G.universalBarY),visible=true,
-		onChange=function(k) nav.Set(k) end,
+		onChange=function(k)
+			nav.Set(k)
+			panel.Visible = k == 1
+			for _, frame in ipairs(movementPanels) do frame.Visible = k == 2 end
+			body.CanvasPosition = Vector2.zero
+			G.syncRows()
+		end,
 	})
-	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 	local cards={}
 	local headerH=touch and 56 or 42
 	local tileSize=touch and 38 or 30
