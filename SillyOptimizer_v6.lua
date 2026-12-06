@@ -12401,6 +12401,7 @@ Ext.run(function()
 		{ name = "Dia limpo", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 2, vis_sky = 4, vis_shader = 2 } } },
 		{ name = "Cinema", cap = { on = { "vis_time", "vis_shader" }, choices = { vis_time = 3, vis_shader = 3 } } },
 	}
+	Ext.cinemaLook = { options = LOOK, cap = BUILTIN[5].cap }
 	local galleryWrap = make("Frame", { LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, {
 		make("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 76), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
@@ -14266,6 +14267,7 @@ Ext.run(function()
 		local touch = Env.touch
 		local accent = A
 		local free = { session = nil }
+		Ext.freecamCaptureSession = function() return free.session end
 		local CAS = game:GetService("ContextActionService")
 		local actionName = "SillyHubAuthorizedFreecam"
 		local function allowed()
@@ -14276,26 +14278,31 @@ Ext.run(function()
 			local session = free.session
 			if not session then return end
 			free.session = nil
-			for _, connection in ipairs(session.connections) do connection:Disconnect() end
-			if session.bound then CAS:UnbindAction(actionName) end
-			if session.overlay then session.overlay:Destroy() end
+			if Ext.finishFreecamShot then Ext.finishFreecamShot(session) end
+			if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
+			for _, connection in ipairs(session.connections) do pcall(function() connection:Disconnect() end) end
+			if session.bound then pcall(function() CAS:UnbindAction(actionName) end) end
+			if session.overlay then pcall(function() session.overlay:Destroy() end) end
 			if session.mouseLocked then
 				pcall(function() UserInputService.MouseBehavior = session.mouseBehavior end)
 			end
 			local cam = session.cam
-			-- Não disputa a câmera com outro controlador do jogo.
+			-- Libera o modo Scriptable adquirido nesta sessão, mesmo se uma
+			-- atualização de pose interromper o movimento. Não toca em outra câmera
+			-- nem restaura propriedades se o jogo já tiver trocado o CameraType.
 			if not session.lost and Workspace.CurrentCamera == cam and cam.CameraType == Enum.CameraType.Scriptable then
-				pcall(function()
-					cam.CFrame = session.originalFrame
-					cam.Focus = session.originalFocus
-					local subject = session.subject
-					if not subject or not subject.Parent then
-						local char = LocalPlayer.Character
-						subject = char and char:FindFirstChildOfClass("Humanoid")
-					end
-					if subject and subject.Parent then cam.CameraSubject = subject end
-					cam.CameraType = session.originalType
-				end)
+				local subject = session.subject
+				if not subject or not subject.Parent then
+					local char = LocalPlayer.Character
+					subject = char and char:FindFirstChildOfClass("Humanoid")
+				end
+				if subject and subject.Parent then pcall(function() cam.CameraSubject = subject end) end
+				if not session.poseInterrupted then
+					pcall(function() cam.CFrame = session.originalFrame end)
+					pcall(function() cam.Focus = session.originalFocus end)
+				end
+				-- Uma falha em Focus, CFrame ou CameraSubject não pode deixar o modo preso.
+				pcall(function() cam.CameraType = session.originalType end)
 			end
 		end
 		local function turnOff()
@@ -14326,6 +14333,7 @@ Ext.run(function()
 					session.mouseLocked = false
 				end
 			end
+			session.clearInput = clearInput
 			local function look(dx,dy)
 				session.yaw = (session.yaw - dx * 0.0035) % (2*math.pi)
 				session.pitch = math.clamp(session.pitch - dy * 0.0035,-1.5,1.5)
@@ -14430,11 +14438,19 @@ Ext.run(function()
 					local p,y=cam.CFrame:ToOrientation()
 					session.pos=cam.CFrame.Position; session.pitch=math.clamp(p,-1.5,1.5); session.yaw=y
 					session.lastFrame=cam.CFrame
-				elseif (cam.CFrame.Position-session.lastFrame.Position).Magnitude>0.05 or cam.CFrame.LookVector:Dot(session.lastFrame.LookVector)<0.9999 then
-					session.lost=true; turnOff(); return
+				else
+					local actual = cam.CFrame
+					local p = session.lastFrame.Position
+					-- A precisão espacial diminui longe da origem; não confundir
+					-- arredondamento do motor com outra rotina de câmera.
+					local magnitude = math.max(math.abs(p.X), math.abs(p.Y), math.abs(p.Z))
+					local tolerance = math.max(0.05, magnitude * 0.0000005)
+					if (actual.Position-p).Magnitude>tolerance or actual.LookVector:Dot(session.lastFrame.LookVector)<0.9999 then
+						session.poseInterrupted=true; turnOff(); return
+					end
 				end
-				overlay.Visible=not G.isOpen
-				if G.isOpen or UserInputService:GetFocusedTextBox() then clearInput(); return end
+				overlay.Visible=not G.isOpen and not session.capturePaused
+				if session.capturePaused or G.isOpen or UserInputService:GetFocusedTextBox() then clearInput(); return end
 				local dir=Vector3.zero
 				for _, axis in pairs(session.fingers) do dir=dir+axis end
 				local function key(k) return session.keys[k] and 1 or 0 end
@@ -14445,9 +14461,13 @@ Ext.run(function()
 				if velocity.Magnitude>1 then velocity=velocity.Unit end
 				local speed=session.keys[Enum.KeyCode.LeftShift] and 78 or 36
 				session.pos=session.pos+velocity*speed*math.min(dt,0.05)
-				session.lastFrame=CFrame.new(session.pos)*rotation
-				cam.CFrame=session.lastFrame; cam.Focus=session.lastFrame*CFrame.new(0,0,-12)
+				local requestedFrame=CFrame.new(session.pos)*rotation
+				cam.CFrame=requestedFrame
+				cam.Focus=requestedFrame*CFrame.new(0,0,-12)
+				-- Compara a pose efetivamente armazenada pelo motor, não a solicitada.
+				session.lastFrame=cam.CFrame
 			end)
+			if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
 			task.defer(function() if free.session==session and setOpen then setOpen(false) end end)
 			return true
 		end
@@ -14456,7 +14476,7 @@ Ext.run(function()
 				local ok,result,reason=pcall(begin)
 				if not ok or result~=true then
 					stop()
-					task.defer(function() if Active.vis_freecam then turnOff() end end)
+					task.defer(function() if Active.vis_freecam and not free.session then turnOff() end end)
 					return false,ok and reason or tostring(result)
 				end
 				return true
@@ -16611,12 +16631,51 @@ local function snapFab(instant)
 	local px = p.X.Scale * vp.X + p.X.Offset
 	local py = p.Y.Scale * vp.Y + p.Y.Offset
 	local x = (px + sz / 2) < vp.X / 2 and 14 or (vp.X - sz - 14)
-	local y = math.clamp(py, G.TopInset + 8, math.max(G.TopInset + 8, vp.Y - sz - 14))
+	local reserve = Ext.freecamCaptureSession and Ext.freecamCaptureSession() and (math.max(44, sz - 6) + 9) or 0
+	local y = math.clamp(py, G.TopInset + 8, math.max(G.TopInset + 8, vp.Y - sz - 14 - reserve))
 	if instant then
 		Fab.Position = UDim2.fromOffset(x, y)
 	else
 		tween(Fab, 0.30, { Position = UDim2.fromOffset(x, y) }, EASE.Sine)
 	end
+end
+-- Atalho de print somente durante uma sessão real de Freecam.
+do
+	local button = make("TextButton", {Name="FreecamCinemaShot", Text="", AutoButtonColor=false,
+		BackgroundColor3=C.Surface2, BackgroundTransparency=0.04, BorderSizePixel=0,
+		Size=UDim2.fromOffset(50,50), Visible=false, Active=false, ZIndex=26, Parent=Gui},
+		{corner(15),stroke(select(4,fabThemeColors()),1.5,0.18)})
+	local art = Ext.icon(button,"camera",30,select(1,fabThemeColors()))
+	if not art then
+		local _, fg, holes = Ext.drawIcon(button,"camera",30)
+		for _, part in ipairs(fg) do part.BackgroundColor3=select(1,fabThemeColors()) end
+		for _, part in ipairs(holes) do part.BackgroundColor3=C.Surface2 end
+	end
+	Ext.avatarFeedback(button,select(1,fabThemeColors()))
+	local function position()
+		local sz=Fab.Size.X.Offset
+		local side=math.max(44,sz-6)
+		button.Size=UDim2.fromOffset(side,side)
+		button.Position=Fab.Position+UDim2.fromOffset(math.floor((sz-side)/2),sz+9)
+		if art then art.Size=UDim2.fromOffset(math.floor(side*0.60),math.floor(side*0.60)) end
+	end
+	function Ext.refreshFreecamShotButton()
+		if Destroyed then return end
+		local session=Ext.freecamCaptureSession and Ext.freecamCaptureSession()
+		local show=session~=nil and session~=false and not Ext.shotBusy
+		button.Active=show
+		button.Visible=show
+		if show then snapFab(true) end
+		position()
+	end
+	track(Fab:GetPropertyChangedSignal("Position"):Connect(position))
+	track(Fab:GetPropertyChangedSignal("Size"):Connect(position))
+	button.Activated:Connect(function()
+		if Ext.takeShot and Ext.freecamCaptureSession and Ext.freecamCaptureSession() and not Ext.shotBusy then
+			Ext.takeShot(true)
+		end
+	end)
+	Ext.refreshFreecamShotButton()
 end
 -- tela girou / mudou de tamanho: o botão volta para dentro
 track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -16756,7 +16815,110 @@ end)
 
 -- modo print: esconde menu, HUD e interfaces por alguns segundos para você tirar
 -- a print pelo próprio celular/PC; depois volta tudo sozinho
-function Ext.takeShot()
+function Ext.takeFreecamShot()
+	local session=Ext.freecamCaptureSession and Ext.freecamCaptureSession()
+	if Destroyed or Ext.shotBusy or not session or not Ext.cinemaLook then return end
+	Ext.shotBusy=true
+	local secs=Ext.SHOT_HIDES[Prefs.shotHide] or 5
+	local wasOpen=G.isOpen
+	local guiWasEnabled=Gui.Enabled
+	local blackGui=G.BlackGui
+	local blackWasEnabled=blackGui and blackGui.Enabled
+	local coreState, hidden={},{}
+	local hiddenSet={}
+	local hudConnection, prevQ, topbarState, graphicSnapshot, lookSnapshot
+	local finished=false
+	local look=Ext.cinemaLook
+	-- Suspend only existing graphical reductions, not movement, audio, network or Freecam.
+	local graphicOptions={}
+	local graphicsCategories={["ILUMINAÇÃO"]=true,["EFEITOS"]=true,["ÁGUA E TERRENO"]=true,["OBJETOS"]=true}
+	for _,opt in ipairs(OPTIONS) do
+		if graphicsCategories[opt.cat] or opt.id=="quality" or opt.id=="render_dist" or opt.id=="accessories" then
+			table.insert(graphicOptions,opt)
+		end
+	end
+	local function finish(expected)
+		if finished or (expected and expected~=session) then return end
+		finished=true
+		Ext.finishFreecamShot=nil
+		if hudConnection then hudConnection:Disconnect(); hudConnection=nil end
+		if prevQ~=nil then pcall(function() settings().Rendering.QualityLevel=prevQ end) end
+		if not Destroyed then
+			if graphicSnapshot then pcall(Ext.applyList,graphicOptions,graphicSnapshot,true) end
+			if lookSnapshot then pcall(Ext.applyList,look.options,lookSnapshot) end
+		end
+		for _,g in ipairs(hidden) do pcall(function() if g.Parent then g.Enabled=true end end) end
+		for t,v in pairs(coreState) do pcall(function() StarterGui:SetCoreGuiEnabled(t,v) end) end
+		if topbarState~=nil then pcall(function() StarterGui:SetCore("TopbarEnabled",topbarState) end) end
+		if blackGui and blackGui.Parent then pcall(function() blackGui.Enabled=blackWasEnabled end) end
+		if Gui.Parent then pcall(function() Gui.Enabled=guiWasEnabled end) end
+		session.capturePaused=false
+		Ext.shotBusy=false
+		if not Destroyed then
+			if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
+			if wasOpen and Ext.freecamCaptureSession()==session then setOpen(true) end
+		end
+	end
+	Ext.finishFreecamShot=finish
+	if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
+	local ok,err=pcall(function()
+		session.capturePaused=true
+		if session.clearInput then session.clearInput() end
+		if wasOpen then setOpen(false); Ext.cancelStartupIntro() end
+		Gui.Enabled=false
+		if blackGui and blackGui.Parent then blackGui.Enabled=false end
+		-- Keep the original HUD states and cover ScreenGuis created during capture.
+		local function hide(g)
+			if g==Gui or g==blackGui or hiddenSet[g] then return end
+			pcall(function()
+				if g:IsA("ScreenGui") and g.Enabled then
+					g.Enabled=false
+					hiddenSet[g]=true; table.insert(hidden,g)
+				end
+			end)
+		end
+		local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			hudConnection=pg.ChildAdded:Connect(hide)
+			for _,g in ipairs(pg:GetChildren()) do hide(g) end
+		end
+		for _,t in ipairs(Enum.CoreGuiType:GetEnumItems()) do
+			if t~=Enum.CoreGuiType.All then
+				pcall(function()
+					local enabled=StarterGui:GetCoreGuiEnabled(t)
+					StarterGui:SetCoreGuiEnabled(t,false)
+					coreState[t]=enabled
+				end)
+			end
+		end
+		pcall(function()
+			local value=StarterGui:GetCore("TopbarEnabled")
+			if type(value)=="boolean" then
+				StarterGui:SetCore("TopbarEnabled",false); topbarState=value
+			end
+		end)
+		graphicSnapshot=Ext.captureList(graphicOptions,true)
+		lookSnapshot=Ext.captureList(look.options)
+		local off={}
+		for _,opt in ipairs(graphicOptions) do off[opt.id]=false end
+		setOptions(off)
+		pcall(function()
+			prevQ=settings().Rendering.QualityLevel
+			settings().Rendering.QualityLevel=Enum.QualityLevel.Level21
+		end)
+		Ext.applyList(look.options,look.cap)
+	end)
+	if not ok then
+		finish(session)
+		warn("[Silly Hub / Freecam Cinema] "..tostring(err))
+		return
+	end
+	-- The user captures with the device's screenshot function during the configured interval.
+	task.delay(secs,function() finish(session) end)
+end
+
+function Ext.takeShot(forceCinema)
+	if forceCinema then return Ext.takeFreecamShot() end
 	if Ext.shotBusy then
 		return
 	end
@@ -18222,6 +18384,7 @@ destroyAll = function()
 	if Ext.cancelStartupIntro then Ext.cancelStartupIntro() end
 	if G.stopBenchmark then G.stopBenchmark(false) end
 	Destroyed = true
+	if Ext.finishFreecamShot then pcall(Ext.finishFreecamShot) end
 	if Ext.stopSkinView then Ext.stopSkinView() end
 	if Ext.restoreMotion then pcall(Ext.restoreMotion) end
 	if Ext.resetAvatarClone then pcall(Ext.resetAvatarClone) end
