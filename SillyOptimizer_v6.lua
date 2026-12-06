@@ -14334,12 +14334,15 @@ Ext.run(function()
 				end
 			end
 			session.clearInput = clearInput
+			local function uiBusy()
+				return G.isOpen or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() ~= nil
+			end
 			local function look(dx,dy)
 				session.yaw = (session.yaw - dx * 0.0035) % (2*math.pi)
 				session.pitch = math.clamp(session.pitch - dy * 0.0035,-1.5,1.5)
 			end
 			local overlay = make("Frame",{Name="FreecamControls",Size=UDim2.fromScale(1,1),
-				BackgroundTransparency=1,Active=true,Visible=false,ZIndex=20,Parent=Gui})
+				BackgroundTransparency=1,Active=false,Visible=false,ZIndex=20,Parent=Gui})
 			session.overlay = overlay
 			local function control(label,position,size,anchor)
 				local b = make("TextButton",{Text=T(label),Font=F.Bold,TextSize=touch and 18 or 14,
@@ -14361,7 +14364,7 @@ Ext.run(function()
 				local function hold(label,pos,axis,anchor)
 					local button = control(label,pos,UDim2.fromOffset(54,54),anchor)
 					button.InputBegan:Connect(function(input)
-						if input.UserInputType == Enum.UserInputType.Touch and not G.isOpen then
+						if input.UserInputType == Enum.UserInputType.Touch and not uiBusy() then
 							session.fingers[input]=axis
 						end
 					end)
@@ -14376,34 +14379,37 @@ Ext.run(function()
 					Position=UDim2.new(1,-83,1,-114),Size=UDim2.fromOffset(53,26),AnchorPoint=Vector2.new(1,0),ZIndex=21,Parent=overlay})
 				text({Text="Descer",TextSize=11,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,
 					Position=UDim2.new(1,-83,1,-56),Size=UDim2.fromOffset(53,26),AnchorPoint=Vector2.new(1,0),ZIndex=21,Parent=overlay})
-				local lookZone=make("Frame",{Name="TouchLook",Active=true,BackgroundTransparency=1,
-					Position=UDim2.new(0.38,0,0,100),Size=UDim2.new(0.62,-12,1,-112),ZIndex=21,Parent=overlay})
-				lookZone.InputBegan:Connect(function(input)
-					if input.UserInputType==Enum.UserInputType.Touch and not session.lookTouch and not G.isOpen then
+				-- A rotação começa apenas em toques no mundo, não em uma camada sobre a UI.
+				connect(UserInputService.InputBegan,function(input,processed)
+					if processed or uiBusy() or session.lookTouch then return end
+					if input.UserInputType==Enum.UserInputType.Touch then
 						session.lookTouch=input; session.lastTouch=input.Position
 					end
 				end)
 			else
 				local function keyInput(_,state,input)
-					if state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel then session.keys[input.KeyCode]=nil
-					elseif state==Enum.UserInputState.Begin and not G.isOpen and not UserInputService:GetFocusedTextBox() then session.keys[input.KeyCode]=true end
-					if UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+					if state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel then session.keys[input.KeyCode]=nil end
+					if uiBusy() then
+						clearInput()
+						return Enum.ContextActionResult.Pass
+					end
+					if state==Enum.UserInputState.Begin then session.keys[input.KeyCode]=true end
 					return Enum.ContextActionResult.Sink
 				end
 				CAS:BindActionAtPriority(actionName,keyInput,false,Enum.ContextActionPriority.High.Value+1,
 					Enum.KeyCode.W,Enum.KeyCode.A,Enum.KeyCode.S,Enum.KeyCode.D,Enum.KeyCode.Q,Enum.KeyCode.E,Enum.KeyCode.LeftShift)
 				session.bound=true
 				connect(UserInputService.InputBegan,function(input,processed)
-					if G.isOpen or UserInputService:GetFocusedTextBox() then return end
+					if processed or uiBusy() then return end
 					if input.UserInputType==Enum.UserInputType.MouseButton2 and not session.mouseLocked then
 						session.mouseBehavior=UserInputService.MouseBehavior
 						UserInputService.MouseBehavior=Enum.MouseBehavior.LockCurrentPosition
 						session.mouseLocked=true
-					elseif input.KeyCode==Enum.KeyCode.Escape and not processed then turnOff() end
+					end
 				end)
 			end
 			connect(UserInputService.InputChanged,function(input)
-				if G.isOpen then return end
+				if uiBusy() then clearInput(); return end
 				if input==session.lookTouch and session.lastTouch then
 					local delta=input.Position-session.lastTouch; session.lastTouch=input.Position
 					look(delta.X,delta.Y)
@@ -14419,6 +14425,11 @@ Ext.run(function()
 				end
 			end)
 			connect(UserInputService.WindowFocusReleased,clearInput)
+			connect(UserInputService.TextBoxFocused,clearInput)
+			connect(GuiService.MenuOpened,function()
+				clearInput()
+				overlay.Visible=false
+			end)
 			connect(LocalPlayer.CharacterRemoving,turnOff)
 			connect(Workspace:GetPropertyChangedSignal("CurrentCamera"),function() session.lost=true; turnOff() end)
 			connect(Workspace:GetAttributeChangedSignal("AllowSillyFreecam"),function() if not allowed() then turnOff() end end)
@@ -14449,8 +14460,9 @@ Ext.run(function()
 						session.poseInterrupted=true; turnOff(); return
 					end
 				end
-				overlay.Visible=not G.isOpen and not session.capturePaused
-				if session.capturePaused or G.isOpen or UserInputService:GetFocusedTextBox() then clearInput(); return end
+				local busy=uiBusy()
+				overlay.Visible=not busy
+				if busy then clearInput(); return end
 				local dir=Vector3.zero
 				for _, axis in pairs(session.fingers) do dir=dir+axis end
 				local function key(k) return session.keys[k] and 1 or 0 end
@@ -16570,7 +16582,7 @@ Ext.run(function()
 end)
 
 setOpen = function(v)
-	if not G.Boot.ready or v == G.isOpen or Destroyed then
+	if not G.Boot.ready or v == G.isOpen or Destroyed or (v and Ext.finishFreecamShot) then
 		return
 	end
 	local reversing = G.Boot.intro ~= nil
@@ -16662,16 +16674,20 @@ do
 	function Ext.refreshFreecamShotButton()
 		if Destroyed then return end
 		local session=Ext.freecamCaptureSession and Ext.freecamCaptureSession()
-		local show=session~=nil and session~=false and not Ext.shotBusy
+		local photo=Ext.finishFreecamShot~=nil
+		local show=session~=nil and session~=false and (not Ext.shotBusy or photo)
 		button.Active=show
 		button.Visible=show
+		local accent=select(1,fabThemeColors())
+		Ext.avatarFeedbackState(button,photo and C.Surface2:Lerp(accent,0.38) or C.Surface2,
+			photo and accent or select(4,fabThemeColors()),photo and 0.06 or 0.18)
 		if show then snapFab(true) end
 		position()
 	end
 	track(Fab:GetPropertyChangedSignal("Position"):Connect(position))
 	track(Fab:GetPropertyChangedSignal("Size"):Connect(position))
 	button.Activated:Connect(function()
-		if Ext.takeShot and Ext.freecamCaptureSession and Ext.freecamCaptureSession() and not Ext.shotBusy then
+		if Ext.takeShot and Ext.freecamCaptureSession and Ext.freecamCaptureSession() then
 			Ext.takeShot(true)
 		end
 	end)
@@ -16817,17 +16833,18 @@ end)
 -- a print pelo próprio celular/PC; depois volta tudo sozinho
 function Ext.takeFreecamShot()
 	local session=Ext.freecamCaptureSession and Ext.freecamCaptureSession()
-	if Destroyed or Ext.shotBusy or not session or not Ext.cinemaLook then return end
+	if Destroyed or not session then return end
+	if Ext.finishFreecamShot then Ext.finishFreecamShot(session); return end
+	if Ext.shotBusy or not Ext.cinemaLook then return end
 	Ext.shotBusy=true
-	local secs=Ext.SHOT_HIDES[Prefs.shotHide] or 5
 	local wasOpen=G.isOpen
-	local guiWasEnabled=Gui.Enabled
 	local blackGui=G.BlackGui
 	local blackWasEnabled=blackGui and blackGui.Enabled
 	local coreState, hidden={},{}
 	local hiddenSet={}
 	local hudConnection, prevQ, topbarState, graphicSnapshot, lookSnapshot
-	local finished=false
+	local finished,starting,finishRequested=false,true,false
+	local uiState,uiConnections={},{}
 	local look=Ext.cinemaLook
 	-- Suspend only existing graphical reductions, not movement, audio, network or Freecam.
 	local graphicOptions={}
@@ -16839,8 +16856,10 @@ function Ext.takeFreecamShot()
 	end
 	local function finish(expected)
 		if finished or (expected and expected~=session) then return end
+		if starting then finishRequested=true; return end
 		finished=true
 		Ext.finishFreecamShot=nil
+		for _,conn in ipairs(uiConnections) do pcall(function() conn:Disconnect() end) end
 		if hudConnection then hudConnection:Disconnect(); hudConnection=nil end
 		if prevQ~=nil then pcall(function() settings().Rendering.QualityLevel=prevQ end) end
 		if not Destroyed then
@@ -16851,9 +16870,11 @@ function Ext.takeFreecamShot()
 		for t,v in pairs(coreState) do pcall(function() StarterGui:SetCoreGuiEnabled(t,v) end) end
 		if topbarState~=nil then pcall(function() StarterGui:SetCore("TopbarEnabled",topbarState) end) end
 		if blackGui and blackGui.Parent then pcall(function() blackGui.Enabled=blackWasEnabled end) end
-		if Gui.Parent then pcall(function() Gui.Enabled=guiWasEnabled end) end
-		session.capturePaused=false
+		for inst,visible in pairs(uiState) do
+			pcall(function() if inst.Parent then inst.Visible=visible end end)
+		end
 		Ext.shotBusy=false
+		if not Destroyed then pcall(applyHudPrefs) end
 		if not Destroyed then
 			if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
 			if wasOpen and Ext.freecamCaptureSession()==session then setOpen(true) end
@@ -16862,10 +16883,31 @@ function Ext.takeFreecamShot()
 	Ext.finishFreecamShot=finish
 	if Ext.refreshFreecamShotButton then Ext.refreshFreecamShotButton() end
 	local ok,err=pcall(function()
-		session.capturePaused=true
-		if session.clearInput then session.clearInput() end
 		if wasOpen then setOpen(false); Ext.cancelStartupIntro() end
-		Gui.Enabled=false
+		local focused=UserInputService:GetFocusedTextBox()
+		if focused and focused:IsDescendantOf(Gui) then focused:ReleaseFocus() end
+		-- Keep the ScreenGui and Freecam controls alive; suppress only other Hub UI.
+		local function suppress(inst)
+			if not inst:IsA("GuiObject") or uiState[inst]~=nil then return end
+			uiState[inst]=inst.Visible
+			inst.Visible=false
+			table.insert(uiConnections,inst:GetPropertyChangedSignal("Visible"):Connect(function()
+				if not finished and inst.Visible then inst.Visible=false end
+			end))
+		end
+		local function hideHubChild(inst)
+			if inst==session.overlay or inst.Name=="FreecamCinemaShot" then return end
+			suppress(inst)
+		end
+		table.insert(uiConnections,Gui.ChildAdded:Connect(hideHubChild))
+		for _,inst in ipairs(Gui:GetChildren()) do hideHubChild(inst) end
+		-- Instructions are decorative; movement buttons and touch-look stay active.
+		if session.overlay then
+			for _,inst in ipairs(session.overlay:GetChildren()) do
+				if inst:IsA("TextLabel") then suppress(inst) end
+			end
+		end
+		if G.syncMonitor then G.syncMonitor() end
 		if blackGui and blackGui.Parent then blackGui.Enabled=false end
 		-- Keep the original HUD states and cover ScreenGuis created during capture.
 		local function hide(g)
@@ -16908,13 +16950,14 @@ function Ext.takeFreecamShot()
 		end)
 		Ext.applyList(look.options,look.cap)
 	end)
+	starting=false
 	if not ok then
 		finish(session)
 		warn("[Silly Hub / Freecam Cinema] "..tostring(err))
 		return
 	end
-	-- The user captures with the device's screenshot function during the configured interval.
-	task.delay(secs,function() finish(session) end)
+	-- Manual photo mode: exit via the same camera button or when Freecam ends.
+	if finishRequested or Destroyed or Ext.freecamCaptureSession()~=session then finish(session) end
 end
 
 function Ext.takeShot(forceCinema)
