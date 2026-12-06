@@ -10226,75 +10226,94 @@ function Ext.slider(parent, cfg, accent)
 		tween(fill, 0.25, { BackgroundColor3 = on and accent or C.Dim })
 	end
 
-	-- arrastar
-	local drag
-	hit.InputBegan:Connect(function(input)
-		if not isPress(input) then
-			return
+	-- Conexões globais existem apenas durante uma interação do slider.
+	local drag, hold, changed, ended, focusLost
+	local function disconnectInput()
+		if changed then changed:Disconnect(); changed=nil end
+		if ended then ended:Disconnect(); ended=nil end
+		if focusLost then focusLost:Disconnect(); focusLost=nil end
+	end
+	local function stopDrag()
+		if not drag then return end
+		local previous=drag; drag=nil
+		if cfg.scroller and cfg.scroller.Parent then
+			cfg.scroller.ScrollingEnabled=previous.wasScrolling
 		end
-		local width = math.max(1, rail.AbsoluteSize.X)
-		local raw = min + math.clamp((input.Position.X - rail.AbsolutePosition.X) / width, 0, 1) * (max - min)
-		api.Set(raw)
-		drag = { input = input, x = input.Position.X, y = input.Position.Y, v = raw, raw = raw, fine = false }
-		if cfg.scroller then
-			cfg.scroller.ScrollingEnabled = false
+		if holder.Parent and not Destroyed then
+			tween(knob,0.15,{BackgroundColor3=C.White})
 		end
-	end)
-	-- repetição dos botões - e +: acelera se ficar pressionado
-	local holdId = 0
-	local function bindHold(btn, dir)
-		btn.InputBegan:Connect(function(input)
-			if not isPress(input) then
-				return
+	end
+	local function cancelInteraction()
+		hold=nil
+		stopDrag()
+		disconnectInput()
+	end
+	local function sameInput(a,b)
+		return a==b or (a.UserInputType==Enum.UserInputType.MouseButton1 and b.UserInputType==Enum.UserInputType.MouseButton1)
+	end
+	local function listen()
+		if ended then return end
+		changed=UserInputService.InputChanged:Connect(function(input)
+			local d=drag
+			if not d then return end
+			if d.input.UserInputType==Enum.UserInputType.Touch then
+				if input~=d.input then return end
+			elseif input.UserInputType~=Enum.UserInputType.MouseMovement then return end
+			local fine=math.abs(input.Position.Y-d.y)>40
+			if fine~=d.fine then
+				d.fine,d.x,d.v=fine,input.Position.X,d.raw
+				tween(knob,0.15,{BackgroundColor3=fine and accent or C.White})
 			end
-			holdId += 1
-			local id = holdId
-			api.Set(api.value + dir * step)
+			d.raw=Ext.dragValue(d.v,input.Position.X-d.x,rail.AbsoluteSize.X,min,max,fine)
+			api.Set(d.raw)
+		end)
+		ended=UserInputService.InputEnded:Connect(function(input)
+			if drag and sameInput(drag.input,input) then stopDrag() end
+			if hold and sameInput(hold.input,input) then hold=nil end
+			if not drag and not hold then disconnectInput() end
+		end)
+		focusLost=UserInputService.WindowFocusReleased:Connect(cancelInteraction)
+	end
+	local visibilityConnection
+	holder.Destroying:Connect(function()
+		cancelInteraction()
+		if visibilityConnection then visibilityConnection:Disconnect(); visibilityConnection=nil end
+	end)
+	if cfg.scroller then
+		visibilityConnection=cfg.scroller:GetPropertyChangedSignal("Visible"):Connect(function()
+			if not cfg.scroller.Visible then cancelInteraction() end
+		end)
+	end
+	hit.InputBegan:Connect(function(input)
+		if not isPress(input) or drag or hold then return end
+		local width=math.max(1,rail.AbsoluteSize.X)
+		local raw=min+math.clamp((input.Position.X-rail.AbsolutePosition.X)/width,0,1)*(max-min)
+		drag={input=input,x=input.Position.X,y=input.Position.Y,v=raw,raw=raw,fine=false,
+			wasScrolling=cfg.scroller and cfg.scroller.ScrollingEnabled}
+		if cfg.scroller then cfg.scroller.ScrollingEnabled=false end
+		listen()
+		api.Set(raw)
+	end)
+	local function bindHold(btn,dir)
+		btn.InputBegan:Connect(function(input)
+			if not isPress(input) or drag or hold then return end
+			local ticket={input=input}
+			hold=ticket
+			listen()
+			api.Set(api.value+dir*step)
 			task.spawn(function()
 				task.wait(0.4)
-				local t0 = os.clock()
-				while holdId == id and not Destroyed do
-					local held = os.clock() - t0
-					api.Set(api.value + dir * step * (held > 2.5 and 10 or (held > 1.2 and 4 or 1)))
+				local t0=os.clock()
+				while hold==ticket and not Destroyed and holder.Parent do
+					local held=os.clock()-t0
+					api.Set(api.value+dir*step*(held>2.5 and 10 or (held>1.2 and 4 or 1)))
 					task.wait(0.07)
 				end
 			end)
 		end)
 	end
-	bindHold(minus, -1)
-	bindHold(plus, 1)
-	track(UserInputService.InputChanged:Connect(function(input)
-		if not drag then
-			return
-		end
-		local t = input.UserInputType
-		if t ~= Enum.UserInputType.MouseMovement and t ~= Enum.UserInputType.Touch then
-			return
-		end
-		if drag.input.UserInputType == Enum.UserInputType.Touch and input ~= drag.input then
-			return
-		end
-		local fine = math.abs(input.Position.Y - drag.y) > 40
-		if fine ~= drag.fine then
-			drag.fine, drag.x, drag.v = fine, input.Position.X, drag.raw
-			tween(knob, 0.15, { BackgroundColor3 = fine and accent or C.White })
-		end
-		drag.raw = Ext.dragValue(drag.v, input.Position.X - drag.x, rail.AbsoluteSize.X, min, max, fine)
-		api.Set(drag.raw)
-	end))
-	track(UserInputService.InputEnded:Connect(function(input)
-		if not isPress(input) then
-			return
-		end
-		holdId += 1
-		if drag and (drag.input.UserInputType ~= Enum.UserInputType.Touch or input == drag.input) then
-			drag = nil
-			tween(knob, 0.15, { BackgroundColor3 = C.White })
-			if cfg.scroller then
-				cfg.scroller.ScrollingEnabled = true
-			end
-		end
-	end))
+	bindHold(minus,-1)
+	bindHold(plus,1)
 
 	-- campo numérico: digite o valor exato e confirme
 	box.FocusLost:Connect(function()
@@ -10316,7 +10335,10 @@ function Ext.toggleCard(parent, order, cfg)
 	local inline = cfg.inlineSlider == true
 	local HEAD = cfg.headHeight or (touch and 86 or 80)
 	local card, st = Ext.card(parent, order, cfg.height or HEAD)
-	local scale = card:FindFirstChildOfClass("UIScale")
+	if cfg.joined then
+		card.BackgroundTransparency=1
+		st.Enabled=false
+	end
 	local header = make("Frame", {BackgroundTransparency=1,Size=inline and UDim2.new(0.49,-5,0,HEAD) or UDim2.new(1,0,0,HEAD),Parent=card})
 	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1,1), Parent = header })
 	local mark = make("Frame", {
@@ -10332,7 +10354,7 @@ function Ext.toggleCard(parent, order, cfg)
 	text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx,8), Size = UDim2.new(1,-tx-rightWidth,0,21), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
 	text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(tx,touch and 34 or 31), Size = UDim2.new(1,-tx-rightWidth-3,0,touch and 46 or 40), TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, Parent = header })
 	local sl = text({ Text = "Desligado", Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, TextXAlignment=Enum.TextXAlignment.Center, Position = UDim2.new(1,-rightWidth,0,HEAD-29), Size = UDim2.fromOffset(rightWidth-4,18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
-	local sw = Switch(header, accent, false)
+	local sw = Switch(header, accent, false, true)
 	sw.frame.Position = UDim2.new(1, -math.floor((rightWidth-(touch and 52 or 46))/2)-2, 0, math.floor(HEAD*0.39))
 
 	local api = { frame = card, accent = accent, switch = sw }
@@ -10343,8 +10365,10 @@ function Ext.toggleCard(parent, order, cfg)
 	end
 	function api.SetOn(v)
 		on = v
-		tween(card, 0.3, { BackgroundColor3 = base() })
-		tween(st, 0.3, { Color = v and C.Stroke:Lerp(accent, 0.5) or C.Stroke })
+		if not cfg.joined then
+			tween(card, 0.3, { BackgroundColor3 = base() })
+			tween(st, 0.3, { Color = v and C.Stroke:Lerp(accent, 0.5) or C.Stroke })
+		end
 		tween(mark, 0.3, { BackgroundTransparency = v and 0 or 1 })
 		if api.slider then
 			api.slider.SetActive(v)
@@ -10374,23 +10398,14 @@ function Ext.toggleCard(parent, order, cfg)
 	hit.Activated:Connect(function()
 		sw.Toggle()
 	end)
-	hit.MouseEnter:Connect(function()
-		tween(card, 0.15, { BackgroundColor3 = base():Lerp(C.Surface2, 0.5) })
-	end)
-	hit.MouseLeave:Connect(function()
-		tween(card, 0.2, { BackgroundColor3 = base() })
-		tween(scale, 0.2, { Scale = 1 })
-	end)
-	hit.InputBegan:Connect(function(i)
-		if isPress(i) then
-			tween(scale, 0.12, { Scale = 0.985 }, EASE.Quad)
-		end
-	end)
-	hit.InputEnded:Connect(function(i)
-		if isPress(i) then
-			tween(scale, 0.18, { Scale = 1 }, EASE.Quint)
-		end
-	end)
+	if not cfg.joined then
+		hit.MouseEnter:Connect(function()
+			tween(card,0.15,{BackgroundColor3=base():Lerp(C.Surface2,0.5)})
+		end)
+		hit.MouseLeave:Connect(function()
+			tween(card,0.2,{BackgroundColor3=base()})
+		end)
+	end
 
 	if cfg.slider then
 		if inline then
@@ -14379,10 +14394,10 @@ Ext.run(function()
 	end)
 
 	-- MOVEMENT: grupos compactos, mantendo os controles e callbacks originais.
-	local function moveCard(parent, id, icon, slider, height, headHeight, inline)
+	local function moveCard(parent, id, icon, slider, height, headHeight, inline, joined)
 		local opt = G.ById[id]
 		local card = Ext.toggleCard(parent, 0, {
-			height = height, headHeight = headHeight, inlineSlider = inline, scroller = body,
+			height = height, headHeight = headHeight, inlineSlider = inline, scroller = body, joined = joined,
 			title = opt.title,
 			desc = opt.desc,
 			accent = A,
@@ -14433,9 +14448,17 @@ Ext.run(function()
 		end
 		local speed = group("VELOCIDADE","zap",head)
 		place(moveCard(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),head,head,true),1,false,head)
-		local flight = group("VOO","plane",flightHeight)
-		place(moveCard(flight,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false),1,true,flightHeight)
-		place(moveCard(flight,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false),2,true,flightHeight)
+		-- Uma superfície comum, duas opções existentes; sem alterar seus callbacks.
+		local flight = group("VOO","plane",2*flightHeight+gap)
+		local shared = Ext.card(flight,0,2*flightHeight+gap)
+		shared.Position=UDim2.fromOffset(8,top)
+		shared.Size=UDim2.new(1,-16,0,2*flightHeight+gap)
+		local normal=moveCard(shared,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false,true)
+		normal.frame.Size=UDim2.new(1,0,0,flightHeight)
+		local alternate=moveCard(shared,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false,true)
+		alternate.frame.Position=UDim2.fromOffset(0,flightHeight+gap)
+		alternate.frame.Size=UDim2.new(1,0,0,flightHeight)
+		make("Frame",{Position=UDim2.fromOffset(10,flightHeight+math.floor(gap/2)),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=shared})
 		local others=group("OUTROS","layers",head)
 		place(moveCard(others,"mv_jump","arrowup",nil,head,head,false),1,true,head)
 		place(moveCard(others,"mv_noclip","ghost",nil,head,head,false),2,true,head)
