@@ -1251,6 +1251,13 @@ local EN = { -- EN_DICT
 	["Desligar"] = "Turn off",
 	["Fullbright"] = "Fullbright",
 	["Shaders"] = "Shaders",
+	["Nome acima de cada jogador"] = "Name above each player",
+	["Distância independente do nome"] = "Distance independent of name",
+	["Barra de vida"] = "Health bar",
+	["Esqueleto R6 e R15"] = "R6 and R15 skeleton",
+	["Mapa local de 150 studs"] = "150-stud local map",
+	["Preenchimento visível da malha; Highlight e Outline têm prioridade"] = "Visible mesh fill; Highlight and Outline take priority",
+	["Fundo preto"] = "Black background",
 }
 local function T(s)
 	if Prefs.lang == "en" and type(s) == "string" then
@@ -1264,7 +1271,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10 },
+	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, cColor = 1, cAlpha = 8, cPalette = 0, nBackground = 0 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -3947,7 +3954,7 @@ Ext.run(function()
 		return Ext.hlPaletteIndex(key) == 2 and VIVID_COLORS or HL_COLORS
 	end
 	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
-	local ESP_PARTS = { "hl", "tag", "box", "line" }
+	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
 
 	-- Team check: só vale em jogos com times (Team definido); sem time, ninguém é aliado
@@ -3966,6 +3973,7 @@ Ext.run(function()
 	end
 	local function espAny()
 		return Active.vis_outline or Active.vis_highlight or Active.vis_box or Active.vis_name or Active.vis_lines
+			or Active.vis_health or Active.vis_skeleton or Active.vis_distance or Active.vis_radar or Active.vis_chams
 	end
 	local function drop(it, k)
 		if it[k] then
@@ -3975,13 +3983,82 @@ Ext.run(function()
 	end
 
 	local function hlStyle(h)
-		h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		h.FillColor = espCol("f")
-		h.FillTransparency = Active.vis_highlight and espTr("f") or 1
+		-- Chams: preenchimento da malha visível; o Highlight existente tem precedência.
+		local chams = Active.vis_chams and not Active.vis_highlight and not Active.vis_outline
+		h.DepthMode = chams and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+		h.FillColor = espCol(chams and "c" or "f")
+		h.FillTransparency = chams and espTr("c") or (Active.vis_highlight and espTr("f") or 1)
 		h.OutlineColor = espCol("o")
 		h.OutlineTransparency = Active.vis_outline and espTr("o") or 1
 	end
 
+	-- Etiquetas em pixels, com linhas independentes e fundo ajustado ao texto.
+	function ESP.textRow(parent, name, size)
+		return make("TextLabel", {Name=name, BackgroundTransparency=1, BorderSizePixel=0,
+			AnchorPoint=Vector2.new(0.5,0), Position=UDim2.fromScale(0.5,0), Size=UDim2.fromOffset(0,size+6),
+			AutomaticSize=Enum.AutomaticSize.X, Font=F.Bold, TextSize=size, TextStrokeColor3=C.Black,
+			TextXAlignment=Enum.TextXAlignment.Center, Text="", Parent=parent},
+			{corner(7),make("UIPadding",{PaddingLeft=UDim.new(0,7),PaddingRight=UDim.new(0,7)})})
+	end
+	function ESP.tagStyle(it)
+		local y=0
+		for _,entry in ipairs({{it.label,Active.vis_name,"n"},{it.distance,Active.vis_distance,"d"}}) do
+			local label,on,key=entry[1],entry[2],entry[3]
+			label.Visible=on==true
+			if on then
+				label.Position=UDim2.new(0.5,0,0,y)
+				label.TextColor3=espCol(key); label.TextTransparency=espTr(key)
+				label.TextStrokeTransparency=math.clamp(0.2+espTr(key)*0.8,0,1)
+				label.BackgroundColor3=C.Black
+				label.BackgroundTransparency=(key=="n" and Ext.hl.nBackground==1) and 0.22 or 1
+				y+=label.Size.Y.Offset+2
+			end
+		end
+		it.health.Visible=Active.vis_health==true
+		if Active.vis_health then
+			it.health.Position=UDim2.new(0.5,0,0,y+1)
+			y+=14
+		end
+		it.tag.Size=UDim2.fromOffset(320,math.max(y,1))
+	end
+	function ESP.radarSync()
+		if not Active.vis_radar or not ESP.gui then
+			if ESP.radar then ESP.radar:Destroy(); ESP.radar=nil end
+			return
+		end
+		if ESP.radar and ESP.radar.Parent then return end
+		local size=Env.touch and 116 or 154
+		local radar=make("Frame",{Name="SillyRadar",AnchorPoint=Vector2.new(1,0),
+			Position=UDim2.new(1,-12,0,Env.touch and 72 or 54),Size=UDim2.fromOffset(size,size),
+			BackgroundColor3=C.Surface,BackgroundTransparency=0.17,BorderSizePixel=0,Parent=ESP.gui},
+			{corner(12),stroke(C.Stroke,1,0.2)})
+		local field=make("Frame",{Name="Field",Position=UDim2.fromOffset(8,23),Size=UDim2.new(1,-16,1,-31),
+			BackgroundColor3=C.Black,BackgroundTransparency=0.65,BorderSizePixel=0,ClipsDescendants=true,Parent=radar},{corner(8)})
+		for _,scale in ipairs({0.33,0.66,0.96}) do
+			make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(scale,scale),BackgroundTransparency=1,Parent=field},{corner("full"),stroke(C.Sub,1,0.78)})
+		end
+		make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(7,7),BackgroundColor3=C.White,BorderSizePixel=0,ZIndex=3,Parent=field},{corner("full")})
+		make("TextLabel",{Text="Radar · 150 st",Font=F.Bold,TextSize=12,TextColor3=C.Text,BackgroundTransparency=1,Size=UDim2.new(1,-14,0,22),Position=UDim2.fromOffset(7,0),Parent=radar})
+		ESP.radar=radar
+	end
+	ESP.bones = {{"Head","UpperTorso"},{"UpperTorso","LowerTorso"},{"UpperTorso","LeftUpperArm"},
+		{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},{"UpperTorso","RightUpperArm"},
+		{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},{"LowerTorso","LeftUpperLeg"},
+		{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},{"LowerTorso","RightUpperLeg"},
+		{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"}}
+	ESP.bonesR6 = {{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"}}
+	function ESP.skeletonSync(it,root)
+		if not (root and Active.vis_skeleton and ESP.gui) then drop(it,"skeleton"); it.boneLines=nil; return end
+		if not (it.skeleton and it.skeleton.Parent) then
+			drop(it,"skeleton")
+			it.skeleton=make("Frame",{Name="Skeleton",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Active=false,Parent=ESP.gui})
+			it.boneLines={}
+			for i=1,#ESP.bones do
+				it.boneLines[i]=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),BorderSizePixel=0,Visible=false,Parent=it.skeleton})
+			end
+		end
+		for _,line in ipairs(it.boneLines) do line.BackgroundColor3=espCol("s"); line.BackgroundTransparency=espTr("s") end
+	end
 	-- cria, atualiza ou remove cada parte do jogador conforme os recursos ligados
 	local function espSync(it)
 		local char = it.char
@@ -3989,7 +4066,7 @@ Ext.run(function()
 		local alive = char ~= nil and char.Parent ~= nil and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
 
-		if alive and (Active.vis_outline or Active.vis_highlight) then
+		if alive and (Active.vis_outline or Active.vis_highlight or Active.vis_chams) then
 			if not (it.hl and it.hl.Parent) then
 				drop(it, "hl")
 				local h = Instance.new("Highlight")
@@ -4004,38 +4081,30 @@ Ext.run(function()
 			drop(it, "hl")
 		end
 
-		if root and Active.vis_name then
+		if root and (Active.vis_name or Active.vis_distance or Active.vis_health) then
 			if not (it.tag and it.tag.Parent and it.tag.Adornee == root) then
-				drop(it, "tag")
-				local label = make("TextLabel", {
-					BackgroundTransparency = 1,
-					Size = UDim2.fromScale(1, 1),
-					Font = F.Bold,
-					TextSize = 13,
-					Text = it.name,
-					TextStrokeColor3 = C.Black,
-				})
-				it.tag = make("BillboardGui", {
-					Name = "SillyNametag",
-					Adornee = root,
-					AlwaysOnTop = true,
-					LightInfluence = 0,
-					ResetOnSpawn = false,
-					MaxDistance = math.huge,
-					Size = UDim2.fromOffset(180, 18),
-					StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0),
-					Parent = char,
-				}, { label })
-				it.tag:SetAttribute("SillyFx", true)
-				it.label = label
+				drop(it,"tag")
+				local head=char:FindFirstChild("Head")
+				it.tag=make("BillboardGui",{Name="SillyNametag",Adornee=root,AlwaysOnTop=true,
+					LightInfluence=0,ResetOnSpawn=false,MaxDistance=math.huge,Size=UDim2.fromOffset(320,64),
+					StudsOffsetWorldSpace=Vector3.new(0,head and math.max(3.1,head.Position.Y-root.Position.Y+1.7) or 3.5,0),Parent=char})
+				it.tag:SetAttribute("SillyFx",true)
+				it.label=ESP.textRow(it.tag,"Name",Env.touch and 18 or 17)
+				it.label.Text=it.name
+				it.distance=ESP.textRow(it.tag,"Distance",Env.touch and 16 or 15)
+				it.health=make("Frame",{Name="Health",AnchorPoint=Vector2.new(0.5,0),Size=UDim2.fromOffset(92,10),BackgroundColor3=C.Black,BackgroundTransparency=0.2,BorderSizePixel=0,ClipsDescendants=true,Parent=it.tag},{corner(5)})
+				it.healthFill=make("Frame",{Name="Fill",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),BackgroundColor3=C.Good,BorderSizePixel=0,Parent=it.health},{corner(3)})
 			end
-			it.label.TextColor3 = espCol("n")
-			it.label.TextTransparency = espTr("n")
-			it.label.TextStrokeTransparency = 0.4 + espTr("n") * 0.6
+			ESP.tagStyle(it)
 		else
-			drop(it, "tag")
-			it.label = nil
+			drop(it,"tag"); it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
 		end
+		ESP.skeletonSync(it,root)
+		if root and Active.vis_radar and ESP.radar and ESP.radar.Parent then
+			if not (it.radarDot and it.radarDot.Parent) then
+				it.radarDot=make("Frame",{Name="Marker",AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.Salmon,BorderSizePixel=0,Visible=false,ZIndex=2,Parent=ESP.radar.Field},{corner("full")})
+			end
+		else drop(it,"radarDot") end
 
 		if Active.vis_box and ESP.gui and not mate then
 			if not (it.box and it.box.Parent) then
@@ -4102,8 +4171,50 @@ Ext.run(function()
 				end
 				it.line.Visible = show
 			end
-			if doName and it.label and rp then
-				it.label.Text = it.name .. " · " .. math.floor((camPos - rp).Magnitude) .. "m"
+			if doName and rp then
+				if it.distance and Active.vis_distance then
+					it.distance.Text=math.floor((camPos-rp).Magnitude+0.5).." studs"
+				end
+				if it.healthFill and Active.vis_health then
+					local hum=char:FindFirstChildOfClass("Humanoid")
+					local valid=hum and hum.MaxHealth>0
+					it.health.Visible=valid and true or false
+					if valid then
+						local ratio=math.clamp(hum.Health/hum.MaxHealth,0,1)
+						it.healthFill.Size=UDim2.new(ratio,-4*ratio,1,-4)
+						it.healthFill.BackgroundColor3=rgb(235,73,83):Lerp(rgb(89,214,139),ratio)
+					end
+				end
+			end
+			if it.boneLines then
+				local bones=char and char:FindFirstChild("UpperTorso") and ESP.bones or ESP.bonesR6
+				for i,line in ipairs(it.boneLines) do
+					local pair=bones[i]
+					local a=show and pair and char:FindFirstChild(pair[1]); local b=show and pair and char:FindFirstChild(pair[2])
+					if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+						local pa=cam:WorldToViewportPoint(a.Position); local pb=cam:WorldToViewportPoint(b.Position)
+						local dx,dy=pb.X-pa.X,pb.Y-pa.Y
+						local length=math.sqrt(dx*dx+dy*dy)
+						local valid=pa.Z>0 and pb.Z>0 and length<1e4
+						line.Visible=valid
+						if valid then
+							line.Position=UDim2.fromOffset((pa.X+pb.X)*0.5,(pa.Y+pb.Y)*0.5)
+							line.Size=UDim2.fromOffset(length,Env.touch and 2.5 or 2)
+							line.Rotation=math.deg(math.atan2(dy,dx))
+						end
+					else line.Visible=false end
+				end
+			end
+			if doName and it.radarDot then
+				local mine=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+				local relative
+				if rp and mine then
+					local _,yaw=cam.CFrame:ToOrientation()
+					relative=CFrame.fromOrientation(0,yaw,0):VectorToObjectSpace(rp-mine.Position)
+				end
+				local valid=relative and Vector2.new(relative.X,relative.Z).Magnitude<=150
+				it.radarDot.Visible=valid==true
+				if valid then it.radarDot.Position=UDim2.fromScale(0.5+relative.X/320,0.5+relative.Z/320) end
 			end
 		end
 	end
@@ -4115,6 +4226,9 @@ Ext.run(function()
 		end
 		drop(it, "hl")
 		drop(it, "tag")
+		drop(it, "skeleton"); it.boneLines=nil
+		drop(it, "radarDot")
+		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
 		it.char = char
 		espSync(it)
 		task.spawn(function()
@@ -4178,6 +4292,7 @@ Ext.run(function()
 			ESP.gui:Destroy()
 			ESP.gui = nil
 		end
+		ESP.radar=nil
 	end
 	-- chamado ao ligar ou desligar qualquer recurso do ESP
 	local function espUse()
@@ -4195,6 +4310,7 @@ Ext.run(function()
 			})
 			mount(ESP.gui)
 		end
+		ESP.radarSync()
 		if #ESP.conns == 0 then
 			for _, plr in ipairs(Players:GetPlayers()) do
 				espTrack(plr)
@@ -4211,7 +4327,7 @@ Ext.run(function()
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
-		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_name
+		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_name or Active.vis_distance or Active.vis_health or Active.vis_skeleton or Active.vis_radar
 		if needLoop and not ESP.rconn then
 			ESP.acc = 1
 			ESP.rconn = RunService.RenderStepped:Connect(espStep)
@@ -5010,7 +5126,12 @@ Ext.run(function()
 		{ id = "vis_box", cat = "JOGADORES", title = "Box",
 		  desc = "Caixa 2D ao redor de cada jogador", custom = ESP_CUSTOM },
 		{ id = "vis_name", cat = "JOGADORES", title = "Nametag",
-		  desc = "Nome e distância acima de cada jogador", custom = ESP_CUSTOM },
+		  desc = "Nome acima de cada jogador", custom = ESP_CUSTOM },
+		{ id = "vis_distance", cat = "JOGADORES", title = "Distance", desc = "Distância independente do nome", custom = ESP_CUSTOM },
+		{ id = "vis_health", cat = "JOGADORES", title = "Health", desc = "Barra de vida", custom = ESP_CUSTOM },
+		{ id = "vis_skeleton", cat = "JOGADORES", title = "Skeleton", desc = "Esqueleto R6 e R15", custom = ESP_CUSTOM },
+		{ id = "vis_radar", cat = "JOGADORES", title = "Radar", desc = "Mapa local de 150 studs", custom = ESP_CUSTOM },
+		{ id = "vis_chams", cat = "JOGADORES", title = "Chams", desc = "Preenchimento visível da malha; Highlight e Outline têm prioridade", custom = ESP_CUSTOM },
 		{ id = "vis_lines", cat = "JOGADORES", title = "Lines",
 		  desc = "Linhas da parte de baixo da tela até cada jogador", custom = ESP_CUSTOM },
 		{ id = "sk_headless", cat = "SKIN", title = "Headless",
@@ -14038,6 +14159,7 @@ Ext.run(function()
 		local function makeCard(id,key,index,fallback)
 			local opt=G.ById[id]
 			local h=key and effectH or generalH
+			if id=="vis_name" then h+=touch and 48 or 40 end
 			local card,edge=Ext.card(panel,0,h)
 			card.Name="VisualCard_"..id
 			local headerH=key and (touch and 54 or 50) or h
@@ -14178,6 +14300,15 @@ Ext.run(function()
 				end)
 			end)
 			alpha.Set(alpha.index,true); Ext.hlSteppers[alphaKey]=alpha
+			if id=="vis_name" then
+				local bg=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(12,effectH-1),Size=UDim2.new(1,-24,0,touch and 44 or 36),Parent=card})
+				text({Text="Fundo preto",Font=F.Semi,TextSize=touch and 14 or 13,Size=UDim2.new(1,-62,1,0),Parent=bg})
+				local toggle=Switch(bg,accent,Ext.hl.nBackground==1,true)
+				toggle.frame.Position=UDim2.new(1,0,0.5,0)
+				toggle.onChange=function(v) valueChanged("nBackground",v and 1 or 0) end
+				bg.Activated:Connect(function() toggle.Toggle() end)
+				Ext.hlSteppers.nBackground={Set=function(v) toggle.Set(v==1,true) end}
+			end
 			return card
 		end
 		cards[1]=makeCard("vis_team",nil,nil,"people")
@@ -14187,6 +14318,11 @@ Ext.run(function()
 		cards[5]=makeCard("vis_box","b",2,"target")
 		cards[6]=makeCard("vis_name","n",3,"card")
 		cards[7]=makeCard("vis_lines","l",4,"move")
+		cards[8]=makeCard("vis_distance","d",nil,"target")
+		cards[9]=makeCard("vis_skeleton","s",nil,"motionRun")
+		cards[10]=makeCard("vis_chams","c",nil,"spark")
+		cards[11]=makeCard("vis_health",nil,nil,"card")
+		cards[12]=makeCard("vis_radar",nil,nil,"target")
 		local lastColumns
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
@@ -14204,13 +14340,19 @@ Ext.run(function()
 				end
 				y+=height+gap
 			end
+			local nameH=effectH+(touch and 48 or 40)
 			if columns==1 then
 				row(1,1,generalH); row(2,1,generalH)
-				for i=3,7 do row(i,1,effectH) end
+				for i=3,10 do row(i,1,i==6 and nameH or effectH) end
+				row(11,1,generalH); row(12,1,generalH)
 			else
 				row(1,2,generalH)
-				if columns==3 then row(3,3,effectH); row(6,2,effectH)
-				else row(3,2,effectH); row(5,2,effectH); row(7,1,effectH) end
+				if columns==3 then
+					row(3,3,effectH); row(6,3,nameH); row(9,2,effectH)
+				else
+					row(3,2,effectH); row(5,2,nameH); row(7,2,effectH); row(9,2,effectH)
+				end
+				row(11,2,generalH)
 			end
 			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
 		end
@@ -18498,7 +18640,7 @@ Ext.run(function()
 			Ext.applyList(G.FarmList, cap)
 		elseif id == "visual" then
 			if type(cap.hl) == "table" then
-				for _, key in ipairs({"o","f","b","n","l"}) do
+				for _, key in ipairs({"o","f","b","n","l","d","s","c"}) do
 					Ext.hl[key.."Palette"]=0
 				end
 				for k, v in pairs(cap.hl) do
