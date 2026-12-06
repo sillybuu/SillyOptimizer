@@ -7359,20 +7359,6 @@ end
 
 -- A linha de navegação é também a linha de título. O corpo começa logo após
 -- a última barra real, inclusive nas páginas de Configurações e Universal.
-function Ext.navLabelWidth(name, start, iconOnly, fontSize)
-	local caption=T(name)
-	local ok, size=pcall(function()
-		return game:GetService("TextService"):GetTextSize(caption,fontSize or (Env.touch and 15 or 14),F.Semi,Vector2.new(10000,100))
-	end)
-	local width=ok and size.X or #caption*(fontSize or 15)*0.65
-	return math.max(iconOnly,math.ceil(start+width+13))
-end
-function Ext.navReserve(names, compact, start)
-	local maxW=compact
-	for _,name in ipairs(names) do maxW=math.max(maxW,Ext.navLabelWidth(name,start,compact)) end
-	return maxW+math.max(0,#names-1)*compact
-end
-
 local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local grouped = #group.subs > 1
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
@@ -7397,11 +7383,9 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local left=20
 	if grouped then
 		if group.id=="home" then
-			left=14+Ext.navReserve({"Home","Players","Temas","Configurações"},Env.touch and 54 or 48,Env.touch and 44 or 42)+12
+			left=14+(Env.touch and 202 or 194)+3*(Env.touch and 76 or 74)+12
 		else
-			local names={}
-			for _,id in ipairs(group.subs) do names[#names+1]=TABS[G.TI[id]].name end
-			left=16+Ext.navReserve(names,Env.touch and 54 or 48,Env.touch and 44 or 42)+12
+			left=16+(Env.touch and 194 or 178)+(#group.subs-1)*(Env.touch and 76 or 68)+12
 		end
 	end
 	local right=motif.Size.X.Offset+16+8
@@ -7426,7 +7410,7 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 				return game:GetService("TextService"):GetTextSize(full,20,title.Font,Vector2.new(10000,100))
 			end)
 			local measured=ok and metrics.X or #full*10
-			local caption=(tab.id=="murder" or measured<=available-4) and full or T(tab.name)
+			local caption=measured<=available-4 and full or T(tab.name)
 			if title.Text~=caption then title.Text=caption end
 		end
 		subtitle.Visible=available>=180
@@ -7969,23 +7953,13 @@ end
 -- Barra horizontal: item ativo expande com animação; os demais recolhem sem perder área de toque.
 function Ext.subBar(cfg)
 	local n = #cfg.items
-	local compactW = Env.touch and 54 or 48
+	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 194 or 178)
+	local compactW = cfg.compactWidth or (Env.touch and 76 or 68)
 	local h = cfg.height or G.SUBBAR_H
-	local labelStart = Env.touch and 44 or 42
+	local labelStart = cfg.labelStart or 60
 	local labelInset = labelStart + 8
-	local labeledIconX = Env.touch and 24 or 22
-	local widths={}
-	local function widthAt(k,selected)
-		return (selected or (cfg.persistentLabels and cfg.persistentLabels[k])) and widths[k] or compactW
-	end
-	local totalW,maxWidth=0,0
-	for i,it in ipairs(cfg.items) do widths[i]=Ext.navLabelWidth(it.name,labelStart,compactW) end
-	for i=1,n do totalW+=widthAt(i,i==1) end
-	for i=1,n do
-		local candidate=0
-		for k=1,n do candidate+=widthAt(k,k==i) end
-		maxWidth=math.max(maxWidth,candidate)
-	end
+	local labeledIconX = cfg.labeledIconX or 32
+	local totalW = activeW + math.max(0, n - 1) * compactW
 	local f = make("Frame", {
 		Position = cfg.position or UDim2.fromOffset(16, G.SUBBAR_TOP),
 		Size = UDim2.fromOffset(totalW, h),
@@ -8011,17 +7985,17 @@ function Ext.subBar(cfg)
 		Transparency = NumberSequence.new(0.04, 0.14),
 	})
 	local pill = make("Frame", {
-		Size = UDim2.fromOffset(widths[1] - 6, h - 6),
+		Size = UDim2.fromOffset(activeW - 6, h - 6),
 		Position = UDim2.fromOffset(3, 3),
 		BackgroundColor3 = C.Surface2:Lerp(initialAccent, 0.26),
 		BorderSizePixel = 0,
 		Parent = f,
 	}, { corner(18), pillStroke, pillGradient })
 	local items = {}
-	local api = { frame = f, index = 1, maxWidth = maxWidth }
+	local api = { frame = f, index = 1 }
 	local x = 0
 	for i, it in ipairs(cfg.items) do
-		local w = widthAt(i,i==1)
+		local w = i == 1 and activeW or compactW
 		local b = make("TextButton", {
 			Name = it.id == "animations" and "AnimationsTab" or "SubTab"..i,
 			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
@@ -8031,7 +8005,7 @@ function Ext.subBar(cfg)
 			local holderSize = Env.touch and 36 or 34
 		local iconHolder = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(i == 1 and labeledIconX or w / 2, h / 2),
+			Position = UDim2.fromOffset(i == 1 and (cfg.labeledIconX or 28) or w / 2, h / 2),
 			Size = UDim2.fromOffset(holderSize, holderSize),
 			BackgroundTransparency = 1, ZIndex = 3, Parent = b,
 		})
@@ -8096,7 +8070,7 @@ function Ext.subBar(cfg)
 		for k, it in ipairs(items) do
 			local selected = k == i
 			local labeled = selected or (cfg.persistentLabels and cfg.persistentLabels[k])
-			local w = widthAt(k,selected)
+			local w = labeled and activeW or compactW
 			local color = navIconColor(it.accent, selected)
 			local style, direction = EASE.Quint, DIR.Out
 			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, style, direction)
@@ -8119,7 +8093,7 @@ function Ext.subBar(cfg)
 			end
 			xPos += w
 		end
-		tween(f,d,{Size=UDim2.fromOffset(xPos,h)})
+		if cfg.persistentLabels then tween(f,d,{Size=UDim2.fromOffset(xPos,h)}) end
 	end
 	function api.Clear(instant)
 		api.index = 0
@@ -8136,14 +8110,13 @@ function Ext.subBar(cfg)
 			for _, part in ipairs(it.holes) do tween(part, d, { BackgroundColor3 = C.Surface2 }) end
 			xPos += compactW
 		end
-		tween(f,d,{Size=UDim2.fromOffset(xPos,h)})
 	end
 	function api.RefreshTheme()
 		local xPos = 0
 		for k, it in ipairs(items) do
 			local selected = k == api.index
 			local labeled = selected or (cfg.persistentLabels and cfg.persistentLabels[k])
-			local w = widthAt(k,selected)
+			local w = labeled and activeW or compactW
 			local color = navIconColor(it.accent, selected)
 			if it.img then it.img.ImageColor3 = color end
 			for _, p in ipairs(it.fg) do p.BackgroundColor3 = color end
@@ -8190,6 +8163,8 @@ G.HomeNav = Ext.subBar({
 		{ name = "Temas", glyph = "brush", pic = PIC.themes, topNavIndex = 2, accent = TABS[G.TI.themes].accent },
 		{ name = "Configurações", glyph = "gear", pic = PIC.config, topNavIndex = 3, accent = TABS[G.TI.config].accent },
 	},
+	activeWidth = Env.touch and 202 or 194,
+	compactWidth = Env.touch and 76 or 74,
 	position = UDim2.fromOffset(14, G.SUBBAR_TOP),
 	visible = false,
 	onChange = function(k)
@@ -8212,17 +8187,12 @@ Ext.run(function()
 	Ext.settingsLight(indicator)
 	local buttons = {}
 	local icons = {"gear","bookmark","settings_monitor","layers","settings_chip"}
-	local widths,total = {},0
-	for i,id in ipairs(G.settingsIds) do
-		widths[i]=Ext.navLabelWidth(TABS[G.TI[id]].name,35,Env.touch and 44 or 40,14)
-		total+=widths[i]
-	end
-	bar.Size=UDim2.fromOffset(total+6,G.settingsBarH)
+	local widths = {0.17,0.17,0.19,0.28,0.19}
 	local offset = 0
 	for i,id in ipairs(G.settingsIds) do
 		local button = make("TextButton", {
 			Text = "", AutoButtonColor = false, BackgroundTransparency = 1, ZIndex = 2,
-			Position = UDim2.fromOffset(offset+3,4), Size = UDim2.new(0,widths[i],1,-8), Parent = bar,
+			Position = UDim2.new(offset,3,0,4), Size = UDim2.new(widths[i],-6,1,-8), Parent = bar,
 		}, {list(Enum.FillDirection.Horizontal,7,Enum.HorizontalAlignment.Center,Enum.VerticalAlignment.Center)})
 		local tile = make("Frame",{Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=button})
 		local icon = Ext.icon(tile,icons[i],19,C.Sub)
@@ -8273,7 +8243,7 @@ Ext.run(function()
 		local group = GROUPS[gi]
 		local nav = group.id == "home" and G.HomeNav or G.SubBars[gi]
 		if nav then
-			local right = nav.frame.Position.X.Offset + (nav.maxWidth or nav.frame.Size.X.Offset) + 4
+			local right = nav.frame.Position.X.Offset + nav.frame.Size.X.Offset + 4
 			-- Espaço livre ao lado da navegação; o selo Home é decorativo.
 			addHandle(page, right, G.SUBBAR_TOP, G.SUBBAR_H)
 		end
@@ -10296,21 +10266,29 @@ function Ext.slider(parent, cfg, accent)
 	local decimals = cfg.decimals or (step < 1 and 1 or 0)
 	local api = { value = Ext.snapValue(cfg.value or min, min, max, step, decimals) }
 	local touch = Env.touch
+	local compact = cfg.compactPercent == true
 	local buttonSize = touch and 44 or 34
-	local controlY = cfg.hideLabel and 4 or (touch and 25 or 22)
+	local controlY = compact and 21 or (cfg.hideLabel and 4 or (touch and 25 or 22))
 	local fieldWidth = touch and 62 or 62
-	local controlsWidth = cfg.noStepButtons and (fieldWidth+12) or (fieldWidth + buttonSize * 2 + 18)
-	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, cfg.hideLabel and (touch and 60 or 50) or (touch and 80 or 64)), BackgroundTransparency = 1, Parent = parent })
-	if not cfg.hideLabel then
+	local controlsWidth = compact and 0 or (fieldWidth + buttonSize * 2 + 18)
+	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, compact and (touch and 65 or 46) or (cfg.hideLabel and (touch and 60 or 50) or (touch and 80 or 64))), BackgroundTransparency = 1, Parent = parent })
+	if compact then
+		text({Text=T("Opacidade"),Font=F.Semi,TextSize=touch and 13 or 11,TextColor3=C.Sub,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-48,0,18),Parent=holder})
+	elseif not cfg.hideLabel then
 		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	end
-	local box = make("TextBox", {
+	local box, percentage
+	if compact then
+		percentage=text({Text="",Font=F.Bold,TextSize=touch and 13 or 11,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-46,0,0),Size=UDim2.fromOffset(46,18),Parent=holder})
+	else
+	box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, cfg.noStepButtons and 0 or -(buttonSize * 2 + 12), 0, controlY),
+		Position = UDim2.new(1, -(buttonSize * 2 + 12), 0, controlY),
 		Size = UDim2.fromOffset(fieldWidth, buttonSize),
-		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, ClearTextOnFocus = false, TextEditable = not cfg.noStepButtons,
+		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, ClearTextOnFocus = false,
 		Font = F.Bold, TextSize = 15, TextColor3 = C.Text, Text = "", Parent = holder,
 	}, { corner(9), stroke(C.Stroke,1,0.22) })
+	end
 	local function stepButton(glyph, offset)
 		return make("TextButton", {
 			Text = glyph, Font = F.Bold, TextSize = 20, TextColor3 = accent,
@@ -10320,21 +10298,25 @@ function Ext.slider(parent, cfg, accent)
 		}, { corner(9), stroke(C.Stroke,1,0.4) })
 	end
 	local minus, plus
-	if not cfg.noStepButtons then minus,plus=stepButton("−", -(buttonSize+6)),stepButton("+",0) end
-	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, controlY-5), Size = UDim2.new(1, -controlsWidth, 0, buttonSize-1), Parent = holder })
-	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, 8), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
+	if not compact then minus,plus=stepButton("−", -(buttonSize+6)),stepButton("+",0) end
+	local hit = make("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, compact and 18 or controlY-5), Size = UDim2.new(1, -controlsWidth, 0, compact and (touch and 44 or 28) or buttonSize-1), Parent = holder })
+	local rail = make("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.new(1, -20, 0, compact and 6 or 8), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = hit }, { corner("full") })
 	local fill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Dim, BorderSizePixel = 0, Parent = rail }, { corner("full") })
-	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(20, 20), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
+	local knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = compact and UDim2.fromOffset(touch and 20 or 17,touch and 20 or 17) or (touch and UDim2.fromOffset(24, 24) or UDim2.fromOffset(20, 20)), BackgroundColor3 = C.White, BorderSizePixel = 0, ZIndex = 2, Parent = rail }, { corner("full") })
 	make("UIStroke", { Color = C.Black, Transparency = 0.8, Thickness = 1, Parent = knob })
+	if not compact then
 	local rangeY = controlY + buttonSize - 7
 	text({Text=tostring(min),TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(2,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
 	text({Text=tostring(max),TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-controlsWidth-42,0,rangeY),Size=UDim2.fromOffset(40,12),Parent=holder})
+	end
 
 	local function paint()
 		local f = (api.value - min) / (max - min)
 		fill.Size = UDim2.fromScale(f, 1)
 		knob.Position = UDim2.fromScale(f, 0.5)
-		if not box:IsFocused() then
+		if percentage then
+			percentage.Text = tostring(api.value).."%"
+		elseif box and not box:IsFocused() then
 			box.Text = string.format("%." .. decimals .. "f", api.value)
 		end
 		if minus then minus.TextColor3 = api.value > min and accent or C.Off end
@@ -10468,13 +10450,13 @@ function Ext.slider(parent, cfg, accent)
 	if minus then bindHold(minus,-1); bindHold(plus,1) end
 
 	-- campo numérico: digite o valor exato e confirme
-	box.FocusLost:Connect(function()
+	if box then box.FocusLost:Connect(function()
 		local n = tonumber((box.Text:gsub(",", ".")))
 		if n then
 			api.Set(n)
 		end
 		paint()
-	end)
+	end) end
 	api.frame = holder
 	paint()
 	return api
@@ -16714,7 +16696,12 @@ Ext.run(function()
 	bar = Ext.subBar({
 		items = Ext.universalNav,
 		height = G.universalBarH,
+		itemW = Env.touch and 184 or 174,
 		persistentLabels = {[5]=true,[6]=true,[7]=true},
+		compactWidth = Env.touch and 54 or 56,
+		activeWidth = Env.touch and 156 or 150,
+		labelStart = 48,
+		labeledIconX = 25,
 		accent = A,
 		parent = page,
 		position = UDim2.fromOffset(20, barY),
@@ -19376,18 +19363,21 @@ Ext.run(function()
 	nav=Ext.subBar({
 		items={{id="esp",name="ESP",glyph="eye",pic="eye"}},
 		height=G.universalBarH,
-		accent=A,parent=page,
+		itemW=touch and 184 or 174,
+		compactWidth=touch and 54 or 56,
+		activeWidth=touch and 156 or 150,
+		labelStart=48,labeledIconX=25,accent=A,parent=page,
 		position=UDim2.fromOffset(20,G.universalBarY),visible=true,
 		onChange=function(k) nav.Set(k) end,
 	})
 	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 	local cards={}
-	local headerH=touch and 58 or 48
-	local tileSize=touch and 44 or 36
-	local toggleH=touch and 44 or 32
-	local sliderH=touch and 60 or 50
+	local headerH=touch and 56 or 42
+	local tileSize=touch and 38 or 30
+	local toggleH=touch and 44 or 30
+	local sliderH=touch and 65 or 46
 	local effectH=toggleH+sliderH
-	local opY=headerH+6
+	local opY=headerH+2
 	local pendingApply=false
 	local function changed()
 		-- Uma atualização visual por ciclo, sem repetir trabalho durante a construção.
@@ -19428,10 +19418,9 @@ Ext.run(function()
 			text({Text=def.title:sub(5,5),Font=F.Heavy,TextSize=20,TextColor3=palette[def.color],TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=tile})
 		end
 		local tx=tileSize+18
-		text({Text=def.title,Font=F.Bold,TextSize=touch and 16 or 15,Position=UDim2.fromOffset(tx,0),Size=UDim2.new(1,-tx-104,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Text=def.title,Font=F.Bold,TextSize=touch and 16 or 15,Position=UDim2.fromOffset(tx,0),Size=UDim2.new(1,-tx-64,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 		local sw=Switch(header,A,cfg.enabled,true)
 		sw.frame.Position=UDim2.new(1,-10,0.5,0)
-		make("Frame",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-66,0.5,0),Size=UDim2.fromOffset(17,17),BackgroundColor3=palette[def.color],BorderSizePixel=0,Parent=header},{corner("full"),stroke(C.Stroke,1,0.25)})
 		local lastOn
 		local function paint()
 			if lastOn~=cfg.enabled then
@@ -19447,12 +19436,12 @@ Ext.run(function()
 		end
 		local function effectBlock(caption,enabledKey,opacityKey)
 			local holder=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,-24,0,effectH),Parent=frame})
-			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BackgroundTransparency=0.42,BorderSizePixel=0,Size=UDim2.new(1,0,0,toggleH),Parent=holder},{corner(9)})
-			text({Text=caption.." · Opacidade (%)",Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Text,Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-76,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.new(1,0,0,toggleH),Parent=holder},{corner(9)})
+			text({Text=caption,Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Text,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-60,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
 			local effectSwitch=Switch(row,A,cfg[enabledKey],true)
 			effectSwitch.frame.Position=UDim2.new(1,-7,0.5,0)
 			local sliderHolder=make("Frame",{Position=UDim2.fromOffset(0,toggleH),Size=UDim2.new(1,0,0,sliderH),BackgroundTransparency=1,Parent=holder})
-			local slider=Ext.slider(sliderHolder,{hideLabel=true,noStepButtons=true,min=0,max=100,step=1,value=cfg[opacityKey],scroller=body,visibilityRoot=page,onChange=function(v) cfg[opacityKey]=v; commit() end},A)
+			local slider=Ext.slider(sliderHolder,{compactPercent=true,min=0,max=100,step=1,value=cfg[opacityKey],scroller=body,visibilityRoot=page,onChange=function(v) cfg[opacityKey]=v; commit() end},A)
 			slider.SetActive(cfg[enabledKey])
 			effectSwitch.onChange=function(v) cfg[enabledKey]=v; slider.SetActive(v); commit() end
 			row.Activated:Connect(function() effectSwitch.Toggle() end)
@@ -19769,27 +19758,31 @@ Ext.run(function()
 		local scale=G.FitScale and G.FitScale.Scale or 1
 		local width=panel.AbsoluteSize.X/math.max(0.01,scale)
 		if width<=0 then return end
-		local gap=10
-		local two=not touch and width>=760
-		local y=0; local rowHeight=0
-		for i,c in ipairs(cards) do
-			local half=two and i<5
-			local w=half and (width-gap)/2 or width
+		local gap=8
+		local minWidth=touch and 350 or 265
+		local cols=math.clamp(math.floor((width+gap)/(minWidth+gap)),1,touch and 2 or 3)
+		local y=0
+		local i=1
+		while i<=#cards do
+			local count=math.min(cols,#cards-i+1)
+			local w=(width-(count-1)*gap)/count
 			local inner=math.max(1,w-24)
-			local inline=not touch and inner>=640
-			if inline then
-				local ew=(inner-gap)/2
-				c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.fromOffset(ew,effectH)
-				c.outlineHolder.Position=UDim2.fromOffset(12+ew+gap,opY); c.outlineHolder.Size=UDim2.fromOffset(ew,effectH)
-			else
-				c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.new(1,-24,0,effectH)
-				c.outlineHolder.Position=UDim2.fromOffset(12,opY+effectH+6); c.outlineHolder.Size=UDim2.new(1,-24,0,effectH)
+			local inline=inner>=(touch and 680 or 540)
+			local h=opY+(inline and effectH or 2*effectH+2)+6
+			for j=0,count-1 do
+				local c=cards[i+j]
+				if inline then
+					local ew=(inner-gap)/2
+					c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.fromOffset(ew,effectH)
+					c.outlineHolder.Position=UDim2.fromOffset(12+ew+gap,opY); c.outlineHolder.Size=UDim2.fromOffset(ew,effectH)
+				else
+					c.fillHolder.Position=UDim2.fromOffset(12,opY); c.fillHolder.Size=UDim2.new(1,-24,0,effectH)
+					c.outlineHolder.Position=UDim2.fromOffset(12,opY+effectH+2); c.outlineHolder.Size=UDim2.new(1,-24,0,effectH)
+				end
+				c.frame.Position=UDim2.fromOffset(j*(w+gap),y)
+				c.frame.Size=UDim2.fromOffset(w,h)
 			end
-			local h=opY+(inline and effectH or 2*effectH+6)+8
-			c.frame.Position=UDim2.fromOffset(half and (i%2==0 and w+gap or 0) or 0,y)
-			c.frame.Size=UDim2.fromOffset(w,h)
-			rowHeight=math.max(rowHeight,h)
-			if not half or i%2==0 then y=y+rowHeight+gap; rowHeight=0 end
+			i=i+count; y=y+h+gap
 		end
 		local h=math.max(1,y-gap)
 		if panel.Size.Y.Offset~=h then panel.Size=UDim2.new(1,-2,0,h) end
