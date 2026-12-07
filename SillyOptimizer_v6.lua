@@ -10336,7 +10336,19 @@ function Ext.slider(parent, cfg, accent)
 	local controlsWidth = compact and 0 or (fieldWidth + buttonSize * 2 + 18)
 	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, compact and (touch and 65 or 46) or (cfg.hideLabel and (touch and 60 or 50) or (touch and 80 or 64))), BackgroundTransparency = 1, Parent = parent })
 	if compact then
-		text({Text=T("Opacidade"),Font=F.Semi,TextSize=touch and 13 or 11,TextColor3=C.Sub,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-48,0,18),Parent=holder})
+		local labelX=0
+		if cfg.opacityIcon then
+			local size=touch and 17 or 15
+			local tile=make("Frame",{Position=UDim2.fromOffset(0,math.floor((18-size)/2)),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Parent=holder})
+			local _,loaded=Ext.icon(tile,"sliders",size,accent)
+			if not loaded then
+				local _,fg,holes=Ext.drawIcon(tile,"sliders",size)
+				for _,part in ipairs(fg) do part.BackgroundColor3=accent end
+				for _,part in ipairs(holes) do part.BackgroundColor3=C.Surface end
+			end
+			labelX=size+5
+		end
+		text({Text=T("Opacidade"),Font=F.Semi,TextSize=touch and 13 or 11,TextColor3=C.Sub,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-48-labelX,0,18),Parent=holder})
 	elseif not cfg.hideLabel then
 		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	end
@@ -17179,7 +17191,6 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		profiles = Ext.Profiles,
 		gallery = Ext.Gallery,
 		aimPreview = Ext.aimPreview,
-		mm2Visual = Ext.mm2Visual,
 	}
 	if Prefs.remember or forceRuntimeSnapshot == true then
 		data.preset = State.preset and State.preset.id or nil
@@ -17219,6 +17230,9 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		end)
 		if ok then pcall(Env.writefile, G.SAVE_FILE, json) end
 	end
+	-- Estado do MM2 pertence à sessão; somente a troca interna de tema o transporta.
+	-- Adicionar após a serialização impede que seja gravado no arquivo de preferências.
+	if forceRuntimeSnapshot == true then data.mm2Visual = Ext.mm2Visual end
 	return data
 end
 
@@ -19480,10 +19494,9 @@ Ext.run(function()
 		{key="gun", title="ESP Gun", color=7, opacity=90},
 		{key="coin", title="ESP Coin", color=9, opacity=85},
 	}
-	local saved = G.SaveData and G.SaveData.mm2Visual
+	local saved = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Visual
 	local state = {}
 	Ext.mm2Visual = state
-	local function save() if scheduleSave then scheduleSave() end end
 	body.Active=true
 	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 	local movementPanels = Ext.buildMovement(body, A, (function()
@@ -19507,9 +19520,9 @@ Ext.run(function()
 		end,
 	})
 	local cards={}
-	local headerH=touch and 50 or 36
-	local tileSize=touch and 32 or 26
-	local toggleH=touch and 44 or 28
+	local headerH=touch and 54 or 50
+	local tileSize=touch and 38 or 34
+	local toggleH=touch and 44 or 32
 	local sliderH=touch and 65 or 46
 	local effectH=toggleH+sliderH
 	local opY=headerH+2
@@ -19523,7 +19536,6 @@ Ext.run(function()
 				if not Destroyed and Ext.mm2Apply then Ext.mm2Apply() end
 			end)
 		end
-		save()
 	end
 	local function number(v,fallback,lo,hi)
 		if type(v)~="number" or v~=v then return fallback end
@@ -19548,12 +19560,13 @@ Ext.run(function()
 		frame.ClipsDescendants=false
 		local header=make("Frame",{BackgroundTransparency=1,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=frame})
 		local tile=make("Frame",{Position=UDim2.fromOffset(8,math.floor((headerH-8-tileSize)/2)),Size=UDim2.fromOffset(tileSize,tileSize),BackgroundTransparency=1,Parent=header})
-		if not Ext.icon(tile,"mm2_tile_"..def.key,tileSize,Color3.new(1,1,1)) then
+		local _,loaded=Ext.icon(tile,"mm2_tile_"..def.key,tileSize,Color3.new(1,1,1))
+		if not loaded then
 			tile.BackgroundTransparency=0; tile.BackgroundColor3=C.Surface2; corner(10).Parent=tile
 			text({Text=def.title:sub(5,5),Font=F.Heavy,TextSize=20,TextColor3=palette[def.color],TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=tile})
 		end
 		local tx=tileSize+18
-		text({Text=def.title,Font=F.Bold,TextSize=touch and 14 or 15,Position=UDim2.fromOffset(tx,0),Size=UDim2.new(1,-tx-6,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Text=def.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,0),Size=UDim2.new(1,-tx-6,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 		local lastOn
 		local function paint()
 			if lastOn~=cfg.enabled then
@@ -19566,21 +19579,36 @@ Ext.run(function()
 		local function commit()
 			updateLegacy(cfg); paint(); changed()
 		end
-		local function effectBlock(caption,enabledKey,opacityKey)
+		local function effectBlock(caption,enabledKey,opacityKey,iconIndex,fallback)
 			local holder=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,-24,0,effectH),Parent=frame})
 			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.new(1,0,0,toggleH),Parent=holder},{corner(9)})
-			text({Text=caption,Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Text,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-60,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+			local iconSize=touch and 26 or 24
+			local tile=make("Frame",{Position=UDim2.fromOffset(0,math.floor((toggleH-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(7)})
+			local size=touch and 23 or 21
+			local asset=Ext.iconIds.visual_effects_atlas
+			if asset then
+				make("ImageLabel",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Image=asset,ImageColor3=A,ImageRectOffset=Vector2.new(iconIndex*128,0),ImageRectSize=Vector2.new(128,128),ScaleType=Enum.ScaleType.Fit,Parent=tile})
+			else
+				local _,loaded=Ext.icon(tile,fallback,size,A)
+				if not loaded then
+					local _,fg,holes=Ext.drawIcon(tile,fallback,size)
+					for _,part in ipairs(fg) do part.BackgroundColor3=A end
+					for _,part in ipairs(holes) do part.BackgroundColor3=C.Surface2 end
+				end
+			end
+			local labelX=iconSize+7
+			text({Text=caption,Font=F.Semi,TextSize=touch and 14 or 13,TextColor3=C.Text,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-66-labelX,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
 			local effectSwitch=Switch(row,A,cfg[enabledKey],true)
 			effectSwitch.frame.Position=UDim2.new(1,-7,0.5,0)
 			local sliderHolder=make("Frame",{Position=UDim2.fromOffset(0,toggleH),Size=UDim2.new(1,0,0,sliderH),BackgroundTransparency=1,Parent=holder})
-			local slider=Ext.slider(sliderHolder,{compactPercent=true,stableActiveColor=true,min=0,max=100,step=1,value=cfg[opacityKey],scroller=body,visibilityRoot=page,onChange=function(v) cfg[opacityKey]=v; commit() end},A)
+			local slider=Ext.slider(sliderHolder,{compactPercent=true,stableActiveColor=true,opacityIcon=true,min=0,max=100,step=1,value=cfg[opacityKey],scroller=body,visibilityRoot=page,onChange=function(v) cfg[opacityKey]=v; commit() end},A)
 			slider.SetActive(cfg[enabledKey])
 			effectSwitch.onChange=function(v) cfg[enabledKey]=v; slider.SetActive(v); commit() end
 			row.Activated:Connect(function() effectSwitch.Toggle() end)
 			return holder
 		end
-		local fillHolder=effectBlock("Highlight","fillEnabled","fillOpacity")
-		local outlineHolder=effectBlock("Outline","outlineEnabled","outlineOpacity")
+		local fillHolder=effectBlock("Highlight","fillEnabled","fillOpacity",1,"spark")
+		local outlineHolder=effectBlock("Outline","outlineEnabled","outlineOpacity",0,"target")
 		paint()
 		cards[i]={frame=frame,fillHolder=fillHolder,outlineHolder=outlineHolder}
 	end
@@ -19623,10 +19651,15 @@ Ext.run(function()
 	local function refresh(player)
 		local e = entries[player]
 		if not e then return end
+		local hl = e.highlight
+		if not (state.murder.enabled or state.sheriff.enabled or state.survivors.enabled) then
+			if hl.Enabled then hl.Enabled = false end
+			if hl.Adornee then hl.Adornee = nil end
+			return
+		end
 		local char = player.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local cfg = state[ROLE_KEY[roleOf(player)]]
-		local hl = e.highlight
 		if not (hum and hum.Health > 0 and cfg and cfg.enabled) then
 			hl.Enabled = false
 			hl.Adornee = nil
@@ -19880,7 +19913,10 @@ Ext.run(function()
 	task.spawn(function()
 		while running do
 			task.wait(0.5)
-			for player in pairs(entries) do refresh(player) end
+			if not running then break end
+			if state.murder.enabled or state.sheriff.enabled or state.survivors.enabled then
+				for player in pairs(entries) do refresh(player) end
+			end
 			for inst in pairs(gunEntries) do
 				if not inst.Parent then removeGun(inst) end
 			end
