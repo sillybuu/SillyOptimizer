@@ -7971,6 +7971,17 @@ function Ext.drawIcon(parent, kind, size)
 		part(2.6, -3.7, 6, 14, 2.5, 35)
 		part(-1.7, 2.5, 11, 3, "full", 35)
 		part(-4.3, 6.1, 4.5, 8, 2, 35)
+	elseif kind == "revolver" then -- sheriff (revólver flat)
+		part(-2.2, -5.6, 13.5, 4.6, 1.7)           -- cano
+		part(4.4, -4.6, 3.8, 3.8, "full")          -- massa de mira frontal
+		part(-6.2, -1.2, 5.8, 5.5, 1.8)             -- cilindro
+		part(-6.2, -1.2, 2.5, 2.5, "full", 0, true) -- furo do cilindro
+		part(-2.2, 2.2, 11.5, 4.2, 1.7)             -- armação
+		part(3.6, 2.2, 5.2, 2.2, 1.1)               -- guarda-mato superior
+		part(1.4, 3.8, 2.2, 4.8, 1.1)               -- gatilho
+		part(-0.8, 5.8, 2.1, 7.8, 1.2, 24)          -- punho frontal
+		part(-2.8, 7.8, 3.4, 7.6, 1.4, 24)          -- punho traseiro
+		part(3.9, 0.3, 2.8, 2.8, 1.0, 0, true)      -- vazado do guarda-mato
 	elseif kind == "gauge" then -- otimização (medidor)
 		part(0, 0, 19, 19, "full")
 		part(0, 0, 11.5, 11.5, "full", 0, true)
@@ -15773,6 +15784,13 @@ Ext.run(function()
 		end
 		local triggerVim,triggerVimTried
 		local function fireTrigger(tool,point)
+			-- Touch: native tool activation does not inject mouse/touch input into camera or joystick.
+			if Env.touch then
+				if pcall(tool.Activate,tool) then
+					task.delay(0.04,function() pcall(tool.Deactivate,tool) end)
+				end
+				return
+			end
 			local activated=pcall(tool.Activate,tool)
 			if not triggerVimTried then triggerVimTried=true; local okVim,svc=pcall(game.GetService,game,"VirtualInputManager"); if okVim and svc then triggerVim=svc end end
 			local vim=triggerVim
@@ -15935,13 +15953,14 @@ Ext.run(function()
 				rows[key]=function() sw.Set(state[key],true) end
 			end
 			make("Frame",{Position=UDim2.fromOffset(58,39),Size=UDim2.new(1,-70,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,BackgroundTransparency=0.55,Parent=frame})
-			local g={frame=frame,y=56}
-			function g.add(height)
+			local g={frame=frame,y=56,layoutRows={}}
+			function g.add(height,minWidth,kind)
 				local row=make("Frame",{Position=UDim2.fromOffset(12,g.y),Size=UDim2.new(1,-24,0,height),BackgroundTransparency=1,Parent=frame})
 				g.y=g.y+height+6
+				g.layoutRows[#g.layoutRows+1]={frame=row,height=height,minWidth=minWidth,kind=kind}
 				return row
 			end
-			function g.finish(pad) g.height=g.y+(pad or 8) end
+			function g.finish(pad) g.padding=pad or 8; g.height=g.y+g.padding end
 			return g
 		end
 		local function label(row,caption,w,pic,fallback,top)
@@ -15949,7 +15968,7 @@ Ext.run(function()
 			text({Text=caption,TextSize=touch and 15 or 13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-w-40,1,0),TextWrapped=true,Parent=row})
 		end
 		local function toggle(g,key,caption,pic,fallback)
-			local row=g.add(touch and 48 or 38)
+			local row=g.add(touch and 48 or 38,220,"toggle")
 			label(row,caption,76,pic,fallback)
 			local sw=Switch(row,accent,state[key],true)
 			local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=5,Parent=row})
@@ -15958,7 +15977,7 @@ Ext.run(function()
 			rows[key]=function() sw.Set(state[key],true) end
 		end
 		local function slider(g,key,caption,min,max,step,pic,fallback)
-			local row=g.add(touch and 88 or 72)
+			local row=g.add(touch and 88 or 72,340,"slider")
 			iconBubble(row,pic,fallback,24,28,0)
 			local holder=make("Frame",{Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,1,0),BackgroundTransparency=1,Parent=row})
 			local api=Ext.slider(holder,{label=caption,min=min,max=max,step=step,value=state[key],scroller=body,onChange=function(v) change(key,v) end},accent)
@@ -15966,7 +15985,7 @@ Ext.run(function()
 			rows[key]=function() api.Set(state[key],true) end
 		end
 		local function choice(g,key,caption,values,pic,fallback)
-			local row=g.add(touch and 48 or 40)
+			local row=g.add(touch and 48 or 40,320,"choice")
 			label(row,caption,164,pic,fallback)
 			local indices={}; for i=1,#values do indices[i]=i end
 			local api=Stepper(row,{choices=indices,index=state[key],width=touch and 146 or 156,fmt=function(v) return T(values[v]) end,onChange=function(v) change(key,v) end},accent,0)
@@ -16067,7 +16086,7 @@ Ext.run(function()
 			refresh()
 		end
 		local function action(caption,callback,pic,fallback)
-			local row=profiles.add(touch and 46 or 40)
+			local row=profiles.add(touch and 46 or 40,190,"action")
 			local b=make("TextButton",{Text="",AutoButtonColor=false,Size=UDim2.fromScale(1,1),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10),stroke(C.Stroke,1,0.28)})
 			Ext.avatarFeedback(b,accent,true)
 			iconBubble(b,pic,fallback,18,28,touch and 9 or 6)
@@ -16093,32 +16112,61 @@ Ext.run(function()
 			fovLabel.Text=tostring(state.fov).." px"
 			profileStatus.Text=profile and T("Perfil salvo") or T("Nenhum perfil salvo")
 		end
-		local function place(g,x,top,w,offset,gap)
-			g.frame.Position=UDim2.new(x,offset,0,top)
-			g.frame.Size=UDim2.new(w,w==1 and 0 or -(gap or 10),0,g.height)
-		end
-		local function layout()
-			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
-			if width<=0 then return end
-			local gap=10
-			local y=0
-			if touch or width<760 then
-				for _,g in ipairs({assist,settings,trigger,profiles}) do
-					g.frame.Position=UDim2.fromOffset(0,y)
-					g.frame.Size=UDim2.new(1,0,0,g.height)
-					y=y+g.height+gap
+		-- Same layout rules on both platforms; touch controls retain their larger hit areas.
+		local function arrangeRows(g,width)
+			local available=width-24
+			local y,i=56,1
+			local rows=g.layoutRows
+			while i<=#rows do
+				local first=rows[i]
+				local count,height=1,first.height
+				if first.minWidth then
+					local maxCols=first.kind=="action" and 3 or 2
+					for n=2,maxCols do
+						local entry=rows[i+n-1]
+						if not entry or not entry.minWidth then break end
+						local cell=(available-10*(n-1))/n
+						local fits=true
+						for j=0,n-1 do
+							if rows[i+j].minWidth>cell then fits=false; break end
+						end
+						if not fits then break end
+						count=n; height=math.max(height,entry.height)
+					end
 				end
+				local cell=(available-10*(count-1))/count
+				for j=0,count-1 do
+					local entry=rows[i+j]
+					entry.frame.Position=UDim2.fromOffset(12+j*(cell+10),y)
+					entry.frame.Size=UDim2.fromOffset(cell,entry.height)
+				end
+				y=y+height+6; i=i+count
+			end
+			g.height=y+g.padding
+		end
+		local lastWidth
+		local function layout()
+			local width=math.floor(panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)+0.5)
+			if width<=0 or width==lastWidth then return end
+			lastWidth=width
+			local gap=10
+			local function place(g,x,y,w)
+				arrangeRows(g,w)
+				g.frame.Position=UDim2.fromOffset(x,y)
+				g.frame.Size=UDim2.fromOffset(w,g.height)
+				return y+g.height+gap
+			end
+			local y=0
+			if width>=760 then
+				local left=math.floor((width-gap)/2)
+				local right=width-gap-left
+				local leftY=place(assist,0,0,left)
+				leftY=place(profiles,0,leftY,left)
+				local rightY=place(settings,left+gap,0,right)
+				rightY=place(trigger,left+gap,rightY,right)
+				y=math.max(leftY,rightY)
 			else
-				local leftW=0.58
-				local rightW=1-leftW
-				place(assist,0,y,leftW,0,gap)
-				place(settings,leftW,y,rightW,gap,gap)
-				local rightY=y+settings.height+gap
-				place(trigger,leftW,rightY,rightW,gap,gap)
-				local lowerY=math.max(y+assist.height,rightY+trigger.height)+gap
-				profiles.frame.Position=UDim2.fromOffset(0,lowerY)
-				profiles.frame.Size=UDim2.new(1,0,0,profiles.height)
-				y=lowerY+profiles.height+gap
+				for _,g in ipairs({assist,settings,trigger,profiles}) do y=place(g,0,y,width) end
 			end
 			panel.Size=UDim2.new(1,-2,0,y-gap)
 			redraw()
@@ -16850,9 +16898,10 @@ Ext.run(function()
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
 			if width<=0 then return end
-			local two=width>=(touch and 720 or 680)
+			local two=width>=700
 			local compact=width<490
-			local mode=(two and "wide" or "stack")..(compact and "_compact" or "")
+			local offsetCols=width>=900 and 4 or 2
+			local mode=(two and "wide" or "stack")..(compact and "_compact" or "")..tostring(offsetCols)
 			if mode==lastMode then return end
 			lastMode=mode
 			local y=inset
@@ -16884,9 +16933,22 @@ Ext.run(function()
 				y=y+place(cards[2],0,inset,1,2*inset,1)+gap
 				y=y+place(cards[3],0,inset,1,2*inset,3)+gap
 			end
-			for _,i in ipairs({5,6,7,8}) do
-				local cols=i==6 and (compact and 2 or 4) or i==7 and 2 or i==5 and 3 or 1
-				y=y+place(cards[i],0,inset,1,2*inset,cols)+gap
+			if two then
+				local deduction=inset+gap/2
+				local offsetRows=math.ceil(#cards[6].buttons/offsetCols)
+				local h=headH+offsetRows*choiceH+(offsetRows-1)*7+12
+				place(cards[5],0,inset,0.5,deduction,3,h)
+				place(cards[6],0.5,gap/2,0.5,deduction,offsetCols,h)
+				y=y+h+gap
+				local shortH=headH+choiceH+12
+				place(cards[7],0,inset,0.5,deduction,2,shortH)
+				place(cards[8],0.5,gap/2,0.5,deduction,1,shortH)
+				y=y+shortH+gap
+			else
+				for _,i in ipairs({5,6,7,8}) do
+					local cols=i==6 and (compact and 2 or 4) or i==7 and 2 or i==5 and 3 or 1
+					y=y+place(cards[i],0,inset,1,2*inset,cols)+gap
+				end
 			end
 			local outerY=y
 			local innerH=headH+choiceH+12
@@ -18402,6 +18464,18 @@ function G.mm2Preferences(source)
 	return out
 end
 
+function G.mm2SheriffPreferences(source)
+	local out={shootMurder=false,buttonPos=nil}
+	if type(source)~="table" then return out end
+	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
+	local x=pos and tonumber(pos.x) or nil
+	local y=pos and tonumber(pos.y) or nil
+	if x and x==x and y and y==y then
+		out.buttonPos={x=math.floor(x+0.5),y=math.floor(y+0.5)}
+	end
+	return out
+end
+
 local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 	if G.benchmarkActive and not forceRuntimeSnapshot then return end
 	local data = {
@@ -18430,6 +18504,10 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		motionPreference = G.motionPreference,
 		skinPreferences = table.clone(G.skinPreferences),
 		mm2Visual = Ext.mm2Visual,
+		mm2Sheriff = Ext.mm2Sheriff and {
+			shootMurder = Ext.mm2Sheriff.shootMurder == true,
+			buttonPos = type(Ext.mm2Sheriff.buttonPos)=="table" and {x=Ext.mm2Sheriff.buttonPos.x,y=Ext.mm2Sheriff.buttonPos.y} or nil,
+		} or nil,
 		audioPreferences = Audio.capturePreferences(),
 	}
 	do
@@ -18481,6 +18559,7 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			end
 		end
 		disk.mm2Visual=G.mm2Preferences(data.mm2Visual)
+		disk.mm2Sheriff=G.mm2SheriffPreferences(data.mm2Sheriff)
 		local ok, json = pcall(function() return HttpService:JSONEncode(disk) end)
 		if ok then pcall(Env.writefile, G.SAVE_FILE, json) end
 	end
@@ -18624,7 +18703,7 @@ local function fitWindow()
 	local base=G.NormalWindowSize
 	local w,h=base.X,base.Y
 	local scale
-	if G.MM2Only then
+	if G.MM2Only and not Env.touch then
 		w=math.max(1,math.floor(math.min(w,vp.X-24)))
 		h=math.max(1,math.floor(math.min(h,vp.Y-24)))
 		scale=1
@@ -20743,6 +20822,8 @@ end)
 --------------------------------------------------------------------------
 Ext.mm2Visual = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Visual
 	or G.mm2Preferences(G.SaveData and G.SaveData.mm2Visual)
+Ext.mm2Sheriff = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Sheriff
+	or G.mm2SheriffPreferences(G.SaveData and G.SaveData.mm2Sheriff)
 G.onFirstVisit("murder", function()
 	local tab, body = TABS[G.TI.murder], G.Bodies[G.TI.murder]
 	local page = G.Pages[G.TI.murder]
@@ -20758,19 +20839,132 @@ G.onFirstVisit("murder", function()
 	local saved = Ext.mm2Visual
 	local state = {}
 	Ext.mm2Visual = state
+	local sheriffState = Ext.mm2Sheriff or {shootMurder=false,buttonPos=nil}
+	if type(sheriffState.buttonPos)~="table" then sheriffState.buttonPos=nil end
+	Ext.mm2Sheriff = sheriffState
 	body.Active=true
 	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
+	local sheriffPanel=make("Frame",{Name="MM2SheriffCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
+	local sheriffToolName = "Gun"
+	local sheriffButton, sheriffButtonStroke, sheriffButtonGlow, sheriffButtonIcon
 	local movementPanels = Ext.buildMovement(body, A, (function()
 		local order = 1
 		return function() order += 1; return order end
 	end)(), G.TI.murder)
 	for _, frame in ipairs(movementPanels) do frame.Visible = false end
+	local function equipSheriffGun()
+		local char=LocalPlayer.Character
+		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		if not (char and hum and hum.Health>0) then return end
+		local tool=char:FindFirstChild(sheriffToolName)
+		if not (tool and tool:IsA("Tool")) then
+			local backpack=LocalPlayer:FindFirstChildOfClass("Backpack")
+			if backpack then
+				for _,child in ipairs(backpack:GetChildren()) do
+					if child:IsA("Tool") and child.Name==sheriffToolName then tool=child; break end
+				end
+			end
+		end
+		if tool and tool:IsA("Tool") then pcall(function() hum:EquipTool(tool) end) end
+	end
+	local function applySheriffButtonTheme()
+		if not sheriffButton then return end
+		local iconColor, glowColor, surfaceColor, rimColor = fabThemeColors()
+		sheriffButton.BackgroundColor3 = surfaceColor
+		if sheriffButtonStroke then sheriffButtonStroke.Color = rimColor; sheriffButtonStroke.Transparency = 0.08 end
+		if sheriffButtonGlow then sheriffButtonGlow.Color = glowColor; sheriffButtonGlow.Transparency = 0.62 end
+		local grad=sheriffButton:FindFirstChild("SheriffButtonGradient")
+		if grad then
+			grad.Color=ColorSequence.new({
+				CSK(0,surfaceColor:Lerp(glowColor,0.15)),
+				CSK(0.52,C.Surface:Lerp(iconColor,0.08)),
+				CSK(1,surfaceColor:Lerp(rimColor,0.14)),
+			})
+		end
+		if sheriffButtonIcon then
+			if sheriffButtonIcon:IsA("ImageLabel") then
+				sheriffButtonIcon.ImageColor3 = iconColor
+			else
+				for _,part in ipairs(sheriffButtonIcon:GetDescendants()) do
+					if part:IsA("Frame") then part.BackgroundColor3 = iconColor end
+				end
+			end
+		end
+		Ext.avatarFeedbackState(sheriffButton,surfaceColor,rimColor,0.08)
+	end
+	local function sheriffButtonDefaultPos(size)
+		local vp=viewportSize()
+		return vp.X-size-18, math.clamp(math.floor(vp.Y*0.62),G.TopInset+10,vp.Y-size-16)
+	end
+	local function clampSheriffButton(store)
+		if not sheriffButton then return end
+		local vp=viewportSize()
+		local size=sheriffButton.AbsoluteSize.X>0 and sheriffButton.AbsoluteSize.X or sheriffButton.Size.X.Offset
+		local pos=sheriffButton.Position
+		local x=pos.X.Scale*vp.X+pos.X.Offset
+		local y=pos.Y.Scale*vp.Y+pos.Y.Offset
+		x=math.floor(math.clamp(x,12,vp.X-size-12)+0.5)
+		y=math.floor(math.clamp(y,G.TopInset+8,vp.Y-size-12)+0.5)
+		sheriffButton.Position=UDim2.fromOffset(x,y)
+		if store then
+			sheriffState.buttonPos={x=x,y=y}
+			if scheduleSave then scheduleSave() end
+		end
+	end
+	local function ensureSheriffButton()
+		if sheriffButton or not Env.touch then return end
+		local size = G.FAB_SIZES and (G.FAB_SIZES[Prefs.fabSize] or 56) or 56
+		local x,y
+		if type(sheriffState.buttonPos)=="table" and type(sheriffState.buttonPos.x)=="number" and type(sheriffState.buttonPos.y)=="number" then
+			x,y=sheriffState.buttonPos.x,sheriffState.buttonPos.y
+		else
+			x,y=sheriffButtonDefaultPos(size)
+		end
+		sheriffButton=make("TextButton",{Name="SheriffQuickEquip",Text="",AutoButtonColor=false,Active=true,
+			BackgroundColor3=C.Surface2,BackgroundTransparency=0.04,BorderSizePixel=0,
+			Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(size,size),Visible=false,ZIndex=26,Parent=Gui},{corner("full")})
+		make("UIGradient",{Name="SheriffButtonGradient",Rotation=45,Transparency=NumberSequence.new({NSK(0,0.06),NSK(0.55,0.02),NSK(1,0.12)}),Parent=sheriffButton})
+		sheriffButtonGlow=stroke(C.Peach,4.5,0.62)
+		sheriffButtonGlow.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+		sheriffButtonGlow.Parent=sheriffButton
+		sheriffButtonStroke=stroke(C.Peach,1.7,0.08)
+		sheriffButtonStroke.Parent=sheriffButton
+		local iconHolder=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromScale(0.56,0.56),BackgroundTransparency=1,ZIndex=27,Parent=sheriffButton})
+		local icon=Ext.icon(iconHolder,"target",math.floor(size*0.46),select(1,fabThemeColors()))
+		if icon then
+			sheriffButtonIcon=icon
+		else
+			local holder=make("Frame",{Name="SheriffButtonVector",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Parent=iconHolder})
+			local _,fg=Ext.drawIcon(holder,"target",math.floor(size*0.46))
+			for _,part in ipairs(fg) do part.BackgroundColor3=select(1,fabThemeColors()) end
+			sheriffButtonIcon=holder
+		end
+		Ext.avatarFeedback(sheriffButton,select(1,fabThemeColors()),true)
+		makeDraggable(sheriffButton,sheriffButton,function(wasMoved)
+			if not sheriffButton or not sheriffButton.Parent then return end
+			clampSheriffButton(wasMoved)
+		end,function() return sheriffButton.Visible end)
+		track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			if sheriffButton and sheriffButton.Parent then G.defer(function() if sheriffButton and sheriffButton.Parent then clampSheriffButton(true) end end) end
+		end))
+		sheriffButton.Activated:Connect(function() equipSheriffGun() end)
+		applySheriffButtonTheme()
+		clampSheriffButton(false)
+	end
+	local function syncSheriffButton()
+		if Env.touch then ensureSheriffButton() end
+		if sheriffButton then
+			applySheriffButtonTheme()
+			sheriffButton.Visible = Env.touch and sheriffState.shootMurder == true
+			if sheriffButton.Visible then clampSheriffButton(false) end
+		end
+	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"}},
 		height=G.universalBarH,
-		equalWidth=160,
-		labelStart=48,labeledIconX=25,accent=A,parent=page,
+		equalWidth=120,
+		labelStart=44,labeledIconX=22,accent=A,parent=page,
 		position=UDim2.fromOffset(20,G.universalBarY),visible=true,
 		onChange=function(k)
 			local previous=nav.index
@@ -20779,6 +20973,7 @@ G.onFirstVisit("murder", function()
 			nav.Set(k)
 			panel.Visible = k == 1
 			for _, frame in ipairs(movementPanels) do frame.Visible = k == 2 end
+			sheriffPanel.Visible = k == 3
 			G.MM2Subtab=k
 			body.CanvasPosition = Vector2.zero
 			G.syncRows()
@@ -20788,18 +20983,21 @@ G.onFirstVisit("murder", function()
 	})
 	G.MM2Subtab=1
 	function G.syncMM2BodyLayout()
-		local width=G.MM2Only and math.max(1,math.min(320,G.WIN_W-40)) or 320
+		local itemCount=#nav.items
+		local fullWidth=120*itemCount
+		local width=G.MM2Only and math.max(1,math.min(fullWidth,G.WIN_W-40)) or fullWidth
 		nav.frame.Size=UDim2.fromOffset(width,G.universalBarH)
-		local narrow=width<320
+		local narrow=width<fullWidth
 		for _,item in ipairs(nav.items) do
-			local start=narrow and 37 or 48
+			local start=narrow and 35 or 44
 			item.label.Position=UDim2.fromOffset(start,0)
 			item.label.Size=UDim2.new(1,-start-5,1,0)
-			item.label.TextScaled=false; item.label.TextSize=touch and 16 or 14
-			item.iconHolder.Position=UDim2.fromOffset(narrow and 18 or 25,G.universalBarH/2)
+			item.label.TextScaled=false; item.label.TextSize=touch and 15 or 14
+			item.iconHolder.Position=UDim2.fromOffset(narrow and 17 or 22,G.universalBarH/2)
 		end
 	end
 	G.syncMM2BodyLayout()
+	syncSheriffButton()
 	local cards={}
 	local headerH=touch and 54 or 50
 	local tileSize=touch and 38 or 34
@@ -20893,6 +21091,46 @@ G.onFirstVisit("murder", function()
 		local outlineHolder=effectBlock("Outline","outlineEnabled","outlineOpacity",0,"target")
 		paint()
 		cards[i]={frame=frame,fillHolder=fillHolder,outlineHolder=outlineHolder}
+	end
+
+	do
+		local card,edge=Ext.card(sheriffPanel,1,touch and 96 or 84)
+		card.Name="MM2SheriffShootMurder"
+		local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+			Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,1,-8),Parent=card},{corner(14)})
+		Ext.avatarFeedback(header,A,true)
+		local iconSize=touch and 38 or 34
+		local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((card.Size.Y.Offset-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+		local loaded=Ext.icon(tile,"revolver",touch and 27 or 25,A)
+		if not loaded then
+			local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
+			for _,part in ipairs(fg) do part.BackgroundColor3=A end
+		end
+		local tx=iconSize+20
+		text({Text="Shoot Murder",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Text="Mostra um botão móvel para equipar a Gun no mobile.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		local sw=Switch(header,A,sheriffState.shootMurder==true,true)
+		sw.frame.Position=UDim2.new(1,-10,0.5,0)
+		local lastOn
+		local function paint(on)
+			if lastOn==on then return end
+			lastOn=on
+			local base=on and C.Surface:Lerp(A,0.09) or C.Surface
+			Ext.avatarVisualTween(card,0.18,{BackgroundColor3=base})
+			Ext.avatarVisualTween(edge,0.18,{Color=on and A or C.Stroke,Transparency=on and 0.18 or 0.12})
+			Ext.avatarFeedbackState(header,base)
+		end
+		local function setShoot(v)
+			sheriffState.shootMurder=v==true
+			sw.Set(sheriffState.shootMurder,true)
+			paint(sheriffState.shootMurder)
+			syncSheriffButton()
+			if scheduleSave then scheduleSave() end
+		end
+		sw.onChange=function(v) setShoot(v) end
+		header.Activated:Connect(function() sw.Toggle() end)
+		paint(sheriffState.shootMurder==true)
+		syncSheriffButton()
 	end
 
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
