@@ -15383,6 +15383,18 @@ Ext.run(function()
 			runtime.triggerTarget=nil; runtime.triggerTime=0; runtime.triggerScan=0
 			if runtime.indicator then runtime.indicator.Visible=false end
 		end
+		local triggerVim,triggerVimTried
+		local function fireTrigger(tool,point)
+			local activated=pcall(tool.Activate,tool)
+			if not triggerVimTried then triggerVimTried=true; local okVim,svc=pcall(game.GetService,game,"VirtualInputManager"); if okVim and svc then triggerVim=svc end end
+			local vim=triggerVim
+			local sent=false
+			if vim then sent=pcall(vim.SendMouseButtonEvent,vim,point.X,point.Y,0,true,game,0) end
+			task.delay(0.04,function()
+				if vim and sent then pcall(vim.SendMouseButtonEvent,vim,point.X,point.Y,0,false,game,0) end
+				if activated or sent then pcall(tool.Deactivate,tool) end
+			end)
+		end
 		local function step(dt)
 			local usable=canPlay()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
@@ -15485,7 +15497,7 @@ Ext.run(function()
 			local delay=math.max(0,state.delay)/1000
 			if runtime.clock-runtime.triggerTime<delay or runtime.clock<(runtime.nextFire or 0) then return end
 			local tool=char:FindFirstChildOfClass("Tool")
-			if tool and tool.Enabled then runtime.nextFire=runtime.clock+math.max(0.08,delay); local ok=pcall(tool.Activate,tool); if ok then pcall(tool.Deactivate,tool) end end
+			if tool and tool.Enabled then runtime.nextFire=runtime.clock+math.max(0.08,delay); fireTrigger(tool,center) end
 		end
 		local function pauseRuntime()
 			if runtime.bound then RunService:UnbindFromRenderStep(renderName); runtime.bound=false end
