@@ -8193,6 +8193,7 @@ Ext.run(function()
 	end
 	side.setCollapsed(Prefs.sidebarCollapsed, true)
 	side.toggle.Activated:Connect(function()
+		if G.MM2ModeTransition then return end
 		Prefs.sidebarCollapsed = not Prefs.sidebarCollapsed
 		side.setCollapsed(Prefs.sidebarCollapsed, false)
 		if scheduleSave then scheduleSave() end
@@ -8625,6 +8626,7 @@ function G.mountPage(i)
 	end
 end
 selectTab = function(i, instant)
+	if G.MM2ModeTransition then return end
 	if G.MM2Only and i~=G.TI.murder then return end
 	G.Side.hideTip()
 	if G.CurrentTab == i then
@@ -8791,25 +8793,13 @@ Ext.run(function()
 	local originalScaled,originalTextSize=title.TextScaled,title.TextSize
 	local normalBasePos=normal.frame.Position
 	local focusBasePos=focus.frame.Position
-	local murderPage=G.Pages[G.TI.murder]
-	local murderBasePos=UDim2.fromOffset(0,G.pageY[G.TI.murder])
 	local sidebarBasePos=G.Sidebar.Position
 	local pinWidgets={}
-	local mm2ModeAnimSerial=0
-	local veil=make("Frame",{
-		Name="OnlyMM2TransitionVeil",
-		BackgroundColor3=C.Bg:Lerp(C.Surface,0.35),
-		BackgroundTransparency=1,
-		BorderSizePixel=0,
-		Visible=false,
-		ZIndex=48,
-		Size=UDim2.fromScale(1,1),
-		Parent=G.Content,
-	},{corner(24)})
-	local veilGlow=make("Frame",{
-		AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.48),
-		Size=UDim2.fromScale(0.84,0.74),BackgroundColor3=C.Peach,BackgroundTransparency=0.96,BorderSizePixel=0,Parent=veil,ZIndex=49,
-	},{corner("full"),stroke(C.Peach,1.25,0.78),make("UIGradient",{Rotation=90,Transparency=NumberSequence.new(0.18,0.96)})})
+	local modeMotion
+	-- Escudo transparente somente durante a transição: evita cliques em abas em movimento.
+	local shield=make("TextButton",{Name="OnlyMM2MotionShield",Text="",AutoButtonColor=false,
+		BackgroundTransparency=1,BorderSizePixel=0,Visible=false,Active=true,Selectable=false,
+		ZIndex=49,Size=UDim2.fromScale(1,1),Parent=G.WindowClip})
 	local function off(v,dx,dy)
 		return UDim2.new(v.X.Scale,v.X.Offset+dx,v.Y.Scale,v.Y.Offset+dy)
 	end
@@ -8894,66 +8884,149 @@ Ext.run(function()
 		G.syncMM2Header()
 		G.syncMM2Pins()
 	end
-	local function runModeTransition(enabled)
-		mm2ModeAnimSerial += 1
-		local serial=mm2ModeAnimSerial
-		if Prefs.reduceMotion or not G.isOpen or not Root.Visible then
-			G.syncMM2Navigation()
-			return
+	-- Fade direto nas propriedades visuais: sem CanvasGroup, sem círculos e sem textura intermediária.
+	local function collectFade(root, list)
+		local function add(obj,prop)
+			local value=obj[prop]
+			if value<1 then list[#list+1]={obj=obj,prop=prop,base=value,last=value} end
 		end
-		veil.Visible=true
-		veil.BackgroundTransparency=1
-		veilGlow.BackgroundTransparency=0.97
-		tween(veil,0.10,{BackgroundTransparency=0.90},EASE.Quad)
-		tween(veilGlow,0.12,{BackgroundTransparency=0.92},EASE.Quad)
-		task.delay(0.08,function()
-			if Destroyed or serial~=mm2ModeAnimSerial then return end
-			G.syncMM2Navigation()
-			if G.fitWindow then G.fitWindow() end
-			if murderPage then
-				murderPage.Position=off(murderBasePos,enabled and 10 or -10,0)
-				tween(murderPage,0.24,{Position=murderBasePos},EASE.Quart)
+		local function visit(obj)
+			if obj:IsA("UIStroke") then add(obj,"Transparency"); return end
+			if not obj:IsA("GuiObject") or not obj.Visible then return end
+			add(obj,"BackgroundTransparency")
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+				add(obj,"TextTransparency"); add(obj,"TextStrokeTransparency")
 			end
-			if enabled then
-				focus.frame.Position=off(focusBasePos,0,-8)
-				tween(focus.frame,0.24,{Position=focusBasePos},EASE.Quart)
-			else
-				normal.frame.Position=off(normalBasePos,0,-8)
-				tween(normal.frame,0.24,{Position=normalBasePos},EASE.Quart)
-				G.Sidebar.Position=off(sidebarBasePos,-10,0)
-				tween(G.Sidebar,0.24,{Position=sidebarBasePos},EASE.Quart)
-			end
-			tween(veil,0.18,{BackgroundTransparency=1},EASE.Quad)
-			tween(veilGlow,0.20,{BackgroundTransparency=0.97},EASE.Quad)
-			task.delay(0.20,function()
-				if not Destroyed and serial==mm2ModeAnimSerial and veil.Parent then veil.Visible=false end
-			end)
-		end)
+			if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then add(obj,"ImageTransparency") end
+			if obj:IsA("ScrollingFrame") then add(obj,"ScrollBarImageTransparency") end
+			for _,child in ipairs(obj:GetChildren()) do visit(child) end
+		end
+		visit(root)
 	end
-	function Ext.setMM2OnlyMode(enabled)
-		enabled=enabled==true
-		if Destroyed or G.MM2Only==enabled then return end
-		if G.Boot.intro and Ext.cancelStartupIntro then Ext.cancelStartupIntro() end
-		Ext.cancelNavContent()
-		if G.cancelWindowDrag then G.cancelWindowDrag() end
-		G.Side.hideTip()
-		if enabled then G.Side.setCollapsed(Prefs.sidebarCollapsed,true) end
+	local function fade(list,amount)
+		for _,e in ipairs(list) do
+			if e.obj.Parent and not e.skip then
+				if e.obj[e.prop]~=e.last then e.skip=true
+				else
+					local value=e.base+(1-e.base)*amount
+					if value~=e.last then e.obj[e.prop]=value; e.last=e.obj[e.prop] end
+				end
+			end
+		end
+	end
+	local function restoreFade(list)
+		for _,e in ipairs(list) do
+			if e.obj.Parent and not e.skip and e.obj[e.prop]==e.last then e.obj[e.prop]=e.base end
+		end
+	end
+	local function restorePositions()
+		G.Sidebar.Position=sidebarBasePos
+		normal.frame.Position=normalBasePos
+		focus.frame.Position=focusBasePos
+	end
+	local function commitMode(enabled)
 		G.MM2Only=enabled
 		G.syncFullUiInputs()
-		if enabled and G.CurrentTab~=G.TI.murder then selectTab(G.TI.murder,true) end
-		runModeTransition(enabled)
+		G.syncMM2Navigation()
 		if G.fitWindow then G.fitWindow() end
 		if Root.Visible then G.defer(function() if not Destroyed and Root.Visible then clampInside(Root,nil,true) end end) end
 		if not enabled then
 			if G.refreshBadges then G.refreshBadges() end
 			if G.mm2DeferredUi then
-				local pending=G.mm2DeferredUi
-				G.mm2DeferredUi=nil
+				local pending=G.mm2DeferredUi; G.mm2DeferredUi=nil
 				for _,fn in ipairs(pending) do G.defer(fn) end
 			end
 		end
 		if G.syncRows then G.syncRows() end
 		if G.syncMonitor then G.syncMonitor() end
+	end
+	local function disconnectMotion(m)
+		if m.connection then
+			m.connection:Disconnect(); Connections[m.connection]=nil; m.connection=nil
+		end
+	end
+	function G.finishMM2ModeTransition()
+		local m=modeMotion
+		if not m then return end
+		modeMotion=nil
+		disconnectMotion(m)
+		G.MM2ModeTransition=false
+		if Destroyed then return end
+		shield.Visible=false
+		restoreFade(m.fades)
+		restorePositions()
+		Window.ClipsDescendants=m.wasClipped
+		if not m.committed then commitMode(m.enabled) else G.syncMM2Navigation() end
+	end
+	local function runModeTransition(enabled)
+		if Prefs.reduceMotion or not G.isOpen or not Root.Visible then
+			commitMode(enabled); return
+		end
+		local width=G.Side.mode and G.Side.compact or G.Side.expanded
+		local m={enabled=enabled,phase=1,elapsed=0,fades={},width=width,wasClipped=Window.ClipsDescendants}
+		modeMotion=m; G.MM2ModeTransition=true
+		shield.Visible=true; Window.ClipsDescendants=true
+		if enabled then collectFade(G.Sidebar,m.fades); collectFade(normal.frame,m.fades)
+		else collectFade(focus.frame,m.fades) end
+		local function paint(t)
+			-- Ease-in-out contínuo, inclusive na largura do conteúdo.
+			local p=t*t*(3-2*t)
+			local w=m.width
+			if m.phase==1 then
+				fade(m.fades,p)
+				if enabled then
+					G.Sidebar.Position=off(sidebarBasePos,-w*p,0)
+					G.Content.Size=UDim2.new(1,-w*(1-p),1,0)
+					normal.frame.Position=off(normalBasePos,-12*p,0)
+				else focus.frame.Position=off(focusBasePos,-10*p,0) end
+			else
+				fade(m.fades,1-p)
+				if enabled then focus.frame.Position=off(focusBasePos,10*(1-p),0)
+				else
+					G.Sidebar.Position=off(sidebarBasePos,-w*(1-p),0)
+					G.Content.Size=UDim2.new(1,-w*p,1,0)
+					normal.frame.Position=off(normalBasePos,12*(1-p),0)
+				end
+			end
+		end
+		m.connection=track(RunService.RenderStepped:Connect(function(dt)
+			if Destroyed then disconnectMotion(m); return end
+			if modeMotion~=m then disconnectMotion(m); return end
+			local ok,err=pcall(function()
+				if Prefs.reduceMotion or not G.isOpen or not Root.Visible then G.finishMM2ModeTransition(); return end
+				m.elapsed=m.elapsed+dt
+				local duration=m.phase==1 and 0.20 or 0.23
+				local t=math.clamp(m.elapsed/duration,0,1)
+				paint(t)
+				if t<1 then return end
+				if m.phase==2 then G.finishMM2ModeTransition(); return end
+				-- Restaura os valores originais antes de trocar os elementos visíveis, no mesmo frame.
+				restoreFade(m.fades); restorePositions(); m.fades={}
+				m.committed=true
+				commitMode(enabled)
+				m.phase=2; m.elapsed=0
+				if enabled then collectFade(focus.frame,m.fades)
+				else collectFade(G.Sidebar,m.fades); collectFade(normal.frame,m.fades) end
+				paint(0)
+			end)
+			if not ok then
+				G.finishMM2ModeTransition()
+				warn("[Silly Hub / MM2 transition] "..tostring(err))
+			end
+		end))
+	end
+	function Ext.setMM2OnlyMode(enabled)
+		enabled=enabled==true
+		if Destroyed or modeMotion or G.MM2Only==enabled then return end
+		if G.Boot.intro and Ext.cancelStartupIntro then Ext.cancelStartupIntro() end
+		Ext.cancelNavContent()
+		if G.cancelWindowDrag then G.cancelWindowDrag() end
+		G.Side.hideTip()
+		if enabled then
+			G.Side.setCollapsed(Prefs.sidebarCollapsed,true)
+			if G.CurrentTab~=G.TI.murder then selectTab(G.TI.murder,true) end
+		end
+		runModeTransition(enabled)
 	end
 end)
 
@@ -18898,6 +18971,7 @@ setOpen = function(v)
 	if not G.Boot.ready or v == G.isOpen or Destroyed or (v and (Ext.finishFreecamShot or G.ThemeSwitching)) then
 		return
 	end
+	if G.finishMM2ModeTransition then G.finishMM2ModeTransition() end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
 	if Ext.aimMenuChanged then Ext.aimMenuChanged() end
