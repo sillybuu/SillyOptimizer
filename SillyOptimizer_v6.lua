@@ -1376,6 +1376,8 @@ local EN = { -- EN_DICT
 	["Ativar na prévia"] = "Enable in preview",
 	["Precisão (%)"] = "Precision (%)",
 	["Mostrar FOV"] = "Show FOV",
+	["AIM para NPCs · câmera e ferramentas locais."] = "NPC AIM · camera and local tools.",
+	["Segure para AIM"] = "Hold to AIM",
 	["Cor do FOV"] = "FOV color",
 	["Opacidade do FOV (%)"] = "FOV opacity (%)",
 	["Espessura do FOV"] = "FOV thickness",
@@ -6225,6 +6227,7 @@ G.releaseSystems = function(clean)
 	clean(Ext.stopSkinView)
 	clean(Ext.restoreMotion)
 	clean(Ext.mm2Destroy)
+	clean(Ext.aimDestroy)
 	clean(Ext.resetAvatarClone)
 	clean(G.syncMonitor)
 	if G.SpectateActive then clean(G.StopPlayerSpectate, false) end
@@ -15058,7 +15061,7 @@ Ext.run(function()
 	-- AIM: interface reorganizada com foco em conforto no PC e mobile.
 	collect(3, function()
 		local touch,accent=Env.touch,A
-		local defaults={assist=false,precision=50,smooth=40,fov=120,showFov=true,color=1,opacity=80,thickness=2,activation=1,
+		local defaults={assist=false,precision=50,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,
 			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true}
 		local limits={precision={0,100},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
 			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2}}
@@ -15077,12 +15080,17 @@ Ext.run(function()
 		local saved=G.SaveData and G.SaveData.aimPreview
 		local state=validated(type(saved)=="table" and saved.current or nil)
 		local profile=type(saved)=="table" and type(saved.profile)=="table" and validated(saved.profile) or nil
-		Ext.aimPreview={current=state,profile=profile}
+		-- Configurações antigas eram apenas uma prévia, não devem ligar recursos reais.
+		if not G.IsThemeRestart or type(saved)~="table" or saved.runtime~=true then state.assist=false; state.trigger=false end
+		if type(saved)~="table" or saved.runtime~=true then state.showFov=false end
+		Ext.aimPreview={current=state,profile=profile,runtime=true}
 		local rows={}
 		local redraw=function() end
+		local syncAimRuntime=function() end
 		local function change(key,value)
 			state[key]=value
 			redraw()
+			syncAimRuntime()
 			if scheduleSave then scheduleSave() end
 		end
 		local function icon(parent,name,fallback,size)
@@ -15094,8 +15102,219 @@ Ext.run(function()
 			icon(holder,pic,fallback,size or 22)
 			return holder
 		end
-		local panel=make("Frame",{Name="AimPreviewPage",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
+		local panel=make("Frame",{Name="AimPage",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
 		local palette={accent,C.White,rgb(110,230,165),rgb(105,178,255),rgb(255,105,130)}
+		-- Runtime local para rigs NPC. Nenhuma dependência de Drawing ou funções de executor.
+		local runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0}
+		local renderName="SillyHubNpcAim"
+		local params=RaycastParams.new()
+		params.FilterType=Enum.RaycastFilterType.Exclude
+		local function disconnectIndex()
+			for _,conn in ipairs(runtime.signals) do conn:Disconnect() end
+			table.clear(runtime.signals); table.clear(runtime.humanoids)
+			runtime.target=nil; runtime.scanTime=0
+		end
+		local function register(inst)
+			if inst:IsA("Humanoid") then runtime.humanoids[inst]=true end
+		end
+		local function syncIndex()
+			if not state.assist then disconnectIndex(); return end
+			if #runtime.signals>0 then return end
+			runtime.signals[1]=Workspace.DescendantAdded:Connect(register)
+			runtime.signals[2]=Workspace.DescendantRemoving:Connect(function(inst)
+				if runtime.humanoids[inst] then
+					runtime.humanoids[inst]=nil
+					if runtime.target==inst then runtime.target=nil end
+				end
+			end)
+			for _,inst in ipairs(Workspace:GetDescendants()) do register(inst) end
+		end
+		local function npcModel(hum)
+			local model=hum and hum.Parent
+			if not model or not model:IsA("Model") or not model:IsDescendantOf(Workspace) or hum.Health<=0 then return nil end
+			-- Exclui personagens reais e seus modelos internos.
+			local ancestor=model
+			while ancestor and ancestor~=Workspace do
+				if ancestor==LocalPlayer.Character or (ancestor:IsA("Model") and Players:GetPlayerFromCharacter(ancestor)) then return nil end
+				ancestor=ancestor.Parent
+			end
+			if state.teamCheck and LocalPlayer.Team then
+				local team=model:GetAttribute("Team")
+				if team==LocalPlayer.Team.Name then return nil end
+				local teamValue=model:FindFirstChild("Team")
+				if teamValue and teamValue:IsA("ObjectValue") and teamValue.Value==LocalPlayer.Team then return nil end
+			end
+			return model
+		end
+		local function targetPart(hum,model)
+			local part
+			if state.lockOn==1 then part=model:FindFirstChild("Head")
+			else part=model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") end
+			if not (part and part:IsA("BasePart")) then part=hum.RootPart or model.PrimaryPart end
+			return part and part:IsA("BasePart") and part:IsDescendantOf(model) and part or nil
+		end
+		local function canPlay()
+			return not Destroyed and G.Boot.ready and not G.Boot.intro and not G.isOpen and not G.ThemeSwitching and not G.SpectateActive and not Ext.shotBusy
+				and Gui.Enabled and not GuiService.MenuIsOpen and not UserInputService:GetFocusedTextBox()
+		end
+		local function manualHeld()
+			if not Env.touch then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
+			local input=runtime.held
+			if input and (input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel) then runtime.held=nil end
+			return runtime.held~=nil
+		end
+		local function syncOverlay()
+			local manual=Env.touch and ((state.assist and state.activation==2) or (state.trigger and state.triggerMode==2))
+			local visible=state.showFov or manual or (state.trigger and state.indicator)
+			if not visible or Destroyed then
+				if runtime.overlay then runtime.overlay:Destroy() end
+				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.indicator=nil; runtime.held=nil
+				return
+			end
+			if not runtime.overlay then
+				-- Filho direto do ScreenGui: não herda UIScale da janela nem seu clipping.
+				local overlay=make("Frame",{Name="SillyAimOverlay",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Active=false,Selectable=false,ZIndex=1,Parent=Gui})
+				runtime.overlay=overlay
+				runtime.fov=make("Frame",{Name="FOV",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),BackgroundTransparency=1,BorderSizePixel=0,Active=false,Selectable=false,Parent=overlay},{corner("full")})
+				runtime.edge=stroke(palette[state.color],state.thickness,1-state.opacity/100); runtime.edge.Parent=runtime.fov
+			end
+			local fov=runtime.fov
+			fov.Size=UDim2.fromOffset(state.fov*2,state.fov*2)
+			fov.Visible=state.showFov and state.opacity>0
+			runtime.edge.Color=palette[state.color]; runtime.edge.Transparency=1-state.opacity/100; runtime.edge.Thickness=state.thickness
+			if manual and not runtime.button then
+				local b=make("TextButton",{Name="HoldAim",Text=T("Segure para AIM"),Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-18,0.28,0),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),stroke(accent,1,0.3)})
+				runtime.button=b
+				b.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.Touch and canPlay() then runtime.held=input end end)
+				b.InputEnded:Connect(function(input) if runtime.held==input then runtime.held=nil end end)
+			elseif not manual and runtime.button then runtime.button:Destroy(); runtime.button=nil; runtime.held=nil end
+			if runtime.button then runtime.button.Visible=canPlay() end
+			if state.trigger and state.indicator and not runtime.indicator then
+				runtime.indicator=make("Frame",{Name="TriggerIndicator",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,16),Size=UDim2.fromOffset(7,7),BackgroundColor3=C.Good,BorderSizePixel=0,Visible=false,Parent=runtime.overlay},{corner("full")})
+			elseif not (state.trigger and state.indicator) and runtime.indicator then runtime.indicator:Destroy(); runtime.indicator=nil end
+		end
+		local function inSight(cam,part,model)
+			if not state.visibleOnly then return true end
+			local hit=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
+			return not hit or hit.Instance:IsDescendantOf(model)
+		end
+		local function findTarget(cam)
+			local best,bestScore=nil,math.huge
+			local center=cam.ViewportSize*0.5
+			local pos=cam.CFrame.Position
+			for hum in pairs(runtime.humanoids) do
+				local model=npcModel(hum)
+				local part=model and targetPart(hum,model)
+				if part then
+					local point,onScreen=cam:WorldToViewportPoint(part.Position)
+					if onScreen and point.Z>0 then
+						local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
+						local score=state.target==2 and (part.Position-pos).Magnitude or pixels
+						if pixels<=state.fov and score<bestScore and inSight(cam,part,model) then best,bestScore=hum,score end
+					end
+				end
+			end
+			return best
+		end
+		local function hitNpc(inst)
+			while inst and inst~=Workspace do
+				if inst:IsA("Model") then
+					local hum=inst:FindFirstChildOfClass("Humanoid")
+					if hum then return npcModel(hum) and hum or nil end
+				end
+				inst=inst.Parent
+			end
+			return nil
+		end
+		local function resetTrigger()
+			runtime.triggerTarget=nil; runtime.triggerTime=0; runtime.triggerScan=0
+			if runtime.indicator then runtime.indicator.Visible=false end
+		end
+		local function step(dt)
+			local usable=canPlay()
+			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
+			local cam=Workspace.CurrentCamera
+			local char=LocalPlayer.Character
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			if not usable or not cam or not hum or hum.Health<=0 or cam.CameraType~=Enum.CameraType.Custom or cam.CameraSubject~=hum then
+				runtime.held=nil; runtime.target=nil; runtime.scanTime=0; resetTrigger(); return
+			end
+			if runtime.character~=char then
+				runtime.character=char; params.FilterDescendantsInstances={char}; runtime.target=nil; resetTrigger()
+			end
+			local elapsed=math.clamp(dt,0,0.1)
+			runtime.clock=runtime.clock+elapsed
+			local held=manualHeld()
+			if state.assist and (state.activation==1 or held) then
+				runtime.scanTime=runtime.scanTime-elapsed
+				if runtime.scanTime<=0 then runtime.target=findTarget(cam); runtime.scanTime=0.10 end
+				local model=npcModel(runtime.target)
+				local part=model and targetPart(runtime.target,model)
+				if part then
+					local point,onScreen=cam:WorldToViewportPoint(part.Position)
+					local pixels=(Vector2.new(point.X,point.Y)-cam.ViewportSize*0.5).Magnitude
+					if onScreen and point.Z>0 and pixels<=state.fov and inSight(cam,part,model) then
+						local deadzone=0.5+5*(1-state.precision/100)
+						if pixels>deadzone then
+							local p=part.Position
+							if state.prediction then p=p+part.AssemblyLinearVelocity*0.06 end
+							local rate=6+34*(1-state.smooth/100)
+							cam.CFrame=cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position,p),1-math.exp(-rate*elapsed))
+						end
+					else runtime.target=nil end
+				else runtime.target=nil end
+			else runtime.target=nil; runtime.scanTime=0 end
+			if not state.trigger or (state.triggerMode==2 and not held) then resetTrigger(); return end
+			-- Raycast direto, limitado a 30 Hz; não varre o Workspace para o Trigger.
+			runtime.triggerScan=(runtime.triggerScan or 0)+elapsed
+			if runtime.triggerScan<1/30 then return end
+			runtime.triggerScan=0
+			local range=state.rangeMode==2 and state.range or 15000
+			local hit=Workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*range,params)
+			local target=hit and hitNpc(hit.Instance)
+			if not target then resetTrigger(); return end
+			if runtime.indicator then runtime.indicator.Visible=true end
+			if runtime.triggerTarget~=target then runtime.triggerTarget=target; runtime.triggerTime=runtime.clock end
+			local delay=math.max(0,state.delay)/1000
+			if runtime.clock-runtime.triggerTime<delay or runtime.clock<(runtime.nextFire or 0) then return end
+			local tool=char:FindFirstChildOfClass("Tool")
+			if tool and tool.Enabled then
+				runtime.nextFire=runtime.clock+math.max(0.08,delay)
+				-- Usa a ativação pública do Tool; não simula cliques nem chama RemoteEvents.
+				local ok=pcall(tool.Activate,tool)
+				if ok then pcall(tool.Deactivate,tool) end
+			end
+		end
+		local function pauseRuntime()
+			if runtime.bound then RunService:UnbindFromRenderStep(renderName); runtime.bound=false end
+			resetTrigger(); runtime.target=nil; runtime.scanTime=0; runtime.held=nil
+			if runtime.character then runtime.character=nil; params.FilterDescendantsInstances={} end
+			runtime.nextFire=nil; runtime.clock=0
+		end
+		local function stopRuntime()
+			pauseRuntime(); disconnectIndex()
+		end
+		local function syncRuntime()
+			syncOverlay()
+			if Destroyed or not (state.assist or state.trigger) then stopRuntime(); return end
+			if not state.assist then disconnectIndex() end
+			if G.isOpen or not G.Boot.ready then pauseRuntime(); return end
+			syncIndex()
+			runtime.scanTime=0; resetTrigger()
+			if not runtime.bound then
+				RunService:BindToRenderStep(renderName,Enum.RenderPriority.Camera.Value+3,step); runtime.bound=true
+			end
+		end
+		Ext.aimMenuChanged=function()
+			runtime.held=nil; syncRuntime()
+		end
+		Ext.aimDestroy=function()
+			stopRuntime()
+			if runtime.overlay then runtime.overlay:Destroy(); runtime.overlay=nil end
+			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.indicator=nil
+			Ext.aimMenuChanged=nil; Ext.aimDestroy=nil
+		end
+		syncAimRuntime=syncRuntime
 		local function group(name,pic,fallback,key)
 			local frame=Ext.card(panel,0,1)
 			frame.BackgroundColor3=C.Surface:Lerp(accent,0.03)
@@ -15185,6 +15404,7 @@ Ext.run(function()
 		local function refresh()
 			for _,fn in pairs(rows) do fn() end
 			redraw()
+			syncAimRuntime()
 			if scheduleSave then scheduleSave() end
 		end
 		local function setState(src)
@@ -15250,7 +15470,7 @@ Ext.run(function()
 		end
 		track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
 		track(preview:GetPropertyChangedSignal("AbsoluteSize"):Connect(redraw))
-		layout(); redraw()
+		layout(); redraw(); syncAimRuntime()
 	end)
 
 	-- CÂMERA: apresentação dedicada, sem duplicar as opções já registradas.
@@ -17130,7 +17350,7 @@ Ext.run(function()
 		layout.clone.row.Visible=k==6
 		for i, holder in ipairs(header.motifParts) do holder.Visible=i==k end
 		header.title.Text=T(Ext.universalNav[k].name)
-		subtitle.Text=T(k==5 and "Personalize a aparência do seu avatar." or k==6 and "Escolha um jogador para experimentar seu visual." or k==7 and "Visualize e aplique pacotes de animação do Roblox." or k==3 and "Prévia visual de configurações da AIM." or tab.sub)
+		subtitle.Text=T(k==5 and "Personalize a aparência do seu avatar." or k==6 and "Escolha um jogador para experimentar seu visual." or k==7 and "Visualize e aplique pacotes de animação do Roblox." or k==3 and "AIM para NPCs · câmera e ferramentas locais." or tab.sub)
 		for j, list in ipairs(lists) do
 			for _, f in ipairs(list) do
 				f.Visible = j == k
@@ -17995,6 +18215,7 @@ setOpen = function(v)
 	end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
+	if Ext.aimMenuChanged then Ext.aimMenuChanged() end
 	G.openSerial += 1
 	local serial = G.openSerial
 	if not v then
@@ -20579,6 +20800,7 @@ if not Destroyed then
 		G.Boot.origin = nil
 		if G.Boot.splash then Ext.cancelStartupIntro() end
 	end
+	if Ext.aimMenuChanged then Ext.aimMenuChanged() end
 	if not G.IsThemeRestart then
 		local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
 		toast(T("Silly Hub pronto") .. " · " .. hint, C.Salmon)
