@@ -18466,8 +18466,9 @@ function G.mm2Preferences(source)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,buttonPos=nil}
+	local out={shootMurder=false,silentAim=false,silentKnife=false,autoFarm=false,touchFling=false,farmSpeed=22,buttonPos=nil}
 	if type(source)~="table" then return out end
+	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,40) end
 	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
 	local x=pos and tonumber(pos.x) or nil
 	local y=pos and tonumber(pos.y) or nil
@@ -18507,6 +18508,11 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		mm2Visual = Ext.mm2Visual,
 		mm2Sheriff = Ext.mm2Sheriff and {
 			shootMurder = Ext.mm2Sheriff.shootMurder == true,
+			silentAim = Ext.mm2Sheriff.silentAim == true,
+			silentKnife = Ext.mm2Sheriff.silentKnife == true,
+			autoFarm = Ext.mm2Sheriff.autoFarm == true,
+			touchFling = Ext.mm2Sheriff.touchFling == true,
+			farmSpeed = tonumber(Ext.mm2Sheriff.farmSpeed) or 22,
 			buttonPos = type(Ext.mm2Sheriff.buttonPos)=="table" and {x=Ext.mm2Sheriff.buttonPos.x,y=Ext.mm2Sheriff.buttonPos.y} or nil,
 		} or nil,
 		audioPreferences = Audio.capturePreferences(),
@@ -20840,7 +20846,7 @@ G.onFirstVisit("murder", function()
 	local saved = Ext.mm2Visual
 	local state = {}
 	Ext.mm2Visual = state
-	local sheriffState = Ext.mm2Sheriff or {shootMurder=false,buttonPos=nil}
+	local sheriffState = Ext.mm2Sheriff or {shootMurder=false,silentAim=false,silentKnife=false,autoFarm=false,touchFling=false,farmSpeed=22,buttonPos=nil}
 	if type(sheriffState.buttonPos)~="table" then sheriffState.buttonPos=nil end
 	Ext.mm2Sheriff = sheriffState
 	body.Active=true
@@ -20854,46 +20860,126 @@ G.onFirstVisit("murder", function()
 	end)(), G.TI.murder)
 	for _, frame in ipairs(movementPanels) do frame.Visible = false end
 	-- Silent aim: o tiro vai direto ao Murder via remote da Gun, sem mexer na câmera.
-	-- FILL: não verificado nesta build (args {1, Vector3, "AH2"} e caminho KnifeLocal.CreateBeam.RemoteFunction).
-	-- Para confirmar: spy de __namecall (hookmetamethod) e dar um tiro manual com a Gun; copie os args reais para cá.
-	local SHOOT_FOLDERS = {"KnifeLocal","CreateBeam"}
+	-- Fonte: Madmax828244/MK-MM2 (GitHub, 2026): Gun.KnifeLocal.CreateBeam.RemoteFunction:InvokeServer(1, pos, "AH2"),
+	-- com fallback para o primeiro RemoteFunction dentro da Gun. Não testado em jogo por mim.
+	-- FILL: se o MM2 trocar o token/args, capture um tiro manual (hookmetamethod __namecall em InvokeServer) e atualize SHOOT_TOKEN.
 	local SHOOT_TOKEN = "AH2"
+	local SHOOT_COOLDOWN = 0.8
 	local shootBusy = false
+	local function getGunRemote(gun)
+		local kl=gun:FindFirstChild("KnifeLocal")
+		local cb=kl and kl:FindFirstChild("CreateBeam")
+		local rf=cb and cb:FindFirstChild("RemoteFunction")
+		if rf then return rf end
+		return gun:FindFirstChildWhichIsA("RemoteFunction",true)
+	end
+	-- Mesma lógica do MK-MM2: dados da rodada (GetPlayerData) + Knife para achar o Murder vivo, e linha de visão no tiro do botão.
+	local shotUtil={data={},ready=false,remote=nil}
+	local function hasToolNamed(plr,name)
+		local bp=plr:FindFirstChildOfClass("Backpack")
+		if bp and bp:FindFirstChild(name) then return true end
+		local ch=plr.Character
+		return (ch and ch:FindFirstChild(name)) and true or false
+	end
+	local function refreshShotData()
+		if not (shotUtil.remote and shotUtil.remote.Parent) then
+			local rs=game:GetService("ReplicatedStorage")
+			local direct=rs:FindFirstChild("Remotes")
+			direct=direct and direct:FindFirstChild("Extras")
+			direct=direct and direct:FindFirstChild("GetPlayerData")
+			shotUtil.remote=direct or rs:FindFirstChild("GetPlayerData",true)
+		end
+		local r=shotUtil.remote
+		if not (r and r:IsA("RemoteFunction")) then return end
+		local ok,res=pcall(function() return r:InvokeServer() end)
+		if ok and type(res)=="table" then
+			local new={}
+			for name,info in pairs(res) do if type(info)=="table" then new[tostring(name)]=info end end
+			shotUtil.data=new; shotUtil.ready=true
+			local sig={}
+			for name,info in pairs(new) do sig[#sig+1]=name..":"..tostring(info.Role)..":"..tostring(info.Dead==true or info.Killed==true) end
+			table.sort(sig)
+			local joined=table.concat(sig,"|")
+			if joined~=shotUtil.sig then
+				shotUtil.sig=joined
+				if shotUtil.onData then pcall(shotUtil.onData) end
+			end
+		end
+	end
+	task.spawn(function()
+		while not Destroyed do
+			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled)
+			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or espOn then pcall(refreshShotData) end
+			task.wait(0.75)
+		end
+	end)
+	local function validRole(r) return r=="Murderer" or r=="Sheriff" or r=="Hero" or r=="Innocent" end
+	local function roundActive()
+		for _,info in pairs(shotUtil.data) do if validRole(info.Role) then return true end end
+		for _,plr in ipairs(Players:GetPlayers()) do
+			if hasToolNamed(plr,"Knife") or hasToolNamed(plr,"Gun") then return true end
+		end
+		return false
+	end
 	local function findMurderer()
+		if not roundActive() then return nil end
 		for _,plr in ipairs(Players:GetPlayers()) do
 			if plr~=LocalPlayer then
 				local c=plr.Character
 				local h=c and c:FindFirstChildOfClass("Humanoid")
-				local root=c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("UpperTorso"))
-				if h and h.Health>0 and root then
-					local bp=plr:FindFirstChildOfClass("Backpack")
-					if c:FindFirstChild("Knife") or (bp and bp:FindFirstChild("Knife")) then return root end
+				local root=c and c:FindFirstChild("HumanoidRootPart")
+				local info=shotUtil.data[plr.Name]
+				local flaggedDead=info and (info.Dead==true or info.Killed==true)
+				if h and h.Health>0 and root and not flaggedDead then
+					if hasToolNamed(plr,"Knife") or (info and info.Role=="Murderer") then return root,c end
 				end
 			end
 		end
 	end
+	local function hasLineOfSight(origin,targetPos,tchar,mychar)
+		local ignore={mychar}
+		local params=RaycastParams.new()
+		params.FilterType=Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances=ignore
+		for _=1,10 do
+			local res=Workspace:Raycast(origin,targetPos-origin,params)
+			if not res then return true end
+			local inst=res.Instance
+			if inst:IsDescendantOf(tchar) then return true end
+			if inst.CanCollide==false or inst.Transparency>=0.95 then
+				table.insert(ignore,inst)
+				params.FilterDescendantsInstances=ignore
+				origin=res.Position
+			else
+				return false
+			end
+		end
+		return false
+	end
 	local function shootMurderSilent(tool,char)
 		if shootBusy then return end
 		shootBusy=true
+		task.delay(SHOOT_COOLDOWN,function() shootBusy=false end)
 		task.spawn(function()
-			pcall(function()
-				local t0=os.clock()
-				while tool.Parent~=char and os.clock()-t0<1.5 do task.wait(0.05) end
-				if tool.Parent~=char then return end
-				local node=tool
-				for _,name in ipairs(SHOOT_FOLDERS) do
-					node=node and node:WaitForChild(name,2)
-				end
-				local remote=node and (node:FindFirstChildWhichIsA("RemoteFunction") or node:FindFirstChildWhichIsA("RemoteEvent"))
-				if not remote then return end
-				local root=findMurderer()
-				if not (root and root.Parent) then return end
-				local pos=root.Position
-				if pos.X~=pos.X or pos.Y~=pos.Y or pos.Z~=pos.Z then return end
-				if remote:IsA("RemoteFunction") then remote:InvokeServer(1,pos,SHOOT_TOKEN)
-				else remote:FireServer(1,pos,SHOOT_TOKEN) end
-			end)
-			shootBusy=false
+			local t0=os.clock()
+			while tool.Parent~=char and os.clock()-t0<1.5 do task.wait(0.05) end
+			if tool.Parent~=char then warn("[SillyHub] Gun não chegou ao personagem"); return end
+			task.wait(0.25)
+			local remote
+			t0=os.clock()
+			repeat remote=getGunRemote(tool); if not remote then task.wait(0.05) end until remote or os.clock()-t0>1
+			if not remote then warn("[SillyHub] remote da Gun não encontrado"); return end
+			if sheriffState.shootMurder~=true and sheriffState.silentAim~=true then refreshShotData() end
+			local root,mchar=findMurderer()
+			if not (root and root.Parent) then warn("[SillyHub] Murder não encontrado"); return end
+			local pos=root.Position
+			if pos.X~=pos.X or pos.Y~=pos.Y or pos.Z~=pos.Z then return end
+			local head=char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+			if not head then return end
+			if (pos-head.Position).Magnitude<0.5 then return end
+			if not hasLineOfSight(head.Position,pos,mchar,char) then warn("[SillyHub] sem linha de visão até o Murder"); return end
+			local ok,err=pcall(function() remote:InvokeServer(1,pos,SHOOT_TOKEN) end)
+			if not ok then warn("[SillyHub] tiro falhou: "..tostring(err)) end
 		end)
 	end
 	local function equipSheriffGun()
@@ -21180,6 +21266,332 @@ G.onFirstVisit("murder", function()
 		syncSheriffButton()
 	end
 
+	-- Silent Aim (tiros manuais): redireciona o InvokeServer do tiro da Gun para o Murder, em PC e mobile.
+	-- Hook único por sessão (getgenv), reaproveitado em reinícios do script; depende de hookmetamethod/getnamecallmethod.
+	local silentGenv = (getgenv and getgenv()) or _G
+	local silentHook = silentGenv.__SillyHubMM2Silent
+	if type(silentHook)~="table" then silentHook={installed=false,enabled=false}; silentGenv.__SillyHubMM2Silent=silentHook end
+	silentHook.getRoot=function() if Destroyed then return nil end return findMurderer() end
+	local function isGunShotRemote(inst)
+		local parent=inst.Parent
+		if not parent then return false end
+		if inst.Name=="RemoteFunction" and parent.Name=="CreateBeam" then return true end
+		if inst.Name=="ShootGun" then
+			local p=parent
+			for _=1,4 do
+				if not p then return false end
+				if p.ClassName=="Tool" and p.Name==sheriffToolName then return true end
+				p=p.Parent
+			end
+		end
+		return false
+	end
+	local function installSilentHook()
+		if silentHook.installed then return true end
+		if not (hookmetamethod and getnamecallmethod) then return false end
+		local wrap=newcclosure or function(f) return f end
+		local old
+		local ok=pcall(function()
+			old=hookmetamethod(game,"__namecall",wrap(function(self,...)
+				local method=getnamecallmethod()
+				local st=silentHook
+				if (st.enabled or st.knifeEnabled) and typeof(self)=="Instance" and not (checkcaller and checkcaller()) then
+					if st.enabled and st.getRoot and method=="InvokeServer" and isGunShotRemote(self) then
+						local okRoot,root=pcall(st.getRoot)
+						if okRoot and root and root.Parent then
+							local n=select("#",...)
+							local args={...}
+							args[2]=root.Position
+							return old(self,table.unpack(args,1,math.max(n,3)))
+						end
+					elseif st.knifeEnabled and st.getKnifeRoot and method=="FireServer" and self.Name=="Throw" then
+						local okRoot,root=pcall(st.getKnifeRoot)
+						if okRoot and root and root.Parent then
+							local n=select("#",...)
+							local args={...}
+							args[2]=root.Position
+							return old(self,table.unpack(args,1,math.max(n,2)))
+						end
+					end
+				end
+				return old(self,...)
+			end))
+		end)
+		if not (ok and old) then return false end
+		silentHook.installed=true
+		return true
+	end
+
+	do
+		local cardH=touch and 96 or 84
+		sheriffPanel.Size=UDim2.new(1,-2,0,cardH*2+10)
+		local card,edge=Ext.card(sheriffPanel,2,cardH)
+		card.Name="MM2SheriffSilentAim"
+		card.Position=UDim2.fromOffset(0,cardH+10)
+		local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+			Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,1,-8),Parent=card},{corner(14)})
+		Ext.avatarFeedback(header,A,true)
+		local iconSize=touch and 38 or 34
+		local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((card.Size.Y.Offset-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+		local loaded=Ext.icon(tile,"target",touch and 27 or 25,A)
+		if not loaded then
+			local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
+			for _,part in ipairs(fg) do part.BackgroundColor3=A end
+		end
+		local tx=iconSize+20
+		text({Text="Silent Aim",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Text="Qualquer tiro com a Gun equipada vai no Murder (PC e mobile).",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		local sw=Switch(header,A,sheriffState.silentAim==true,true)
+		sw.frame.Position=UDim2.new(1,-10,0.5,0)
+		local lastOn
+		local function paint(on)
+			if lastOn==on then return end
+			lastOn=on
+			local base=on and C.Surface:Lerp(A,0.09) or C.Surface
+			Ext.avatarVisualTween(card,0.18,{BackgroundColor3=base})
+			Ext.avatarVisualTween(edge,0.18,{Color=on and A or C.Stroke,Transparency=on and 0.18 or 0.12})
+			Ext.avatarFeedbackState(header,base)
+		end
+		local function setSilent(v)
+			v=v==true
+			if v and not installSilentHook() then
+				v=false
+				pcall(toast,"Silent Aim indisponível: o executor não suporta hookmetamethod.",C.Warn)
+			end
+			sheriffState.silentAim=v
+			silentHook.enabled=v
+			sw.Set(v,true)
+			paint(v)
+			if scheduleSave then scheduleSave() end
+		end
+		sw.onChange=function(v) setSilent(v) end
+		header.Activated:Connect(function() sw.Toggle() end)
+		if sheriffState.silentAim==true then
+			if installSilentHook() then silentHook.enabled=true else sheriffState.silentAim=false; sw.Set(false,true) end
+		end
+		paint(sheriffState.silentAim==true)
+	end
+
+	-- Silent Aim Knife, Auto Farm de coins e Touch Fling (portados do MK-MM2)
+	do
+		local cardH=touch and 96 or 84
+		local gap=10
+		local sliderH=touch and 80 or 64
+		local farmH=cardH+sliderH+6
+		local order=3
+		local function clampSpeed(v) return math.clamp(math.floor((tonumber(v) or 22)+0.5),10,40) end
+		sheriffState.farmSpeed=clampSpeed(sheriffState.farmSpeed)
+
+		local function toggleCard(y,height,title,desc,key,onChange)
+			order+=1
+			local card,edge=Ext.card(sheriffPanel,order,height)
+			card.Name="MM2Sheriff"..key
+			card.Position=UDim2.fromOffset(0,y)
+			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+				Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,cardH-8),Parent=card},{corner(14)})
+			Ext.avatarFeedback(header,A,true)
+			local iconSize=touch and 38 or 34
+			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((cardH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+			local loaded=Ext.icon(tile,"target",touch and 27 or 25,A)
+			if not loaded then
+				local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
+				for _,part in ipairs(fg) do part.BackgroundColor3=A end
+			end
+			local tx=iconSize+20
+			text({Text=title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			text({Text=desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			local sw=Switch(header,A,sheriffState[key]==true,true)
+			sw.frame.Position=UDim2.new(1,-10,0.5,0)
+			local lastOn
+			local function paint(on)
+				if lastOn==on then return end
+				lastOn=on
+				local base=on and C.Surface:Lerp(A,0.09) or C.Surface
+				Ext.avatarVisualTween(card,0.18,{BackgroundColor3=base})
+				Ext.avatarVisualTween(edge,0.18,{Color=on and A or C.Stroke,Transparency=on and 0.18 or 0.12})
+				Ext.avatarFeedbackState(header,base)
+			end
+			local function set(v,init)
+				v=v==true
+				if onChange and onChange(v)==false then v=false end
+				sheriffState[key]=v
+				sw.Set(v,true)
+				paint(v)
+				if scheduleSave and not init then scheduleSave() end
+			end
+			sw.onChange=function(v) set(v) end
+			header.Activated:Connect(function() sw.Toggle() end)
+			paint(sheriffState[key]==true)
+			if sheriffState[key]==true then set(true,true) end
+			return card
+		end
+
+		-- Silent Aim Knife: arremessos de faca vão no jogador vivo mais próximo
+		silentHook.getKnifeRoot=function()
+			if Destroyed then return nil end
+			local myChar=LocalPlayer.Character
+			local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+			if not myRoot then return nil end
+			local best,bestDist
+			for _,plr in ipairs(Players:GetPlayers()) do
+				if plr~=LocalPlayer then
+					local c=plr.Character
+					local h=c and c:FindFirstChildOfClass("Humanoid")
+					local root=c and c:FindFirstChild("HumanoidRootPart")
+					local info=shotUtil.data[plr.Name]
+					local flaggedDead=info and (info.Dead==true or info.Killed==true)
+					if h and h.Health>0 and root and not flaggedDead then
+						local d=(root.Position-myRoot.Position).Magnitude
+						if not bestDist or d<bestDist then best,bestDist=root,d end
+					end
+				end
+			end
+			return best
+		end
+		toggleCard(2*(cardH+gap),cardH,"Silent Aim Knife","Faca arremessada vai no jogador mais próximo.","silentKnife",function(v)
+			if v and not installSilentHook() then
+				pcall(toast,"Silent Aim Knife indisponível: o executor não suporta hookmetamethod.",C.Warn)
+				silentHook.knifeEnabled=false
+				return false
+			end
+			silentHook.knifeEnabled=v
+		end)
+
+		-- Auto Farm de coins (qualquer papel), velocidade ajustável, reseta quando a bag enche
+		local farm={visited=setmetatable({},{__mode="k"}),bagFull=false,container=nil,lastSearch=0,lastContainer=nil,tween=nil,busy=false,noclip=false}
+		local function coinPartOf(c)
+			if c:IsA("BasePart") then return c end
+			return c:FindFirstChildWhichIsA("BasePart")
+		end
+		local function getContainer()
+			if farm.container and farm.container.Parent then return farm.container end
+			farm.container=nil
+			if os.clock()-farm.lastSearch<1.5 then return nil end
+			farm.lastSearch=os.clock()
+			farm.container=Workspace:FindFirstChild("CoinContainer",true)
+			return farm.container
+		end
+		local function stopTween()
+			if farm.tween then pcall(function() farm.tween:Cancel() end); farm.tween=nil end
+		end
+		local function onBagFull()
+			if farm.bagFull or sheriffState.autoFarm~=true then return end
+			farm.bagFull=true
+			stopTween()
+			local char=LocalPlayer.Character
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			if hum then hum.Health=0 end
+			if char then pcall(function() char:BreakJoints() end) end
+		end
+		pcall(function()
+			local r=game:GetService("ReplicatedStorage"):FindFirstChild("CoinCollected",true)
+			if r and r:IsA("RemoteEvent") then
+				track(r.OnClientEvent:Connect(function(_,current,max)
+					if type(current)=="number" and type(max)=="number" and max>0 and current>=max then onBagFull() end
+				end))
+			end
+		end)
+		track(LocalPlayer.CharacterAdded:Connect(function() farm.bagFull=false; farm.busy=false; farm.noclip=false; stopTween() end))
+		track(RunService.Stepped:Connect(function()
+			if farm.noclip and sheriffState.autoFarm==true then
+				local char=LocalPlayer.Character
+				if char then
+					for _,part in ipairs(char:GetDescendants()) do
+						if part:IsA("BasePart") then part.CanCollide=false end
+					end
+				end
+			end
+		end))
+		local lastGuiCheck=0
+		local function farmStep()
+			if os.clock()-lastGuiCheck>1 then
+				lastGuiCheck=os.clock()
+				local pg=LocalPlayer:FindFirstChild("PlayerGui")
+				local icon=pg and pg:FindFirstChild("FullBagIcon",true)
+				if icon and icon:IsA("GuiObject") and icon.Visible then onBagFull() end
+			end
+			if farm.bagFull then farm.noclip=false return end
+			local char=LocalPlayer.Character
+			local hrp=char and char:FindFirstChild("HumanoidRootPart")
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			local container=getContainer()
+			if container~=farm.lastContainer then farm.lastContainer=container; table.clear(farm.visited) end
+			if not (hrp and hum and hum.Health>0 and container) then farm.noclip=false return end
+			local nearest,nd
+			for _,c in ipairs(container:GetChildren()) do
+				local part=coinPartOf(c)
+				if part and part.Parent and not farm.visited[c] then
+					local d=(part.Position-hrp.Position).Magnitude
+					if not nd or d<nd then nearest,nd=c,d end
+				end
+			end
+			if not nearest then farm.noclip=false return end
+			local target=coinPartOf(nearest)
+			farm.noclip=true
+			local dur=math.max(nd/clampSpeed(sheriffState.farmSpeed),0.15)
+			hrp.AssemblyLinearVelocity=Vector3.zero
+			local tw=TweenService:Create(hrp,TweenInfo.new(dur,Enum.EasingStyle.Linear),{CFrame=CFrame.new(target.Position)})
+			farm.tween=tw
+			farm.busy=true
+			local finished,reached=false,false
+			local cn=tw.Completed:Connect(function(state) finished=true; reached=state==Enum.PlaybackState.Completed end)
+			tw:Play()
+			local t0=os.clock()
+			while not finished and not Destroyed and os.clock()-t0<dur+1 do
+				if sheriffState.autoFarm~=true or farm.bagFull or not target.Parent then tw:Cancel(); break end
+				task.wait()
+			end
+			cn:Disconnect()
+			farm.tween=nil
+			farm.busy=false
+			if hrp.Parent then hrp.AssemblyLinearVelocity=Vector3.zero end
+			if reached or not target.Parent or not finished then farm.visited[nearest]=true end
+			task.wait(0.2)
+		end
+		task.spawn(function()
+			while not Destroyed do
+				if sheriffState.autoFarm==true then pcall(farmStep) else farm.noclip=false end
+				task.wait(0.1)
+			end
+		end)
+		local farmCard=toggleCard(3*(cardH+gap),farmH,"Auto Farm","Coleta coins em qualquer papel; reseta ao encher a bag.","autoFarm",function(v)
+			if not v then stopTween(); farm.noclip=false; farm.busy=false end
+			farm.bagFull=false
+		end)
+		local sliderHolder=make("Frame",{Position=UDim2.fromOffset(12,cardH-2),Size=UDim2.new(1,-24,0,sliderH),BackgroundTransparency=1,Parent=farmCard})
+		Ext.slider(sliderHolder,{label="Velocidade do Auto Farm",min=10,max=40,step=1,value=sheriffState.farmSpeed,scroller=body,onChange=function(v)
+			sheriffState.farmSpeed=clampSpeed(v)
+			if scheduleSave then scheduleSave() end
+		end},A)
+
+		-- Touch Fling: arremessa quem você encostar
+		task.spawn(function()
+			while not Destroyed do
+				if sheriffState.touchFling==true and not farm.busy then
+					local char=LocalPlayer.Character
+					local hrp=char and char:FindFirstChild("HumanoidRootPart")
+					if hrp then
+						pcall(function()
+							local vel=hrp.AssemblyLinearVelocity
+							hrp.AssemblyLinearVelocity=vel*10000+Vector3.new(0,10000,0)
+							RunService.RenderStepped:Wait()
+							if hrp.Parent then hrp.AssemblyLinearVelocity=vel end
+							RunService.Stepped:Wait()
+							if hrp.Parent then hrp.AssemblyLinearVelocity=vel+Vector3.new(0,0.1,0) end
+						end)
+					else
+						task.wait(0.1)
+					end
+				else
+					task.wait(0.1)
+				end
+			end
+		end)
+		toggleCard(3*(cardH+gap)+farmH+gap,cardH,"Touch Fling","Arremessa quem você encostar.","touchFling")
+
+		sheriffPanel.Size=UDim2.new(1,-2,0,3*(cardH+gap)+farmH+gap+cardH)
+	end
+
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
 	local ROLE_KEY = {Murder = "murder", Sheriff = "sheriff", Survivor = "survivors"}
 	local MURDER_TOOL, SHERIFF_TOOL, DROPPED_GUN = "Knife", "Gun", "GunDrop"
@@ -21222,6 +21634,12 @@ G.onFirstVisit("murder", function()
 		end
 		if hasTool(char,MURDER_TOOL,npc) or hasTool(bp,MURDER_TOOL,npc) then return "Murder" end
 		if hasTool(char,SHERIFF_TOOL,npc) or hasTool(bp,SHERIFF_TOOL,npc) then return "Sheriff" end
+		-- Papel já atribuído pelo servidor (GetPlayerData), antes de os itens chegarem.
+		local info=e.player and shotUtil.data[e.player.Name]
+		if info and not (info.Dead==true or info.Killed==true) then
+			if info.Role=="Murderer" then return "Murder" end
+			if info.Role=="Sheriff" or info.Role=="Hero" then return "Sheriff" end
+		end
 		return "Survivor"
 	end
 	local function clearHighlight(e)
@@ -21241,6 +21659,7 @@ G.onFirstVisit("murder", function()
 		if e.pending or not running then return end; e.pending=true
 		G.defer(function() e.pending=false; if running and entries[e.key]==e then refresh(e.key) end end)
 	end
+	shotUtil.onData=function() for _,e in pairs(entries) do queue(e) end end
 	local function bindBackpack(e,bp)
 		clear(e.bpConns)
 		if bp then
