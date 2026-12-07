@@ -15269,11 +15269,7 @@ Ext.run(function()
 			end)
 			for _,inst in ipairs(Workspace:GetDescendants()) do register(inst) end
 		end
-		-- NPC_AIM_ENABLED: desativado temporariamente; reative mudando para true
-		local NPC_AIM_ENABLED = false
-
 		local function npcModel(hum)
-			if not NPC_AIM_ENABLED then return nil end
 			local model=hum and hum.Parent
 			if not hum or hum.Health<=0 or not Ext.isNpcModel(model) then return nil end
 			if state.teamCheck and LocalPlayer.Team then
@@ -15283,21 +15279,6 @@ Ext.run(function()
 				if teamValue and teamValue:IsA("ObjectValue") and teamValue.Value==LocalPlayer.Team then return nil end
 			end
 			return model
-		end
-
-		-- playerModel: retorna o model do personagem se for um player inimigo válido
-		local function playerModel(hum)
-			local model=hum and hum.Parent
-			if not hum or hum.Health<=0 or not model then return nil end
-			local owner=Players:GetPlayerFromCharacter(model)
-			if not owner or owner==LocalPlayer then return nil end
-			if state.teamCheck and LocalPlayer.Team and owner.Team==LocalPlayer.Team then return nil end
-			return model
-		end
-
-		-- resolveTarget: players primeiro; NPCs somente se NPC_AIM_ENABLED=true
-		local function resolveTarget(hum)
-			return playerModel(hum) or npcModel(hum)
 		end
 		local function targetPart(hum,model)
 			local part
@@ -15356,7 +15337,7 @@ Ext.run(function()
 			local center=aimPoint(cam)
 			local pos=cam.CFrame.Position
 			for hum in pairs(runtime.humanoids) do
-				local model=resolveTarget(hum)
+				local model=npcModel(hum)
 				local part=model and targetPart(hum,model)
 				if part then
 					local point,onScreen=cam:WorldToViewportPoint(part.Position)
@@ -15373,7 +15354,7 @@ Ext.run(function()
 			while inst and inst~=Workspace do
 				if inst:IsA("Model") then
 					local hum=inst:FindFirstChildOfClass("Humanoid")
-					if hum then return resolveTarget(hum) and hum or nil end
+					if hum then return npcModel(hum) and hum or nil end
 				end
 				inst=inst.Parent
 			end
@@ -15404,7 +15385,7 @@ Ext.run(function()
 			local held=manualHeld()
 			local center=aimPoint(cam)
 			local function validPart(target)
-				local model=resolveTarget(target); local part=model and targetPart(target,model)
+				local model=npcModel(target); local part=model and targetPart(target,model)
 				if not part then return nil end
 				local point,onScreen=cam:WorldToViewportPoint(part.Position)
 				local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
@@ -20391,7 +20372,8 @@ G.onFirstVisit("murder", function()
 		local char=e.char
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local cfg=state[ROLE_KEY[roleOf(e)]]
-		if not (char and char:IsDescendantOf(Workspace) and hum and hum.Health>0 and cfg and cfg.enabled and cfg.opacity>0 and (e.player or Ext.isNpcModel(char))) then clearHighlight(e); return end
+		-- ESP restrito a players: NPCs/bots ignorados
+		if not (char and char:IsDescendantOf(Workspace) and hum and hum.Health>0 and cfg and cfg.enabled and cfg.opacity>0 and e.player) then clearHighlight(e); return end
 		if not (e.highlight and e.highlight.Parent) then
 			clearHighlight(e); local hl=Instance.new("Highlight"); hl.Name=char.Name; hl.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; hl.Adornee=char; style(hl,cfg); hl.Parent=espFolder; e.highlight=hl; Ext.refreshUniversalHighlight(char)
 		else e.highlight.Adornee=char; style(e.highlight,cfg) end
@@ -20649,7 +20631,7 @@ G.onFirstVisit("murder", function()
 			rosterAdded = Players.PlayerAdded:Connect(addPlayer)
 			rosterRemoving = Players.PlayerRemoving:Connect(removePlayer)
 			for _, player in ipairs(Players:GetPlayers()) do addPlayer(player) end
-			stopNpcs=Ext.watchNpcModels(addNpc,removePlayer)
+			-- NPC watcher desativado: ESP somente em players
 		elseif not roles and rosterAdded then stopRoster() end
 		if roles then for player in pairs(entries) do refresh(player) end end
 		if state.gun.enabled or state.coin.enabled then
