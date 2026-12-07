@@ -1378,6 +1378,12 @@ local EN = { -- EN_DICT
 	["Mostrar FOV"] = "Show FOV",
 	["AIM para NPCs · câmera e ferramentas locais."] = "NPC AIM · camera and local tools.",
 	["Segure para AIM"] = "Hold to AIM",
+	["Referência da mira"] = "Aim reference",
+	["Centro"] = "Center",
+	["Cursor (PC)"] = "Cursor (PC)",
+	["Cor do ESP"] = "ESP color",
+	["Sem filtro"] = "No filter",
+	["Qualquer ESP"] = "Any ESP",
 	["Cor do FOV"] = "FOV color",
 	["Opacidade do FOV (%)"] = "FOV opacity (%)",
 	["Espessura do FOV"] = "FOV thickness",
@@ -4141,7 +4147,57 @@ Ext.run(function()
 		{ "Branco", C.White }, { "Verde", rgb(0, 230, 65) },
 		{ "Azul", rgb(0, 120, 255) }, { "Roxo", rgb(156, 50, 255) },
 	}
-	Ext.HL_COLORS, Ext.HL_ALPHA = HL_COLORS, HL_ALPHA
+	Ext.HL_COLORS, Ext.HL_ALPHA, Ext.HL_VIVID = HL_COLORS, HL_ALPHA, VIVID_COLORS
+	Ext.MM2_COLORS = {rgb(255,25,48),rgb(255,102,0),rgb(255,206,0),rgb(0,220,65),rgb(0,222,238),rgb(22,78,255),rgb(153,28,255),rgb(255,48,180),rgb(255,255,255)}
+	-- Observação de NPCs somente durante o uso, sem varredura por frame.
+	function Ext.isNpcModel(model)
+		if not model or not model:IsA("Model") or not model:IsDescendantOf(Workspace) then return false end
+		local a=model
+		while a and a~=Workspace do
+			if a==LocalPlayer.Character or (a:IsA("Model") and Players:GetPlayerFromCharacter(a)) then return false end
+			a=a.Parent
+		end
+		return true
+	end
+	function Ext.watchNpcModels(add, remove)
+		local watched, owners, live = {}, {}, true
+		local function release(model,h)
+			if not model or owners[model]~=h then return end
+			owners[model]=nil; remove(model,h)
+			if live then
+				for other,e in pairs(watched) do
+					if other~=h and e.model==model and other.Parent==model and Ext.isNpcModel(model) then owners[model]=other; add(model,other); break end
+				end
+			end
+		end
+		local function detach(h)
+			local e=watched[h]; if not e then return end
+			watched[h]=nil; e.conn:Disconnect()
+			release(e.model,h)
+		end
+		local function attach(h)
+			if not live or not h:IsA("Humanoid") or watched[h] or not Ext.isNpcModel(h.Parent) then return end
+			local e={}; watched[h]=e
+			local function reconcile()
+				if not live or watched[h]~=e then return end
+				if not h:IsDescendantOf(Workspace) then detach(h); return end
+				local model=h.Parent
+				if not Ext.isNpcModel(model) then model=nil end
+				if model==e.model then return end
+				release(e.model,h)
+				e.model=model
+				if model and not owners[model] then owners[model]=h; add(model,h) end
+			end
+			e.conn=h.AncestryChanged:Connect(reconcile); reconcile()
+		end
+		local a=Workspace.DescendantAdded:Connect(attach)
+		local r=Workspace.DescendantRemoving:Connect(function(h) if watched[h] then detach(h) end end)
+		for _,h in ipairs(Workspace:GetDescendants()) do if h:IsA("Humanoid") and Ext.isNpcModel(h.Parent) then attach(h) end end
+		return function()
+			if not live then return end; live=false; a:Disconnect(); r:Disconnect()
+			for h in pairs(watched) do detach(h) end; table.clear(owners)
+		end
+	end
 	function Ext.hlPaletteIndex(key)
 		local choice = Ext.hl[key .. "Palette"]
 		if choice == 1 or choice == 2 then return choice end
@@ -4150,7 +4206,7 @@ Ext.run(function()
 	function Ext.hlPalette(key)
 		return Ext.hlPaletteIndex(key) == 2 and VIVID_COLORS or HL_COLORS
 	end
-	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
+	local ESP = { items = {}, npcs = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
 	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
 
@@ -4187,6 +4243,37 @@ Ext.run(function()
 		h.OutlineTransparency = Active.vis_outline and espTr("o") or 1
 	end
 
+	local function refreshNpc(it)
+		local char,hum=it.char,it.hum
+		if not (Ext.isNpcModel(char) and hum.Parent==char and hum.Health>0 and (Active.vis_highlight or Active.vis_outline)) or (Ext.mm2Highlight and Ext.mm2Highlight(char)) then drop(it,"hl"); return end
+		if not (it.hl and it.hl.Parent) then
+			drop(it,"hl"); local h=Instance.new("Highlight"); h.Name="SillyHighlight"; h:SetAttribute("SillyFx",true); h.Adornee=char; hlStyle(h); h.Parent=char; it.hl=h
+		else hlStyle(it.hl) end
+	end
+	local function removeNpc(char)
+		local it=ESP.npcs[char]; if not it then return end; ESP.npcs[char]=nil
+		it.health:Disconnect(); drop(it,"hl")
+	end
+	local function syncNpcEsp()
+		if not (Active.vis_highlight or Active.vis_outline) then
+			if ESP.stopNpcs then ESP.stopNpcs(); ESP.stopNpcs=nil end
+			return
+		end
+		if not ESP.stopNpcs then
+			ESP.stopNpcs=Ext.watchNpcModels(function(char,hum)
+				if ESP.npcs[char] then return end
+				local it={char=char,hum=hum,alive=hum.Health>0}; ESP.npcs[char]=it
+				it.health=hum.HealthChanged:Connect(function(v) local alive=v>0; if it.alive~=alive then it.alive=alive; refreshNpc(it) end end)
+				refreshNpc(it)
+			end,removeNpc)
+		end
+		for _,it in pairs(ESP.npcs) do refreshNpc(it) end
+	end
+	function Ext.universalHighlight(char)
+		local it=ESP.npcs[char] or ESP.items[Players:GetPlayerFromCharacter(char)]
+		local h=it and it.char==char and it.hl
+		return h and h.Parent and h.Enabled and h.Adornee==char and h or nil
+	end
 	-- Etiquetas em pixels, com linhas independentes e fundo ajustado ao texto.
 	function ESP.textRow(parent, name, size)
 		return make("TextLabel", {Name=name, BackgroundTransparency=1, BorderSizePixel=0,
@@ -4313,10 +4400,11 @@ Ext.run(function()
 	local function espSync(it)
 		local char = it.char
 		local mate = ESP.mate(it.plr)
-		local alive = char ~= nil and char.Parent ~= nil and not mate
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local alive = char ~= nil and char:IsDescendantOf(Workspace) and hum ~= nil and hum.Health>0 and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
 
-		if alive and (Active.vis_outline or Active.vis_highlight) then
+		if alive and (Active.vis_outline or Active.vis_highlight) and not (Ext.mm2Highlight and Ext.mm2Highlight(char)) then
 			if not (it.hl and it.hl.Parent) then
 				drop(it, "hl")
 				local h = Instance.new("Highlight")
@@ -4382,6 +4470,13 @@ Ext.run(function()
 		end
 	end
 
+	function Ext.refreshUniversalHighlight(char)
+		if Destroyed or not char then return end
+		local npc=ESP.npcs[char]; if npc then refreshNpc(npc) end
+		local player=Players:GetPlayerFromCharacter(char)
+		local it=player and ESP.items[player]
+		if it and it.char==char then espSync(it) end
+	end
 	-- Box e Lines seguem a câmera todo frame; o texto da Nametag atualiza 5 vezes por segundo
 	local function espStep(dt)
 		local cam = Workspace.CurrentCamera
@@ -4396,7 +4491,8 @@ Ext.run(function()
 		end
 		for _, it in pairs(ESP.items) do
 			local char = it.char
-			local root = char and char.Parent and char:FindFirstChild("HumanoidRootPart")
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char.Parent and hum and hum.Health>0 and char:FindFirstChild("HumanoidRootPart")
 			local rp = root and root.Position
 			local c = rp and cam:WorldToViewportPoint(rp)
 			local show = c ~= nil and c.Z > 0 and math.abs(c.X) < 1e4 and math.abs(c.Y) < 1e4
@@ -4470,23 +4566,38 @@ Ext.run(function()
 	end
 
 	local function espChar(plr, char)
-		local it = ESP.items[plr]
-		if not it then
-			return
-		end
-		drop(it, "hl")
-		drop(it, "tag")
-		drop(it, "skeleton"); it.boneLines=nil
-		drop(it, "radarDot")
-		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
-		it.char = char
-		espSync(it)
-		G.spawn(function()
-			char:WaitForChild("HumanoidRootPart", 10)
-			if ESP.items[plr] == it and it.char == char then
-				espSync(it)
+		local it=ESP.items[plr]; if not it then return end
+		if it.charConns then for _,c in ipairs(it.charConns) do c:Disconnect() end end
+		if it.healthConn then it.healthConn:Disconnect(); it.healthConn=nil end
+		it.charConns={}
+		for _,k in ipairs(ESP_PARTS) do drop(it,k) end
+		it.boneLines=nil; it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
+		it.char=char; it.hum=nil
+		if not char then return end
+		removeNpc(char)
+		local function reconcile()
+			if ESP.items[plr]~=it or it.char~=char then return end
+			local hum=char:FindFirstChildOfClass("Humanoid")
+			if it.hum~=hum or not it.healthConn then
+				if it.healthConn then it.healthConn:Disconnect(); it.healthConn=nil end
+				it.hum=hum
+				if hum then
+					local alive=hum.Health>0
+					it.healthConn=hum.HealthChanged:Connect(function(v) if (v>0)~=alive then alive=v>0; espSync(it) end end)
+				end
 			end
-		end)
+			espSync(it)
+		end
+		local pending=false
+		local function childChanged(child)
+			if not pending and (child:IsA("Humanoid") or child.Name=="HumanoidRootPart" or child.Name=="Head") then
+				pending=true; G.defer(function() pending=false; reconcile() end)
+			end
+		end
+		it.charConns[1]=char.ChildAdded:Connect(childChanged)
+		it.charConns[2]=char.ChildRemoved:Connect(childChanged)
+		it.charConns[3]=char.AncestryChanged:Connect(reconcile)
+		reconcile()
 	end
 	local function espTrack(plr)
 		if plr == LocalPlayer or ESP.items[plr] then
@@ -4497,6 +4608,7 @@ Ext.run(function()
 		it.conn = plr.CharacterAdded:Connect(function(ch)
 			espChar(plr, ch)
 		end)
+		it.removing = plr.CharacterRemoving:Connect(function(ch) if it.char==ch then espChar(plr,nil) end end)
 		it.tconn = plr:GetPropertyChangedSignal("Team"):Connect(function()
 			espSync(it)
 		end)
@@ -4512,7 +4624,9 @@ Ext.run(function()
 		if not it then
 			return
 		end
+		espChar(plr,nil)
 		ESP.items[plr] = nil
+		if it.removing then it.removing:Disconnect() end
 		if it.conn then
 			it.conn:Disconnect()
 		end
@@ -4527,6 +4641,7 @@ Ext.run(function()
 		end
 	end
 	local function espStop()
+		if ESP.stopNpcs then ESP.stopNpcs(); ESP.stopNpcs=nil end
 		if ESP.rconn then
 			ESP.rconn:Disconnect()
 			ESP.rconn = nil
@@ -4561,6 +4676,7 @@ Ext.run(function()
 			mount(ESP.gui)
 		end
 		ESP.radarSync()
+		syncNpcEsp()
 		if #ESP.conns == 0 then
 			for _, plr in ipairs(Players:GetPlayers()) do
 				espTrack(plr)
@@ -4590,6 +4706,7 @@ Ext.run(function()
 	local ESP_CUSTOM = { on = espUse, off = espUse }
 	function Ext.hlRestyle()
 		Ext.radarAppearance()
+		for _,it in pairs(ESP.npcs) do refreshNpc(it) end
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
@@ -15062,9 +15179,9 @@ Ext.run(function()
 	collect(3, function()
 		local touch,accent=Env.touch,A
 		local defaults={assist=false,precision=50,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,
-			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true}
+			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true,anchor=3,triggerColor=1}
 		local limits={precision={0,100},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
-			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2}}
+			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2},anchor={1,3},triggerColor={1,27}}
 		local function validated(src)
 			local result=table.clone(defaults)
 			if type(src)~="table" then return result end
@@ -15086,6 +15203,7 @@ Ext.run(function()
 		Ext.aimPreview={current=state,profile=profile,runtime=true}
 		local rows={}
 		local redraw=function() end
+		local updateTriggerSample=function() end
 		local syncAimRuntime=function() end
 		local function change(key,value)
 			state[key]=value
@@ -15105,7 +15223,29 @@ Ext.run(function()
 		local panel=make("Frame",{Name="AimPage",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
 		local palette={accent,C.White,rgb(110,230,165),rgb(105,178,255),rgb(255,105,130)}
 		-- Runtime local para rigs NPC. Nenhuma dependência de Drawing ou funções de executor.
+		local triggerNames={T("Sem filtro"),T("Qualquer ESP")}
+		local triggerColors={}
+		for _,entry in ipairs(Ext.HL_COLORS) do table.insert(triggerNames,T("Pastel").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
+		for _,entry in ipairs(Ext.HL_VIVID) do table.insert(triggerNames,T("Vivas").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
+		for i,name in ipairs({"Vermelho","Laranja","Amarelo","Verde","Ciano","Azul","Roxo","Rosa","Branco"}) do table.insert(triggerNames,"MM2 · "..T(name)); triggerColors[#triggerNames]=Ext.MM2_COLORS[i] end
 		local runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0}
+		local function aimPoint(cam)
+			local vp=cam.ViewportSize
+			if not Env.touch and (state.anchor==2 or (state.anchor==3 and UserInputService.MouseBehavior==Enum.MouseBehavior.Default)) then
+				local p=UserInputService:GetMouseLocation()
+				return Vector2.new(math.clamp(p.X,0,vp.X),math.clamp(p.Y,0,vp.Y))
+			end
+			return vp*0.5
+		end
+		local function colorMatches(model)
+			if state.triggerColor==1 then return true end
+			local wanted=triggerColors[state.triggerColor]
+			local function matches(h)
+				if not (h and h.Parent and h.Enabled and h.Adornee==model) then return false end
+				return (h.FillTransparency<1 and (not wanted or h.FillColor==wanted)) or (h.OutlineTransparency<1 and (not wanted or h.OutlineColor==wanted))
+			end
+			return matches(Ext.mm2Highlight and Ext.mm2Highlight(model)) or matches(Ext.universalHighlight and Ext.universalHighlight(model))
+		end
 		local renderName="SillyHubNpcAim"
 		local params=RaycastParams.new()
 		params.FilterType=Enum.RaycastFilterType.Exclude
@@ -15131,13 +15271,7 @@ Ext.run(function()
 		end
 		local function npcModel(hum)
 			local model=hum and hum.Parent
-			if not model or not model:IsA("Model") or not model:IsDescendantOf(Workspace) or hum.Health<=0 then return nil end
-			-- Exclui personagens reais e seus modelos internos.
-			local ancestor=model
-			while ancestor and ancestor~=Workspace do
-				if ancestor==LocalPlayer.Character or (ancestor:IsA("Model") and Players:GetPlayerFromCharacter(ancestor)) then return nil end
-				ancestor=ancestor.Parent
-			end
+			if not hum or hum.Health<=0 or not Ext.isNpcModel(model) then return nil end
 			if state.teamCheck and LocalPlayer.Team then
 				local team=model:GetAttribute("Team")
 				if team==LocalPlayer.Team.Name then return nil end
@@ -15200,7 +15334,7 @@ Ext.run(function()
 		end
 		local function findTarget(cam)
 			local best,bestScore=nil,math.huge
-			local center=cam.ViewportSize*0.5
+			local center=aimPoint(cam)
 			local pos=cam.CFrame.Position
 			for hum in pairs(runtime.humanoids) do
 				local model=npcModel(hum)
@@ -15234,56 +15368,74 @@ Ext.run(function()
 			local usable=canPlay()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
 			local cam=Workspace.CurrentCamera
+			if cam and runtime.fov and state.showFov then
+				local point=aimPoint(cam)-runtime.overlay.AbsolutePosition
+				local pos=UDim2.fromOffset(point.X,point.Y)
+				if runtime.fov.Position~=pos then runtime.fov.Position=pos end
+				if runtime.indicator then runtime.indicator.Position=UDim2.fromOffset(point.X,point.Y+16) end
+			end
+			if not (state.assist or state.trigger) then return end
 			local char=LocalPlayer.Character
 			local hum=char and char:FindFirstChildOfClass("Humanoid")
 			if not usable or not cam or not hum or hum.Health<=0 or cam.CameraType~=Enum.CameraType.Custom or cam.CameraSubject~=hum then
 				runtime.held=nil; runtime.target=nil; runtime.scanTime=0; resetTrigger(); return
 			end
-			if runtime.character~=char then
-				runtime.character=char; params.FilterDescendantsInstances={char}; runtime.target=nil; resetTrigger()
-			end
-			local elapsed=math.clamp(dt,0,0.1)
-			runtime.clock=runtime.clock+elapsed
+			if runtime.character~=char then runtime.character=char; params.FilterDescendantsInstances={char}; runtime.target=nil; resetTrigger() end
+			local elapsed=math.clamp(dt,0,0.1); runtime.clock=runtime.clock+elapsed
 			local held=manualHeld()
+			local center=aimPoint(cam)
+			local function validPart(target)
+				local model=npcModel(target); local part=model and targetPart(target,model)
+				if not part then return nil end
+				local point,onScreen=cam:WorldToViewportPoint(part.Position)
+				local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
+				if not onScreen or point.Z<=0 or pixels>state.fov or not inSight(cam,part,model) then return nil end
+				return part,pixels
+			end
 			if state.assist and (state.activation==1 or held) then
-				runtime.scanTime=runtime.scanTime-elapsed
-				if runtime.scanTime<=0 then runtime.target=findTarget(cam); runtime.scanTime=0.10 end
-				local model=npcModel(runtime.target)
-				local part=model and targetPart(runtime.target,model)
+				local part,pixels=validPart(runtime.target)
+				if not part then
+					runtime.target=nil; runtime.scanTime=runtime.scanTime-elapsed
+					if runtime.scanTime<=0 then runtime.target=findTarget(cam); runtime.scanTime=0.10; part,pixels=validPart(runtime.target) end
+				else runtime.scanTime=0 end
 				if part then
-					local point,onScreen=cam:WorldToViewportPoint(part.Position)
-					local pixels=(Vector2.new(point.X,point.Y)-cam.ViewportSize*0.5).Magnitude
-					if onScreen and point.Z>0 and pixels<=state.fov and inSight(cam,part,model) then
-						local deadzone=0.5+5*(1-state.precision/100)
-						if pixels>deadzone then
-							local p=part.Position
-							if state.prediction then p=p+part.AssemblyLinearVelocity*0.06 end
-							local rate=6+34*(1-state.smooth/100)
-							cam.CFrame=cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position,p),1-math.exp(-rate*elapsed))
+					local deadzone=0.5+3*(1-state.precision/100)
+					if pixels>deadzone then
+						local p=part.Position
+						if state.prediction then
+							local predicted=p+part.AssemblyLinearVelocity*0.06
+							local pp,onScreen=cam:WorldToViewportPoint(predicted)
+							if onScreen and pp.Z>0 and (Vector2.new(pp.X,pp.Y)-center).Magnitude<=state.fov then p=predicted end
 						end
-					else runtime.target=nil end
-				else runtime.target=nil end
+						local offset=p-cam.CFrame.Position
+						if offset.Magnitude>0.01 then
+							local ray=cam:ViewportPointToRay(center.X,center.Y)
+							local from,to=ray.Direction.Unit,offset.Unit
+							local axis=from:Cross(to); local angle=math.acos(math.clamp(from:Dot(to),-1,1))
+							if axis.Magnitude>0.00001 and angle>0.00001 then
+								local alpha=1-math.exp(-(6+34*(1-state.smooth/100))*elapsed)
+								local pose=cam.CFrame
+								cam.CFrame=CFrame.new(pose.Position)*CFrame.fromAxisAngle(axis.Unit,angle*alpha)*pose.Rotation
+							end
+						end
+					end
+				end
 			else runtime.target=nil; runtime.scanTime=0 end
 			if not state.trigger or (state.triggerMode==2 and not held) then resetTrigger(); return end
-			-- Raycast direto, limitado a 30 Hz; não varre o Workspace para o Trigger.
+			if runtime.indicator and runtime.overlay then local point=center-runtime.overlay.AbsolutePosition; runtime.indicator.Position=UDim2.fromOffset(point.X,point.Y+16) end
 			runtime.triggerScan=(runtime.triggerScan or 0)+elapsed
-			if runtime.triggerScan<1/30 then return end
-			runtime.triggerScan=0
+			if runtime.triggerScan<1/30 then return end; runtime.triggerScan=0
 			local range=state.rangeMode==2 and state.range or 15000
-			local hit=Workspace:Raycast(cam.CFrame.Position,cam.CFrame.LookVector*range,params)
+			local ray=cam:ViewportPointToRay(center.X,center.Y)
+			local hit=Workspace:Raycast(ray.Origin,ray.Direction*range,params)
 			local target=hit and hitNpc(hit.Instance)
-			if not target then resetTrigger(); return end
+			if not target or not colorMatches(target.Parent) then resetTrigger(); return end
 			if runtime.indicator then runtime.indicator.Visible=true end
 			if runtime.triggerTarget~=target then runtime.triggerTarget=target; runtime.triggerTime=runtime.clock end
 			local delay=math.max(0,state.delay)/1000
 			if runtime.clock-runtime.triggerTime<delay or runtime.clock<(runtime.nextFire or 0) then return end
 			local tool=char:FindFirstChildOfClass("Tool")
-			if tool and tool.Enabled then
-				runtime.nextFire=runtime.clock+math.max(0.08,delay)
-				-- Usa a ativação pública do Tool; não simula cliques nem chama RemoteEvents.
-				local ok=pcall(tool.Activate,tool)
-				if ok then pcall(tool.Deactivate,tool) end
-			end
+			if tool and tool.Enabled then runtime.nextFire=runtime.clock+math.max(0.08,delay); local ok=pcall(tool.Activate,tool); if ok then pcall(tool.Deactivate,tool) end end
 		end
 		local function pauseRuntime()
 			if runtime.bound then RunService:UnbindFromRenderStep(renderName); runtime.bound=false end
@@ -15296,11 +15448,12 @@ Ext.run(function()
 		end
 		local function syncRuntime()
 			syncOverlay()
-			if Destroyed or not (state.assist or state.trigger) then stopRuntime(); return end
+			if Destroyed or not (state.assist or state.trigger or state.showFov) then stopRuntime(); return end
 			if not state.assist then disconnectIndex() end
-			if G.isOpen or not G.Boot.ready then pauseRuntime(); return end
+			if G.isOpen or not G.Boot.ready then pauseRuntime(); disconnectIndex(); if runtime.fov then runtime.fov.Position=UDim2.fromScale(0.5,0.5) end; return end
 			syncIndex()
 			runtime.scanTime=0; resetTrigger()
+			if not (state.assist or state.trigger or (state.showFov and not Env.touch and state.anchor~=1)) then pauseRuntime(); if runtime.fov then runtime.fov.Position=UDim2.fromScale(0.5,0.5) end; return end
 			if not runtime.bound then
 				RunService:BindToRenderStep(renderName,Enum.RenderPriority.Camera.Value+3,step); runtime.bound=true
 			end
@@ -15367,6 +15520,53 @@ Ext.run(function()
 			local api=Stepper(row,{choices=indices,index=state[key],width=touch and 146 or 156,fmt=function(v) return T(values[v]) end,onChange=function(v) change(key,v) end},accent,0)
 			rows[key]=function() api.Set(state[key],true) end
 		end
+		local function colorPicker(g)
+			local head=g.add(touch and 44 or 34)
+			iconBubble(head,"brush","brush",24,28,touch and 8 or 3)
+			local selected=text({Text="",Font=F.Semi,TextSize=touch and 14 or 12,TextColor3=C.Sub,Position=UDim2.fromOffset(38,0),Size=UDim2.new(1,-38,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=head})
+			local modeRow=g.add(touch and 44 or 32)
+			local paletteRow=g.add(touch and 44 or 32)
+			local modeButtons, paletteButtons, dots={}, {}, {}
+			local selectedPalette=1
+			local starts={3,11,19}
+			local function makeChoice(row,i,n,caption,callback)
+				local b=make("TextButton",{Text=T(caption),Font=F.Semi,TextSize=touch and 13 or 12,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new((i-1)/n,2,0,0),Size=UDim2.new(1/n,-4,1,0),Parent=row},{corner(8),stroke(C.Stroke,1,0.36)})
+				Ext.avatarFeedback(b,accent,true); b.Activated:Connect(callback); return b
+			end
+			for i,name in ipairs({"Sem filtro","Qualquer ESP"}) do local index=i; modeButtons[i]=makeChoice(modeRow,i,2,name,function() change("triggerColor",index) end) end
+			for i,name in ipairs({"Pastel","Vivas","MM2"}) do
+				local index=i
+				paletteButtons[i]=makeChoice(paletteRow,i,3,name,function() selectedPalette=index; change("triggerColor",starts[index]) end)
+			end
+			local swatchRows={g.add(touch and 44 or 34),g.add(touch and 44 or 34)}
+			for i=1,9 do
+				local index=i; local col=(i-1)%5; local row=swatchRows[math.floor((i-1)/5)+1]
+				local hit=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.new(col/5,0,0,0),Size=UDim2.new(1/5,0,1,0),Parent=row})
+				local dot=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(touch and 32 or 25,touch and 32 or 25),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=hit},{corner("full")})
+				local edge=stroke(C.White,1,0.45); edge.Parent=dot
+				local mark=text({Text="✓",Font=F.Heavy,TextSize=touch and 15 or 13,TextColor3=C.Black,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Visible=false,Parent=dot})
+				dots[i]={hit=hit,dot=dot,edge=edge,mark=mark}
+				hit.Activated:Connect(function() local value=starts[selectedPalette]+index-1; if index<9 or selectedPalette==3 then change("triggerColor",value) end end)
+			end
+			local lastColor
+			local function paint()
+				local current=state.triggerColor
+				if lastColor==current then return end; lastColor=current
+				if current>=3 then selectedPalette=current>=19 and 3 or (current>=11 and 2 or 1) end
+				selected.Text=T("Cor do ESP").." · "..triggerNames[current]
+				for i,b in ipairs(modeButtons) do local on=current==i; Ext.avatarFeedbackState(b,on and C.Surface2:Lerp(accent,0.35) or C.Surface2,on and accent or C.Stroke,on and 0.16 or 0.44) end
+				for i,b in ipairs(paletteButtons) do local on=current>=3 and selectedPalette==i; Ext.avatarFeedbackState(b,on and C.Surface2:Lerp(accent,0.35) or C.Surface2,on and accent or C.Stroke,on and 0.16 or 0.44) end
+				for i,item in ipairs(dots) do
+					local value=starts[selectedPalette]+i-1; local color=triggerColors[value]; local valid=i<9 or selectedPalette==3
+					item.hit.Visible=valid; item.hit.Active=valid
+					if valid and color then
+						local on=current==value; item.dot.BackgroundColor3=color; item.edge.Transparency=on and 0 or 0.45; item.edge.Thickness=on and 2 or 1; item.mark.Visible=on
+						item.mark.TextColor3=(0.2126*color.R+0.7152*color.G+0.0722*color.B)>0.53 and C.Black or C.White
+					end
+				end
+			end
+			rows.triggerColor=paint; updateTriggerSample=paint; paint()
+		end
 		local assist=group("Aim Assist","aim_bullseye",nil,"assist")
 		slider(assist,"precision","Precisão (%)",0,100,1,"aim_precision",nil)
 		slider(assist,"smooth","Smooth (%)",0,100,1,"aim_smooth",nil)
@@ -15384,6 +15584,7 @@ Ext.run(function()
 		choice(assist,"activation","Ativação",{"Contínua","Manual"},"layout","layout")
 		assist.finish()
 		local settings=group("Configuração","gear","gear")
+		choice(settings,"anchor","Referência da mira",{"Centro","Cursor (PC)","Automático"},"aim_target",nil)
 		choice(settings,"target","Target",{"Crosshair","Distance"},"aim_target",nil)
 		choice(settings,"lockOn","Lock On",{"Cabeça","Peito"},"aim_lock","lock")
 		toggle(settings,"visibleOnly","Visible Only","aim_visible","eye")
@@ -15391,6 +15592,7 @@ Ext.run(function()
 		toggle(settings,"prediction","Prediction","aim_prediction",nil)
 		settings.finish()
 		local trigger=group("Triggerbot","aim_bolt","zap","trigger")
+		colorPicker(trigger)
 		choice(trigger,"rangeMode","Alcance",{"Máximo","Personalizado"},"aim_range",nil)
 		slider(trigger,"range","Distância (studs)",10,500,1,"esp_distance_icon",nil)
 		slider(trigger,"delay","Atraso (ms)",0,500,1,"aim_delay",nil)
@@ -15425,6 +15627,7 @@ Ext.run(function()
 		action("Restaurar padrão",function() setState(defaults) end,"skin_restore","sliders")
 		profiles.finish()
 		redraw=function()
+			updateTriggerSample()
 			circle.Visible=state.showFov
 			local scale=math.max(0.01,G.FitScale.Scale)
 			local available=math.max(1,math.min(preview.AbsoluteSize.X/scale-16,preview.AbsoluteSize.Y/scale-26))
@@ -19986,7 +20189,7 @@ G.onFirstVisit("murder", function()
 	local tab, body = TABS[G.TI.murder], G.Bodies[G.TI.murder]
 	local page = G.Pages[G.TI.murder]
 	local A, touch = tab.accent, Env.touch
-	local palette = {rgb(255,25,48),rgb(255,102,0),rgb(255,206,0),rgb(0,220,65),rgb(0,222,238),rgb(22,78,255),rgb(153,28,255),rgb(255,48,180),rgb(255,255,255)}
+	local palette = Ext.MM2_COLORS
 	local definitions = {
 		{key="murder", title="ESP Murder", color=1, opacity=85},
 		{key="sheriff", title="ESP Sheriff", color=6, opacity=75},
@@ -20140,102 +20343,102 @@ G.onFirstVisit("murder", function()
 		hl.FillTransparency = cfg.fillEnabled and (1-cfg.fillOpacity/100) or 1
 		hl.OutlineTransparency = cfg.outlineEnabled and (1-cfg.outlineOpacity/100) or 1
 	end
-	local function findTool(player, name)
-		local char = player.Character
-		local t = char and char:FindFirstChild(name)
-		if t and t:IsA("Tool") then return t end
-		local bp = player:FindFirstChildOfClass("Backpack")
-		t = bp and bp:FindFirstChild(name)
-		if t and t:IsA("Tool") then return t end
-		return nil
+	local function hasTool(container,name,npc)
+		local t=container and container:FindFirstChild(name)
+		return t and (t:IsA("Tool") or (npc and (t:IsA("Model") or t:IsA("BasePart"))))
 	end
-	local function roleOf(player)
-		if findTool(player, MURDER_TOOL) then return "Murder" end
-		if findTool(player, SHERIFF_TOOL) then return "Sheriff" end
+	local function roleOf(e)
+		local char=e.char
+		local bp=e.player and e.player:FindFirstChildOfClass("Backpack") or (char and char:FindFirstChild("Backpack"))
+		local npc=not e.player
+		if npc and char then
+			local role=char:GetAttribute("MM2Role") or char:GetAttribute("Role") or char.Name
+			if type(role)=="string" then
+				role=string.lower(role)
+				if role=="murder" or role=="murderer" then return "Murder" end
+				if role=="sheriff" then return "Sheriff" end
+				if role=="survivor" or role=="innocent" then return "Survivor" end
+			end
+		end
+		if hasTool(char,MURDER_TOOL,npc) or hasTool(bp,MURDER_TOOL,npc) then return "Murder" end
+		if hasTool(char,SHERIFF_TOOL,npc) or hasTool(bp,SHERIFF_TOOL,npc) then return "Sheriff" end
 		return "Survivor"
 	end
-
-	-- ESP de jogadores (Murder / Sheriff / Survivors)
-	local function refresh(player)
-		local e = entries[player]
-		if not e then return end
-		local hl = e.highlight
-		if not (state.murder.enabled or state.sheriff.enabled or state.survivors.enabled) then
-			if hl.Enabled then hl.Enabled = false end
-			if hl.Adornee then hl.Adornee = nil end
-			return
-		end
-		local char = player.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local cfg = state[ROLE_KEY[roleOf(player)]]
-		if not (hum and hum.Health > 0 and cfg and cfg.enabled) then
-			hl.Enabled = false
-			hl.Adornee = nil
-			return
-		end
-		if hl.Adornee ~= char then hl.Adornee = char end
-		style(hl, cfg)
-		hl.Enabled = true
+	local function clearHighlight(e)
+		if e.highlight then e.highlight:Destroy(); e.highlight=nil; Ext.refreshUniversalHighlight(e.char) end
 	end
-	local function bindBackpack(e, bp)
+	local function refresh(key)
+		local e=entries[key]; if not e or not running then return end
+		local char=e.char
+		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		local cfg=state[ROLE_KEY[roleOf(e)]]
+		if not (char and char:IsDescendantOf(Workspace) and hum and hum.Health>0 and cfg and cfg.enabled and cfg.opacity>0 and (e.player or Ext.isNpcModel(char))) then clearHighlight(e); return end
+		if not (e.highlight and e.highlight.Parent) then
+			clearHighlight(e); local hl=Instance.new("Highlight"); hl.Name=char.Name; hl.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; hl.Adornee=char; style(hl,cfg); hl.Parent=espFolder; e.highlight=hl; Ext.refreshUniversalHighlight(char)
+		else e.highlight.Adornee=char; style(e.highlight,cfg) end
+	end
+	local function queue(e)
+		if e.pending or not running then return end; e.pending=true
+		G.defer(function() e.pending=false; if running and entries[e.key]==e then refresh(e.key) end end)
+	end
+	local function bindBackpack(e,bp)
 		clear(e.bpConns)
-		local function onChange() refresh(e.player) end
-		table.insert(e.bpConns, bp.ChildAdded:Connect(onChange))
-		table.insert(e.bpConns, bp.ChildRemoved:Connect(onChange))
-	end
-	local function bindCharacter(e, char)
-		clear(e.charConns)
-		local health
-		local function characterChanged(child)
-			if not child or child:IsA("Humanoid") then
-				if health then health:Disconnect(); health=nil end
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				if hum then health=hum.HealthChanged:Connect(function() refresh(e.player) end) end
-				e.health = health
-			end
-			refresh(e.player)
+		if bp then
+			table.insert(e.bpConns,bp.ChildAdded:Connect(function(ch) if ch:IsA("Tool") or (not e.player and (ch.Name==MURDER_TOOL or ch.Name==SHERIFF_TOOL)) then queue(e) end end))
+			table.insert(e.bpConns,bp.ChildRemoved:Connect(function(ch) if ch:IsA("Tool") or (not e.player and (ch.Name==MURDER_TOOL or ch.Name==SHERIFF_TOOL)) then queue(e) end end))
 		end
-		if e.health then e.health:Disconnect(); e.health=nil end
-		table.insert(e.charConns, char.ChildAdded:Connect(characterChanged))
-		table.insert(e.charConns, char.ChildRemoved:Connect(characterChanged))
-		characterChanged()
+	end
+	local function bindCharacter(e,char)
+		clear(e.charConns); if e.health then e.health:Disconnect(); e.health=nil end
+		clearHighlight(e); e.char=char; e.hum=nil
+		if not char then return end
+		local function reconcileHum()
+			if entries[e.key]~=e or e.char~=char then return end
+			local hum=char:FindFirstChildOfClass("Humanoid")
+			if e.hum~=hum then
+				if e.health then e.health:Disconnect(); e.health=nil end; e.hum=hum
+				if hum then local alive=hum.Health>0; e.health=hum.HealthChanged:Connect(function(v) if (v>0)~=alive then alive=v>0; refresh(e.key) end end) end
+			end
+			refresh(e.key)
+		end
+		local function changed(ch)
+			if ch:IsA("Humanoid") then G.defer(reconcileHum)
+			elseif ch:IsA("Tool") or (not e.player and (ch.Name==MURDER_TOOL or ch.Name==SHERIFF_TOOL)) then queue(e)
+			elseif not e.player and ch.Name=="Backpack" then bindBackpack(e,char:FindFirstChild("Backpack")); queue(e) end
+		end
+		table.insert(e.charConns,char.ChildAdded:Connect(changed)); table.insert(e.charConns,char.ChildRemoved:Connect(changed))
+		table.insert(e.charConns,char.AncestryChanged:Connect(function() queue(e) end))
+		if not e.player then
+			table.insert(e.charConns,char:GetAttributeChangedSignal("MM2Role"):Connect(function() queue(e) end))
+			table.insert(e.charConns,char:GetAttributeChangedSignal("Role"):Connect(function() queue(e) end))
+			bindBackpack(e,char:FindFirstChild("Backpack"))
+		end
+		reconcileHum()
+	end
+	local function removePlayer(key)
+		local e=entries[key]; if not e then return end; entries[key]=nil
+		clear(e.conns); clear(e.charConns); clear(e.bpConns); if e.health then e.health:Disconnect(); e.health=nil end
+		clearHighlight(e); e.char=nil; e.hum=nil
+	end
+	local function addNpc(char)
+		if entries[char] or not Ext.isNpcModel(char) then return end
+		local e={key=char,conns={},charConns={},bpConns={}}; entries[char]=e; bindCharacter(e,char)
 	end
 	local function addPlayer(player)
-		if player == LocalPlayer or entries[player] then return end
-		local hl = Instance.new("Highlight")
-		hl.Name = player.Name
-		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		hl.Enabled = false
-		hl.Parent = espFolder
-		local e = {player = player, highlight = hl, conns = {}, charConns = {}, bpConns = {}}
-		entries[player] = e
-		table.insert(e.conns, player.CharacterAdded:Connect(function(char) bindCharacter(e, char) end))
-		table.insert(e.conns, player.ChildAdded:Connect(function(child)
-			if child:IsA("Backpack") then
-				bindBackpack(e, child)
-				refresh(player)
-			end
-		end))
-		table.insert(e.conns, player.ChildRemoved:Connect(function(child)
-			if child:IsA("Backpack") then clear(e.bpConns); refresh(player) end
-		end))
-		table.insert(e.conns, player.CharacterRemoving:Connect(function()
-			clear(e.charConns)
-			if e.health then e.health:Disconnect(); e.health=nil end
-			e.highlight.Enabled=false
-			e.highlight.Adornee=nil
-		end))
-		local bp = player:FindFirstChildOfClass("Backpack")
-		if bp then bindBackpack(e, bp) end
-		if player.Character then bindCharacter(e, player.Character) end
+		if player==LocalPlayer or entries[player] then return end
+		local e={key=player,player=player,conns={},charConns={},bpConns={}}; entries[player]=e
+		local function onCharacter(char) removePlayer(char); bindCharacter(e,char) end
+		table.insert(e.conns,player.CharacterAdded:Connect(onCharacter))
+		table.insert(e.conns,player.CharacterRemoving:Connect(function(char) if e.char==char then bindCharacter(e,nil) end end))
+		local function backpackChanged(ch) if ch:IsA("Backpack") then bindBackpack(e,player:FindFirstChildOfClass("Backpack")); queue(e) end end
+		table.insert(e.conns,player.ChildAdded:Connect(backpackChanged)); table.insert(e.conns,player.ChildRemoved:Connect(backpackChanged))
+		bindBackpack(e,player:FindFirstChildOfClass("Backpack"))
+		if player.Character then onCharacter(player.Character) end
 	end
-	local function removePlayer(player)
-		local e = entries[player]
-		if not e then return end
-		entries[player] = nil
-		clear(e.conns); clear(e.charConns); clear(e.bpConns)
-		if e.health then e.health:Disconnect() end
-		e.highlight:Destroy()
+	Ext.mm2Highlight=function(char)
+		local e=entries[char] or entries[Players:GetPlayerFromCharacter(char)]
+		local h=e and e.char==char and e.highlight
+		return h and h.Parent and h.Enabled and h.Adornee==char and h or nil
 	end
 
 	-- ESP da arma dropada (Gun)
@@ -20352,7 +20555,7 @@ G.onFirstVisit("murder", function()
 		if not e then return end
 		coinEntries[part] = nil
 		clear(e.conns)
-		e.highlight:Destroy()
+		if e.highlight then e.highlight:Destroy() end
 	end
 	local function coinVisual(part)
 		if part.Transparency < 1 and (part:IsA("MeshPart") or part:FindFirstChildWhichIsA("DataModelMesh")) then return part end
@@ -20368,19 +20571,17 @@ G.onFirstVisit("murder", function()
 		return nil
 	end
 	local function styleCoin(e, cfg)
-		local target = coinVisual(e.part)
-		e.highlight.Adornee = target
-		style(e.highlight, cfg)
-		e.highlight.Enabled = target ~= nil and cfg.enabled
+		local target=cfg.enabled and cfg.opacity>0 and coinVisual(e.part)
+		if not target then if e.highlight then e.highlight:Destroy(); e.highlight=nil end; return end
+		local h=e.highlight
+		if not (h and h.Parent) then
+			if h then h:Destroy() end
+			h=Instance.new("Highlight"); h.Name="Coin"; h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Adornee=target; style(h,cfg); h.Parent=espFolder; e.highlight=h
+		else h.Adornee=target; style(h,cfg) end
 	end
 	local function addCoin(part)
 		if coinEntries[part] or not part:IsA("BasePart") then return end
-		local hl = Instance.new("Highlight")
-		hl.Name = "Coin"
-		hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-		hl.Enabled = false
-		hl.Parent = espFolder
-		local e = {part = part, highlight = hl, conns = {}}
+		local e = {part = part, conns = {}}
 		coinEntries[part] = e
 		styleCoin(e, state.coin)
 		local function refreshVisual()
@@ -20411,12 +20612,13 @@ G.onFirstVisit("murder", function()
 		end
 	end
 
-	local rosterAdded, rosterRemoving, worldAdded
+	local rosterAdded, rosterRemoving, worldAdded, stopNpcs
 	local function worldChanged(d)
 		if state.coin.enabled and d.Name == COIN_NAME then addCoin(d) end
 		if state.gun.enabled and (d.Name == DROPPED_GUN or d.Name == SHERIFF_TOOL) and isDroppedGun(d) then addGun(d) end
 	end
 	local function stopRoster()
+		if stopNpcs then stopNpcs(); stopNpcs=nil end
 		if rosterAdded then rosterAdded:Disconnect(); rosterAdded = nil end
 		if rosterRemoving then rosterRemoving:Disconnect(); rosterRemoving = nil end
 		for player in pairs(entries) do removePlayer(player) end
@@ -20428,6 +20630,7 @@ G.onFirstVisit("murder", function()
 			rosterAdded = Players.PlayerAdded:Connect(addPlayer)
 			rosterRemoving = Players.PlayerRemoving:Connect(removePlayer)
 			for _, player in ipairs(Players:GetPlayers()) do addPlayer(player) end
+			stopNpcs=Ext.watchNpcModels(addNpc,removePlayer)
 		elseif not roles and rosterAdded then stopRoster() end
 		if roles then for player in pairs(entries) do refresh(player) end end
 		if state.gun.enabled or state.coin.enabled then
@@ -20440,7 +20643,7 @@ G.onFirstVisit("murder", function()
 	Ext.mm2Destroy = function()
 		if not running then return end
 		running = false
-		Ext.mm2Apply = nil
+		Ext.mm2Apply = nil; Ext.mm2Highlight=nil
 		stopRoster()
 		if worldAdded then worldAdded:Disconnect(); worldAdded = nil end
 		for inst in pairs(gunEntries) do removeGun(inst) end
