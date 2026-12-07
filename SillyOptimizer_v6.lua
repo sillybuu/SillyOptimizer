@@ -18783,7 +18783,7 @@ Ext.run(function()
 		local origin = first and boot.origin or nil
 		local logoSize = first and boot.logoSize or nil
 		boot.origin, boot.logoSize = nil, nil
-		if G.MM2Only or Prefs.reduceMotion or boot.skipWindowMotion then
+		if Prefs.reduceMotion or boot.skipWindowMotion then
 			boot.skipWindowMotion = nil
 			restoreIntro()
 			return false
@@ -20776,14 +20776,14 @@ G.onFirstVisit("murder", function()
 			local previous=nav.index
 			if previous==k then return end
 			Ext.cancelNavContent()
-			nav.Set(k,G.MM2Only)
+			nav.Set(k)
 			panel.Visible = k == 1
 			for _, frame in ipairs(movementPanels) do frame.Visible = k == 2 end
 			G.MM2Subtab=k
 			body.CanvasPosition = Vector2.zero
 			G.syncRows()
 			if G.syncMonitor then G.syncMonitor() end
-			if page.Visible and not G.MM2Only then Ext.slideNavContent(body,math.sign(k-previous),0,false) end
+			if page.Visible then Ext.slideNavContent(body,math.sign(k-previous),0,false) end
 		end,
 	})
 	G.MM2Subtab=1
