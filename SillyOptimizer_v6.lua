@@ -7559,6 +7559,9 @@ end
 
 -- A linha de navegação é também a linha de título. O corpo começa logo após
 -- a última barra real, inclusive nas páginas de Configurações e Universal.
+function G.navItemWidth(count)
+	return count >= 4 and 132 or count == 3 and 152 or 160
+end
 local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local grouped = #group.subs > 1
 	local headerAccent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
@@ -7583,9 +7586,9 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local left=20
 	if grouped then
 		if group.id=="home" then
-			left=14+(Env.touch and 202 or 194)+3*(Env.touch and 76 or 74)+12
+			left=14+4*G.navItemWidth(4)+12
 		else
-			left=16+(group.id=="custom" and 320 or ((Env.touch and 194 or 178)+(#group.subs-1)*(Env.touch and 76 or 68)))+12
+			left=16+#group.subs*G.navItemWidth(#group.subs)+12
 		end
 	end
 	local right=motif.Size.X.Offset+16+8
@@ -8150,26 +8153,92 @@ for i, tab in ipairs(TABS) do
 	end
 end
 
--- Barra horizontal: item ativo expande com animação; os demais recolhem sem perder área de toque.
+-- Movimento finito de navegação: sem loop em repouso e sem duplicar páginas.
+function Ext.cancelNavContent()
+	local motion = G.navContentMotion
+	G.navContentMotion = nil
+	if not motion then return end
+	if motion.animation then motion.animation:Cancel() end
+	if motion.target.Parent then
+		motion.target.Position = motion.origin
+		if motion.fade then motion.target.GroupTransparency = 0 end
+	end
+end
+function Ext.slideNavContent(target, dx, dy, fade, instant)
+	Ext.cancelNavContent()
+	fade = fade and target:IsA("CanvasGroup")
+	if instant or Prefs.reduceMotion or Destroyed or not G.isOpen or not target.Visible then
+		if fade then target.GroupTransparency = 0 end
+		return
+	end
+	local origin = target.Position
+	local motion = {target=target,origin=origin,fade=fade}
+	G.navContentMotion = motion
+	target.Position = origin + UDim2.fromOffset(dx*20,dy*14)
+	local goal = {Position=origin-UDim2.fromOffset(dx*2,dy*2)}
+	if fade then target.GroupTransparency=0.35; goal.GroupTransparency=0 end
+	local function settle()
+		if Destroyed or G.navContentMotion~=motion or not target.Parent then return end
+		local animation = tween(target,0.13,{Position=origin},EASE.Sine,DIR.Out)
+		motion.animation=animation
+		if animation then animation.Completed:Once(function(state)
+			if state==Enum.PlaybackState.Completed and G.navContentMotion==motion then G.navContentMotion=nil end
+		end) else G.navContentMotion=nil end
+	end
+	local animation=tween(target,0.22,goal,EASE.Quart,DIR.Out)
+	motion.animation=animation
+	if animation then animation.Completed:Once(function(state)
+		if state==Enum.PlaybackState.Completed then settle() end
+	end) else settle() end
+end
+-- Smear geométrico da seleção: alonga na direção do movimento e assenta suavemente.
+function Ext.navPill(pill, state, position, size, duration, direction, extra)
+	local previous=state.animation
+	state.animation=nil
+	if previous then previous:Cancel() end
+	local function finalGoal()
+		local goal=table.clone(extra or {})
+		goal.Position=position; goal.Size=size
+		return goal
+	end
+	local function finish(animation)
+		state.animation=animation
+		if animation then animation.Completed:Once(function()
+			if state.animation==animation then state.animation=nil end
+		end) end
+	end
+	if duration<=0 or Prefs.reduceMotion or direction==0 then
+		finish(tween(pill,duration,finalGoal(),EASE.Quint,DIR.Out))
+		return
+	end
+	local stretch=10
+	local goal=finalGoal()
+	goal.Position=position-UDim2.fromOffset(direction>0 and stretch or 0,0)
+	goal.Size=size+UDim2.fromOffset(stretch,0)
+	local animation=tween(pill,0.18,goal,EASE.Quart,DIR.Out)
+	state.animation=animation
+	if animation then animation.Completed:Once(function(playback)
+		if playback~=Enum.PlaybackState.Completed or Destroyed or state.animation~=animation or not pill.Parent then return end
+		finish(tween(pill,0.15,finalGoal(),EASE.Sine,DIR.Out))
+	end) end
+end
+-- Subabas de largura igual, com rótulos sempre visíveis e hitboxes estáveis.
 function Ext.subBar(cfg)
 	local n = #cfg.items
-	local activeW = cfg.activeWidth or cfg.itemW or (Env.touch and 194 or 178)
-	local compactW = cfg.compactWidth or (Env.touch and 76 or 68)
+	local w = cfg.equalWidth or G.navItemWidth(n)
 	local h = cfg.height or G.SUBBAR_H
-	local labelStart = cfg.labelStart or 60
-	local labelInset = labelStart + 8
-	local labeledIconX = cfg.labeledIconX or 32
-	local function isLabeled(i, selected)
-		return selected or cfg.fixedWidths ~= nil or (cfg.persistentLabels and cfg.persistentLabels[i])
+	local labelStart = cfg.labelStart or 44
+	local labelInset = labelStart + 7
+	local labeledIconX = cfg.labeledIconX or 22
+	local function itemPosition(i, inset)
+		return UDim2.new((i-1)/n,inset or 0,0,inset or 0)
 	end
-	local function itemWidth(i, labeled)
-		return (cfg.fixedWidths and cfg.fixedWidths[i]) or (labeled and activeW or compactW)
+	local function itemSize(inset)
+		return UDim2.new(1/n,-2*(inset or 0),0,h-2*(inset or 0))
 	end
-	local totalW = 0
-	for i=1,n do totalW += itemWidth(i,isLabeled(i,i==1)) end
 	local f = make("Frame", {
 		Position = cfg.position or UDim2.fromOffset(16, G.SUBBAR_TOP),
-		Size = UDim2.fromOffset(totalW, h),
+		Size = cfg.fillWidth and UDim2.new(1,-40,0,h) or UDim2.fromOffset(w*n,h),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		ClipsDescendants = false,
@@ -8192,7 +8261,7 @@ function Ext.subBar(cfg)
 		Transparency = NumberSequence.new(0.04, 0.14),
 	})
 	local pill = make("Frame", {
-		Size = UDim2.fromOffset(itemWidth(1,true) - 6, h - 6),
+		Size = itemSize(3),
 		Position = UDim2.fromOffset(3, 3),
 		BackgroundColor3 = C.Surface2:Lerp(initialAccent, 0.26),
 		BorderSizePixel = 0,
@@ -8200,20 +8269,18 @@ function Ext.subBar(cfg)
 	}, { corner(18), pillStroke, pillGradient })
 	local items = {}
 	local api = { frame = f, index = 1 }
-	local x = 0
+	local pillMotion = {}
 	for i, it in ipairs(cfg.items) do
-		local labeled = isLabeled(i,i==1)
-		local w = itemWidth(i,labeled)
 		local b = make("TextButton", {
 			Name = it.id == "animations" and "AnimationsTab" or "SubTab"..i,
 			Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
-			BackgroundColor3 = C.Surface2, Position = UDim2.fromOffset(x, 0),
-			Size = UDim2.fromOffset(w, h), ZIndex = 2, Parent = f,
+			BackgroundColor3 = C.Surface2, Position = itemPosition(i),
+			Size = itemSize(), ZIndex = 2, Parent = f,
 		})
 			local holderSize = cfg.iconSize and (cfg.iconSize+2) or (Env.touch and 36 or 34)
 		local iconHolder = make("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(labeled and labeledIconX or w / 2, h / 2),
+			Position = UDim2.fromOffset(labeledIconX, h / 2),
 			Size = UDim2.fromOffset(holderSize, holderSize),
 			BackgroundTransparency = 1, ZIndex = 3, Parent = b,
 		})
@@ -8236,14 +8303,12 @@ function Ext.subBar(cfg)
 		end
 		local label = text({
 			Text = it.name, Font = F.Semi, TextSize = Env.touch and 15 or 14,
-			TextColor3 = iconColor, TextTransparency = labeled and 0 or 1,
+			TextColor3 = iconColor, TextTransparency = 0,
 			Position = UDim2.fromOffset(labelStart, 0), Size = UDim2.new(1, -labelInset, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = b,
 		})
-		if cfg.fixedWidths then
-			label.TextScaled = true
-			make("UITextSizeConstraint",{MinTextSize=10,MaxTextSize=Env.touch and 16 or 14,Parent=label})
-		end
+		label.TextScaled = true
+		make("UITextSizeConstraint",{MinTextSize=10,MaxTextSize=Env.touch and 16 or 14,Parent=label})
 		local pressScale = make("UIScale", { Parent = b })
 		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent, scale = pressScale }
 		b.Activated:Connect(function()
@@ -8271,84 +8336,42 @@ function Ext.subBar(cfg)
 				end)
 			end
 		end)
-		x += w
 	end
 	function api.Set(i, instant)
-		i = math.clamp(tonumber(i) or 1, 1, n)
-		api.index = i
-		pill.Visible = true
-		local d = instant and 0 or (cfg.noBounce and 0.19 or 0.42)
-		local xPos = 0
-		for k, it in ipairs(items) do
-			local selected = k == i
-			local labeled = isLabeled(k,selected)
-			local w = itemWidth(k,labeled)
-			local color = navIconColor(it.accent, selected)
-			local style, direction = EASE.Quint, DIR.Out
-			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, style, direction)
-			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and labeledIconX or w / 2, h / 2) }, style, direction)
-			tween(it.label, d * 0.88, {
-				Position = UDim2.fromOffset(labeled and labelStart or 0, 0),
-				Size = UDim2.new(1, labeled and -labelInset or 0, 1, 0),
-				TextTransparency = labeled and 0 or 1,
-				TextColor3 = color,
-			}, EASE.Quint, DIR.Out)
-			if it.img then tween(it.img, d, { ImageColor3 = color }) end
-			for _, p in ipairs(it.fg) do tween(p, d, { BackgroundColor3 = color }) end
-			for _, p in ipairs(it.holes) do tween(p, d, { BackgroundColor3 = C.Surface2 }) end
+		i = math.clamp(tonumber(i) or 1,1,n)
+		local previous=api.index
+		api.index=i
+		pill.Visible=true
+		local d=(instant or previous==i) and 0 or 0.30
+		for k,it in ipairs(items) do
+			local selected=k==i
+			local color=navIconColor(it.accent,selected)
+			tween(it.label,d*0.8,{TextColor3=color})
+			if it.img then tween(it.img,d,{ImageColor3=color}) end
+			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
+			for _,p in ipairs(it.holes) do tween(p,d,{BackgroundColor3=C.Surface2}) end
 			if selected then
-				local activeAccent = Prefs.theme == "classic" and (it.accent or C.Salmon) or C.Pink
-				local pillColor = C.Surface2:Lerp(activeAccent, 0.26)
-				pillStroke.Color = activeAccent
-				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.34), C.Surface2:Lerp(activeAccent, 0.26))
-				tween(pill, d, { Position = UDim2.fromOffset(xPos + 3, 3), Size = UDim2.fromOffset(w - 6, h - 6), BackgroundColor3 = pillColor }, style, direction)
+				local activeAccent=Prefs.theme=="classic" and (it.accent or C.Salmon) or C.Pink
+				pillStroke.Color=activeAccent
+				pillGradient.Color=ColorSequence.new(activeAccent:Lerp(C.Surface2,0.34),C.Surface2:Lerp(activeAccent,0.26))
+				Ext.navPill(pill,pillMotion,itemPosition(k,3),itemSize(3),d,previous==0 and 0 or math.sign(i-previous),{BackgroundColor3=C.Surface2:Lerp(activeAccent,0.26)})
 			end
-			xPos += w
 		end
-		if cfg.persistentLabels then tween(f,d,{Size=UDim2.fromOffset(xPos,h)}) end
 	end
 	function api.Clear(instant)
-		api.index = 0
-		pill.Visible = false
-		local d = instant and 0 or 0.28
-		local xPos = 0
-		for k, it in ipairs(items) do
-			local labeled = cfg.fixedWidths ~= nil
-			local w = labeled and itemWidth(k,true) or compactW
-			local color = navIconColor(it.accent, false)
-			tween(it.button, d, { Position = UDim2.fromOffset(xPos, 0), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1 }, EASE.Quint, DIR.Out)
-			tween(it.iconHolder, d, { Position = UDim2.fromOffset(labeled and labeledIconX or w / 2, h / 2) }, EASE.Quint, DIR.Out)
-			tween(it.label, d, { Position = UDim2.fromOffset(labeled and labelStart or 0, 0), Size = UDim2.new(1, labeled and -labelInset or 0, 1, 0), TextTransparency = labeled and 0 or 1, TextColor3 = color }, EASE.Quint, DIR.Out)
-			if it.img then tween(it.img, d, { ImageColor3 = color }) end
-			for _, part in ipairs(it.fg) do tween(part, d, { BackgroundColor3 = color }) end
-			for _, part in ipairs(it.holes) do tween(part, d, { BackgroundColor3 = C.Surface2 }) end
-			xPos += w
+		api.index=0
+		pill.Visible=false
+		if pillMotion.animation then pillMotion.animation:Cancel(); pillMotion.animation=nil end
+		local d=instant and 0 or 0.20
+		for _,it in ipairs(items) do
+			local color=navIconColor(it.accent,false)
+			tween(it.label,d,{TextColor3=color})
+			if it.img then tween(it.img,d,{ImageColor3=color}) end
+			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
 		end
 	end
 	function api.RefreshTheme()
-		local xPos = 0
-		for k, it in ipairs(items) do
-			local selected = k == api.index
-			local labeled = isLabeled(k,selected)
-			local w = itemWidth(k,labeled)
-			local color = navIconColor(it.accent, selected)
-			if it.img then it.img.ImageColor3 = color end
-			for _, p in ipairs(it.fg) do p.BackgroundColor3 = color end
-			for _, p in ipairs(it.holes) do p.BackgroundColor3 = C.Surface2 end
-			it.label.TextColor3 = color
-			if selected and api.index > 0 then
-				local activeAccent = Prefs.theme == "classic" and (it.accent or C.Salmon) or C.Pink
-				pill.Visible = true
-				pill.BackgroundColor3 = C.Surface2:Lerp(activeAccent, 0.18)
-				pillStroke.Color = activeAccent
-				pillGradient.Color = ColorSequence.new(activeAccent:Lerp(C.Surface2, 0.34), C.Surface2:Lerp(activeAccent, 0.26))
-				pill.Position = UDim2.fromOffset(xPos + 3, 3)
-				pill.Size = UDim2.fromOffset(w - 6, h - 6)
-			elseif api.index == 0 then
-				pill.Visible = false
-			end
-			xPos += w
-		end
+		if api.index>0 then api.Set(api.index,true) else api.Clear(true) end
 	end
 	api.Set(1, true)
 	return api
@@ -8362,7 +8385,6 @@ for gi, grp in ipairs(GROUPS) do
 		end
 		G.SubBars[gi] = Ext.subBar({
 			items = sub,
-			fixedWidths = grp.id == "custom" and {160,160} or nil,
 			accent = grp.accent,
 			onChange = function(k)
 				selectTab(G.TI[grp.subs[k]], false)
@@ -8378,8 +8400,6 @@ G.HomeNav = Ext.subBar({
 		{ name = "Temas", glyph = "brush", pic = PIC.themes, topNavIndex = 2, accent = TABS[G.TI.themes].accent },
 		{ name = "Configurações", glyph = "gear", pic = PIC.config, topNavIndex = 3, accent = TABS[G.TI.config].accent },
 	},
-	activeWidth = Env.touch and 202 or 194,
-	compactWidth = Env.touch and 76 or 74,
 	position = UDim2.fromOffset(14, G.SUBBAR_TOP),
 	visible = false,
 	onChange = function(k)
@@ -8402,32 +8422,33 @@ Ext.run(function()
 	Ext.settingsLight(indicator)
 	local buttons = {}
 	local icons = {"gear","bookmark","settings_monitor","layers","settings_chip"}
-	local widths = {0.17,0.17,0.19,0.28,0.19}
+	local widths = {0.2,0.2,0.2,0.2,0.2}
 	local offset = 0
 	for i,id in ipairs(G.settingsIds) do
 		local button = make("TextButton", {
 			Text = "", AutoButtonColor = false, BackgroundTransparency = 1, ZIndex = 2,
 			Position = UDim2.new(offset,3,0,4), Size = UDim2.new(widths[i],-6,1,-8), Parent = bar,
-		}, {list(Enum.FillDirection.Horizontal,7,Enum.HorizontalAlignment.Center,Enum.VerticalAlignment.Center)})
-		local tile = make("Frame",{Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=button})
+		})
+		local tile = make("Frame",{AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0,7,0.5,0),Size=UDim2.fromOffset(20,20),BackgroundTransparency=1,Parent=button})
 		local icon = Ext.icon(tile,icons[i],19,C.Sub)
 		if not icon then
 			icon = text({Text=({"⚙","▣","▤","≋","▦"})[i],TextSize=16,TextColor3=C.Sub,Size=UDim2.fromScale(1,1),Parent=tile})
 		end
-		local label = text({Text=TABS[G.TI[id]].name, Font=F.Semi, TextSize=14, LayoutOrder=1,
-			Size=UDim2.new(0,0,1,0), AutomaticSize=Enum.AutomaticSize.X, Parent=button})
+		local label = text({Text=TABS[G.TI[id]].name, Font=F.Semi, TextSize=14, TextScaled=true,
+			Position=UDim2.fromOffset(32,0),Size=UDim2.new(1,-38,1,0),Parent=button})
+		make("UITextSizeConstraint",{MinTextSize=10,MaxTextSize=14,Parent=label})
 		buttons[i] = {button=button, icon=icon, label=label}
 		button.Activated:Connect(function() selectTab(G.TI[id],false) end)
 		offset += widths[i]
 	end
-	local current, slide
+	local current, pillMotion = nil, {}
 	G.SettingsNav = {frame=bar, Set=function(index, instant)
 		if index == current then return end
 		local duration = (instant or not current) and 0 or 0.30
+		local previous=current
 		current = index
-		if slide then slide:Cancel() end
 		local target = buttons[index].button
-		slide = tween(indicator, duration, {Position=target.Position, Size=target.Size})
+		Ext.navPill(indicator,pillMotion,target.Position,target.Size,duration,previous and math.sign(index-previous) or 0)
 		for i, item in ipairs(buttons) do
 			local tint = i == index and accent:Lerp(C.Text, 0.45) or C.Sub
 			local property = item.icon:IsA("ImageLabel") and "ImageColor3" or "TextColor3"
@@ -8492,6 +8513,7 @@ selectTab = function(i, instant)
 	if G.CurrentTab == i then
 		return
 	end
+	Ext.cancelNavContent()
 	local prev = G.CurrentTab
 	G.CurrentTab = i
 	G.mountPage(i)
@@ -8507,25 +8529,13 @@ selectTab = function(i, instant)
 	else
 		dy = (pg and g < pg) and -1 or 1
 	end
-	-- a página anterior some na hora: nada fica encavalado durante a animação
-	for j, page in ipairs(G.Pages) do
-		if j == i then
-			page.Visible = true
-			local home = UDim2.fromOffset(0, G.pageY[j])
-			if instant or Prefs.reduceMotion then
-				if page:IsA("CanvasGroup") then
-					page.GroupTransparency = 0
-				end
-				page.Position = home
-			else
-				if page:IsA("CanvasGroup") then
-					page.GroupTransparency = 1
-				end
-				page.Position = home + UDim2.fromOffset(30 * dx, 22 * dy)
-				tween(page, 0.42, { GroupTransparency = 0, Position = home })
-			end
-		else
-			page.Visible = false
+	-- Só a página selecionada recebe entrada; a seleção e o conteúdo animam em overlap.
+	for j,page in ipairs(G.Pages) do
+		page.Visible=j==i
+		page.Position=UDim2.fromOffset(0,G.pageY[j])
+		if j==i then
+			if page:IsA("CanvasGroup") then page.GroupTransparency=0 end
+			Ext.slideNavContent(page,dx,dy,true,instant)
 		end
 	end
 	for gi, seg in pairs(G.SubBars) do
@@ -8574,7 +8584,7 @@ tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 	-- animação de entrada: desenho do cabeçalho + cartões em cascata
 	if not instant and not Prefs.reduceMotion then
 		local t = G.TabUI[i]
-		if t and t.motifScale and t.motif then
+		if not sameGroup and t and t.motifScale and t.motif then
 			t.motifScale.Scale = 0.6
 			t.motif.Rotation = -12
 			tween(t.motifScale, 0.6, { Scale = 1 }, EASE.Back)
@@ -8582,7 +8592,7 @@ tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 		end
 		local kids = {}
 		for _, k in ipairs(G.Bodies[i]:GetChildren()) do
-			if k:IsA("GuiObject") and k.Visible then
+			if not sameGroup and k:IsA("GuiObject") and k.Visible then
 				kids[#kids + 1] = k
 			end
 		end
@@ -17106,13 +17116,10 @@ Ext.run(function()
 			TextColor3=C.Warn,Size=UDim2.fromScale(1,1),TextXAlignment=Enum.TextXAlignment.Center,Parent=motionRow})
 		return false
 	end
-	local transitionTween,transitionTarget,transitionOrigin
 	local function show(k)
 		local previous=mode
 		if previous==k then return end
-		if transitionTween then transitionTween:Cancel(); transitionTween=nil end
-		if transitionTarget and transitionTarget.Parent then transitionTarget.Position=transitionOrigin end
-		transitionTarget=nil
+		Ext.cancelNavContent()
 		mode=k
 		motionRow.Visible=k==7
 		local skinMode=k>=5
@@ -17135,19 +17142,14 @@ Ext.run(function()
 			if not mountMotionPage() then return end
 		end
 		sync()
-		if previous and not Prefs.reduceMotion and G.isOpen and page.Visible then
-			local target=skinMode and skinBody or body
-			transitionTarget=target; transitionOrigin=target.Position
-			local direction=k>previous and 1 or -1
-			target.Position=transitionOrigin+UDim2.fromOffset(12*direction,0)
-			transitionTween=tween(target,0.24,{Position=transitionOrigin},EASE.Quint,DIR.Out)
+		if previous and page.Visible then
+			Ext.slideNavContent(skinMode and skinBody or body,math.sign(k-previous),0,false)
 		end
 	end
 	bar = Ext.subBar({
 		items = Ext.universalNav,
 		height = G.universalBarH,
-		itemW = Env.touch and 184 or 174,
-		fixedWidths = {70,124,70,98,144,138,136},
+		fillWidth = true,
 		iconSize = Env.touch and 26 or 24,
 		labelStart = 34,
 		labeledIconX = 19,
@@ -17156,6 +17158,7 @@ Ext.run(function()
 		position = UDim2.fromOffset(20, barY),
 		visible = true,
 		onChange = function(k)
+			if bar.index==k then return end
 			bar.Set(k)
 			show(k)
 		end,
@@ -17987,14 +17990,17 @@ Ext.run(function()
 end)
 
 setOpen = function(v)
-	if not G.Boot.ready or v == G.isOpen or Destroyed or (v and Ext.finishFreecamShot) then
+	if not G.Boot.ready or v == G.isOpen or Destroyed or (v and (Ext.finishFreecamShot or G.ThemeSwitching)) then
 		return
 	end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
 	G.openSerial += 1
 	local serial = G.openSerial
-	if not v and G.cancelWindowDrag then G.cancelWindowDrag() end
+	if not v then
+		Ext.cancelNavContent()
+		if G.cancelWindowDrag then G.cancelWindowDrag() end
+	end
 	if Ext.skinMenuChanged then
 		local ok,err=pcall(Ext.skinMenuChanged)
 		if not ok then warn("[Silly Hub / Preview] "..tostring(err)) end
@@ -19781,15 +19787,19 @@ G.onFirstVisit("murder", function()
 	nav=Ext.subBar({
 		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"}},
 		height=G.universalBarH,
-		fixedWidths={120,156},
+		equalWidth=160,
 		labelStart=48,labeledIconX=25,accent=A,parent=page,
 		position=UDim2.fromOffset(20,G.universalBarY),visible=true,
 		onChange=function(k)
+			local previous=nav.index
+			if previous==k then return end
+			Ext.cancelNavContent()
 			nav.Set(k)
 			panel.Visible = k == 1
 			for _, frame in ipairs(movementPanels) do frame.Visible = k == 2 end
 			body.CanvasPosition = Vector2.zero
 			G.syncRows()
+			if page.Visible then Ext.slideNavContent(body,math.sign(k-previous),0,false) end
 		end,
 	})
 	local cards={}
@@ -20263,7 +20273,7 @@ function Ext.buildThemeTransition(layer, id)
 	})
 	local card = make("Frame", {
 		AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.fromScale(0.5,0.5), Size = UDim2.fromOffset(460,314),
-		BackgroundColor3 = Color3.new(1,1,1), BorderSizePixel = 0, Parent = shade,
+		BackgroundColor3 = Color3.new(1,1,1), BackgroundTransparency=0.20, BorderSizePixel = 0, Parent = shade,
 	}, { corner(32), stroke(accent:Lerp(palette.Text,0.32), 1.3, 0.18),
 		make("UIGradient", { Rotation = 36, Color = ColorSequence.new({
 			CSK(0,palette.Surface2:Lerp(accent,0.38)), CSK(0.32,palette.Surface), CSK(0.68,palette.Bg),
@@ -20280,7 +20290,7 @@ function Ext.buildThemeTransition(layer, id)
 	resize()
 	if Ext.iconId("transition_waves") then
 		make("ImageLabel", {
-			Image=Ext.iconId("transition_waves"), ImageColor3=accent, BackgroundTransparency=1,
+			Image=Ext.iconId("transition_waves"), ImageColor3=accent, ImageTransparency=0.28, BackgroundTransparency=1,
 			ScaleType=Enum.ScaleType.Fit, Size=UDim2.fromScale(1,1), Parent=card,
 		})
 	end
@@ -20334,9 +20344,10 @@ function Ext.buildThemeTransition(layer, id)
 			end
 		end
 		card.BackgroundTransparency = 1
-		tween(card,0.18,{BackgroundTransparency=0})
+		card.Position=UDim2.new(0.5,0,0.5,10)
+		tween(card,0.24,{BackgroundTransparency=0.20,Position=UDim2.fromScale(0.5,0.5)},EASE.Quint,DIR.Out)
 	end
-	return {layer=layer, shade=shade, advance=advance}
+	return {layer=layer, shade=shade, card=card, advance=advance}
 end
 
 function Ext.finishThemeTransition()
@@ -20354,17 +20365,20 @@ function Ext.finishThemeTransition()
 			elseif part:IsA("UIStroke") then tween(part,0.28,{Transparency=1})
 			elseif part:IsA("Frame") then tween(part,0.28,{BackgroundTransparency=1}) end
 		end
+		if transition.card then tween(transition.card,0.28,{Position=UDim2.new(0.5,0,0.5,-8)},EASE.Sine,DIR.InOut) end
 		local fade = tween(transition.shade,0.34,{BackgroundTransparency=1},EASE.Sine,DIR.InOut)
 		if fade then fade.Completed:Wait() end
 	end
 	layer:Destroy()
 	session.layer = nil
+	G.markInteractive()
 end
 
 requestThemeReload = function(themeId)
 	if G.ThemeSwitching or Destroyed or themeId == Prefs.theme or not THEME_PALETTES[themeId] then return end
 	G.ThemeSwitching = true
 	local previousTheme = Prefs.theme
+	local wasOpen = G.isOpen
 	local layer, envelope
 	local childSession = {}
 	local ok, err = xpcall(function()
@@ -20374,15 +20388,20 @@ requestThemeReload = function(themeId)
 		layer:SetAttribute("SillyOptimizer", true)
 		layer.Parent = Gui.Parent
 		local transition = Ext.buildThemeTransition(layer, themeId)
-		local cover = tween(transition.shade,0.20,{BackgroundTransparency=0.84},EASE.Sine,DIR.InOut)
+		if wasOpen then setOpen(false) end
+		local cover = tween(transition.shade,0.24,{BackgroundTransparency=0.84},EASE.Sine,DIR.InOut)
 		if cover then cover.Completed:Wait() end
+		-- Aguarda a própria animação de fechamento, sem deixar uma conexão permanente.
+		local deadline=os.clock()+0.65
+		while not Destroyed and G.Boot.intro and os.clock()<deadline do RunService.Heartbeat:Wait() end
 		if Destroyed then layer:Destroy(); return end
+		if G.Boot.intro then Ext.cancelStartupIntro() end
 		if Ext.waitSkin then Ext.waitSkin() end
 		if Destroyed then layer:Destroy(); return end
 		if G.stopBenchmark then G.stopBenchmark(true) end
 		Prefs.theme = themeId
 		Prefs.lastVersion = VERSION
-		envelope = { data = writeSave(true,true), ui = {currentTab = "themes", wasOpen = true}, transition = transition }
+		envelope = { data = writeSave(true,true), ui = {currentTab = "themes", wasOpen = wasOpen}, transition = transition }
 		if Destroyed then layer:Destroy(); return end
 		envelope.skinOriginal=Ext.takeSkinState()
 		session.layer = nil
@@ -20405,6 +20424,7 @@ requestThemeReload = function(themeId)
 		else
 			Prefs.theme = previousTheme
 			G.ThemeSwitching = false
+			if wasOpen and not G.isOpen then setOpen(true) end
 		end
 		local released,releaseErr=pcall(releaseRestartSkin,envelope)
 		if not released then warn("[Silly Hub / Skin transfer] "..tostring(releaseErr)) end
@@ -20549,7 +20569,6 @@ if not Destroyed then
 	tween(G.FabPop, 0.30, { Scale = 1 }, EASE.Sine)
 	if G.syncMonitor then G.syncMonitor() end
 	if G.RestartUiState then
-		G.Boot.skipWindowMotion = G.RestartUiState.wasOpen ~= false
 		setOpen(G.RestartUiState.wasOpen ~= false)
 		Ext.finishThemeTransition()
 	elseif Prefs.openOnStart then
