@@ -15129,9 +15129,9 @@ Ext.run(function()
 	-- AIM: interface reorganizada com foco em conforto no PC e mobile.
 	collect(3, function()
 		local touch,accent=Env.touch,A
-		local defaults={assist=false,precision=50,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,
-			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true,anchor=3,triggerColor=1}
-		local limits={precision={0,100},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
+		local defaults={assist=false,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,
+			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,predictionAmount=100,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true,anchor=3,triggerColor=1}
+		local limits={predictionAmount={0,200},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
 			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2},anchor={1,3},triggerColor={1,27}}
 		local function validated(src)
 			local result=table.clone(defaults)
@@ -15369,14 +15369,23 @@ Ext.run(function()
 					if runtime.scanTime<=0 then runtime.target=findTarget(cam); runtime.scanTime=0.10; part,pixels=validPart(runtime.target) end
 				else runtime.scanTime=0 end
 				if part then
-					local deadzone=0.5+3*(1-state.precision/100)
-					if pixels>deadzone then
-						local p=part.Position
-						if state.prediction then
-							local predicted=p+part.AssemblyLinearVelocity*0.06
-							local pp,onScreen=cam:WorldToViewportPoint(predicted)
-							if onScreen and pp.Z>0 and (Vector2.new(pp.X,pp.Y)-center).Magnitude<=state.fov then p=predicted end
+					local p=part.Position
+					if state.prediction and state.predictionAmount>0 then
+						local now=os.clock()
+						if not runtime.predictionSampleAt or now-runtime.predictionSampleAt>=0.5 then
+							local ok,ping=pcall(LocalPlayer.GetNetworkPing,LocalPlayer)
+							runtime.predictionSampleAt=now
+							runtime.predictionLatency=ok and type(ping)=="number" and ping>=0 and ping<math.huge and ping or 0.06
 						end
+						local lead=math.clamp(runtime.predictionLatency*state.predictionAmount/100,0,0.15)
+						local predicted=p+part.AssemblyLinearVelocity*lead
+						local pp,onScreen=cam:WorldToViewportPoint(predicted)
+						if onScreen and pp.Z>0 then
+							local predictedPixels=(Vector2.new(pp.X,pp.Y)-center).Magnitude
+							if predictedPixels<=state.fov then p=predicted; pixels=predictedPixels end
+						end
+					end
+					if pixels>0 then
 						local offset=p-cam.CFrame.Position
 						if offset.Magnitude>0.01 then
 							local ray=cam:ViewportPointToRay(center.X,center.Y)
@@ -15538,7 +15547,6 @@ Ext.run(function()
 			rows.triggerColor=paint; updateTriggerSample=paint; paint()
 		end
 		local assist=group("Aim Assist","aim_bullseye",nil,"assist")
-		slider(assist,"precision","Precisão (%)",0,100,1,"aim_precision",nil)
 		slider(assist,"smooth","Smooth (%)",0,100,1,"aim_smooth",nil)
 		slider(assist,"fov","FOV (px)",30,300,1,"aim_fov",nil)
 		local previewRow=assist.add(touch and 128 or 116)
@@ -15560,6 +15568,7 @@ Ext.run(function()
 		toggle(settings,"visibleOnly","Visible Only","aim_visible","eye")
 		toggle(settings,"teamCheck","Team Check","aim_team","users")
 		toggle(settings,"prediction","Prediction","aim_prediction",nil)
+		slider(settings,"predictionAmount","Prediction (%)",0,200,5,"aim_prediction",nil)
 		settings.finish()
 		local trigger=group("Triggerbot","aim_bolt","zap","trigger")
 		colorPicker(trigger)
