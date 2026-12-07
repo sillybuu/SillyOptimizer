@@ -20424,7 +20424,7 @@ G.onFirstVisit("murder", function()
 		local char=e.char
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
 		local cfg=state[ROLE_KEY[roleOf(e)]]
-		if not (char and char:IsDescendantOf(Workspace) and hum and hum.Health>0 and cfg and cfg.enabled and cfg.opacity>0 and (e.player or Ext.isNpcModel(char))) then clearHighlight(e); return end
+		if not (char and char:IsDescendantOf(Workspace) and hum and hum.Health>0 and cfg and cfg.enabled and cfg.opacity>0 and e.player) then clearHighlight(e); return end
 		if not (e.highlight and e.highlight.Parent) then
 			clearHighlight(e); local hl=Instance.new("Highlight"); hl.Name=char.Name; hl.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; hl.Adornee=char; style(hl,cfg); hl.Parent=espFolder; e.highlight=hl; Ext.refreshUniversalHighlight(char)
 		else e.highlight.Adornee=char; style(e.highlight,cfg) end
@@ -20682,7 +20682,6 @@ G.onFirstVisit("murder", function()
 			rosterAdded = Players.PlayerAdded:Connect(addPlayer)
 			rosterRemoving = Players.PlayerRemoving:Connect(removePlayer)
 			for _, player in ipairs(Players:GetPlayers()) do addPlayer(player) end
-			stopNpcs=Ext.watchNpcModels(addNpc,removePlayer)
 		elseif not roles and rosterAdded then stopRoster() end
 		if roles then for player in pairs(entries) do refresh(player) end end
 		if state.gun.enabled or state.coin.enabled then
