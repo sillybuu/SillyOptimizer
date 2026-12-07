@@ -15269,7 +15269,11 @@ Ext.run(function()
 			end)
 			for _,inst in ipairs(Workspace:GetDescendants()) do register(inst) end
 		end
+		-- NPC_AIM_ENABLED: desativado temporariamente; reative mudando para true
+		local NPC_AIM_ENABLED = false
+
 		local function npcModel(hum)
+			if not NPC_AIM_ENABLED then return nil end
 			local model=hum and hum.Parent
 			if not hum or hum.Health<=0 or not Ext.isNpcModel(model) then return nil end
 			if state.teamCheck and LocalPlayer.Team then
@@ -15279,6 +15283,21 @@ Ext.run(function()
 				if teamValue and teamValue:IsA("ObjectValue") and teamValue.Value==LocalPlayer.Team then return nil end
 			end
 			return model
+		end
+
+		-- playerModel: retorna o model do personagem se for um player inimigo válido
+		local function playerModel(hum)
+			local model=hum and hum.Parent
+			if not hum or hum.Health<=0 or not model then return nil end
+			local owner=Players:GetPlayerFromCharacter(model)
+			if not owner or owner==LocalPlayer then return nil end
+			if state.teamCheck and LocalPlayer.Team and owner.Team==LocalPlayer.Team then return nil end
+			return model
+		end
+
+		-- resolveTarget: players primeiro; NPCs somente se NPC_AIM_ENABLED=true
+		local function resolveTarget(hum)
+			return playerModel(hum) or npcModel(hum)
 		end
 		local function targetPart(hum,model)
 			local part
@@ -15337,7 +15356,7 @@ Ext.run(function()
 			local center=aimPoint(cam)
 			local pos=cam.CFrame.Position
 			for hum in pairs(runtime.humanoids) do
-				local model=npcModel(hum)
+				local model=resolveTarget(hum)
 				local part=model and targetPart(hum,model)
 				if part then
 					local point,onScreen=cam:WorldToViewportPoint(part.Position)
@@ -15354,7 +15373,7 @@ Ext.run(function()
 			while inst and inst~=Workspace do
 				if inst:IsA("Model") then
 					local hum=inst:FindFirstChildOfClass("Humanoid")
-					if hum then return npcModel(hum) and hum or nil end
+					if hum then return resolveTarget(hum) and hum or nil end
 				end
 				inst=inst.Parent
 			end
@@ -15385,7 +15404,7 @@ Ext.run(function()
 			local held=manualHeld()
 			local center=aimPoint(cam)
 			local function validPart(target)
-				local model=npcModel(target); local part=model and targetPart(target,model)
+				local model=resolveTarget(target); local part=model and targetPart(target,model)
 				if not part then return nil end
 				local point,onScreen=cam:WorldToViewportPoint(part.Position)
 				local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
