@@ -20853,6 +20853,49 @@ G.onFirstVisit("murder", function()
 		return function() order += 1; return order end
 	end)(), G.TI.murder)
 	for _, frame in ipairs(movementPanels) do frame.Visible = false end
+	-- Silent aim: o tiro vai direto ao Murder via remote da Gun, sem mexer na câmera.
+	-- FILL: não verificado nesta build (args {1, Vector3, "AH2"} e caminho KnifeLocal.CreateBeam.RemoteFunction).
+	-- Para confirmar: spy de __namecall (hookmetamethod) e dar um tiro manual com a Gun; copie os args reais para cá.
+	local SHOOT_FOLDERS = {"KnifeLocal","CreateBeam"}
+	local SHOOT_TOKEN = "AH2"
+	local shootBusy = false
+	local function findMurderer()
+		for _,plr in ipairs(Players:GetPlayers()) do
+			if plr~=LocalPlayer then
+				local c=plr.Character
+				local h=c and c:FindFirstChildOfClass("Humanoid")
+				local root=c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("UpperTorso"))
+				if h and h.Health>0 and root then
+					local bp=plr:FindFirstChildOfClass("Backpack")
+					if c:FindFirstChild("Knife") or (bp and bp:FindFirstChild("Knife")) then return root end
+				end
+			end
+		end
+	end
+	local function shootMurderSilent(tool,char)
+		if shootBusy then return end
+		shootBusy=true
+		task.spawn(function()
+			pcall(function()
+				local t0=os.clock()
+				while tool.Parent~=char and os.clock()-t0<1.5 do task.wait(0.05) end
+				if tool.Parent~=char then return end
+				local node=tool
+				for _,name in ipairs(SHOOT_FOLDERS) do
+					node=node and node:WaitForChild(name,2)
+				end
+				local remote=node and (node:FindFirstChildWhichIsA("RemoteFunction") or node:FindFirstChildWhichIsA("RemoteEvent"))
+				if not remote then return end
+				local root=findMurderer()
+				if not (root and root.Parent) then return end
+				local pos=root.Position
+				if pos.X~=pos.X or pos.Y~=pos.Y or pos.Z~=pos.Z then return end
+				if remote:IsA("RemoteFunction") then remote:InvokeServer(1,pos,SHOOT_TOKEN)
+				else remote:FireServer(1,pos,SHOOT_TOKEN) end
+			end)
+			shootBusy=false
+		end)
+	end
 	local function equipSheriffGun()
 		local char=LocalPlayer.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
@@ -20866,7 +20909,10 @@ G.onFirstVisit("murder", function()
 				end
 			end
 		end
-		if tool and tool:IsA("Tool") then pcall(function() hum:EquipTool(tool) end) end
+		if tool and tool:IsA("Tool") then
+			pcall(function() hum:EquipTool(tool) end)
+			shootMurderSilent(tool,char)
+		end
 	end
 	local function applySheriffButtonTheme()
 		if not sheriffButton then return end
