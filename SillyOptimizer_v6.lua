@@ -71,6 +71,8 @@ local function destroyAll(transfer)
 		if session.closer ~= coroutine.running() then session.finished.Event:Wait() end
 		return
 	end
+	-- Flush before teardown resets the live settings. Theme reload saves its own snapshot.
+	if not transfer and G.flushPreferences then pcall(G.flushPreferences) end
 	Destroyed = true
 	session.closer = coroutine.running()
 	local function clean(fn, ...)
@@ -301,7 +303,7 @@ local F = {
 -- preferências (salvas em Configurações quando o executor permite)
 local Prefs = {
 	sidebarCollapsed = false,
-	remember = false,
+	remember = true,
 	openOnStart = true,
 	reduceMotion = false,
 	keybind = "RightShift",
@@ -347,9 +349,11 @@ if G.SaveData and type(G.SaveData.prefs) == "table" then
 		end
 	end
 end
-if G.SaveData and G.SaveData.remember == true then
-	Prefs.remember = true -- compatível com o arquivo da v4
-end
+-- Preferences are always retained; runtime activation is session-only.
+Prefs.remember = true
+-- Selections are not applied to the avatar on startup.
+G.motionPreference=G.SaveData and tonumber(G.SaveData.motionPreference) or nil
+G.skinPreferences=G.SaveData and type(G.SaveData.skinPreferences)=="table" and G.SaveData.skinPreferences or {}
 
 -- Paletas completas: a identidade selecionada é definida antes da construção da interface.
 local CHARCOAL_PALETTE = {
@@ -398,6 +402,13 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Salva preferências automaticamente; recursos iniciam desligados."]="Automatically saves preferences; features start off.",
+	["Salvamento automático sempre ativo"]="Automatic saving is always on",
+	["PREFERÊNCIA DE PRESET PARA ESTE JOGO"]="PRESET PREFERENCE FOR THIS GAME",
+	["Preferência salva; aplique o preset manualmente"]="Preference saved; apply the preset manually",
+	["Aplicar áudio salvo"]="Apply saved audio",
+	["Aplica os valores salvos do mixer e equalizador."]="Applies saved mixer and equalizer values.",
+	["Salvo · não aplicado"]="Saved · not applied",
 	["Movimentos atléticos com estilo urbano."] = "Athletic moves with urban style.",
 	["Movimentos coreografados de dança."] = "Choreographed dance moves.",
 	["Visibilidade incerta"] = "Visibility unconfirmed",
@@ -3419,6 +3430,27 @@ Ext.run(function()
 		return { mult = table.clone(Audio.mult), limiter = Audio.limiter, eq = Audio.eq }
 	end
 
+	function Audio.capturePreferences()
+		local p=Audio.preferences or {mult=Audio.mult,eq=Audio.eq}
+		return {mult=table.clone(p.mult),eq=p.eq}
+	end
+	function Audio.loadPreferences(cap)
+		local p={mult={music=1,effects=1,ambient=1,ui=1,voice=1,steps=2,combat=2},eq=1}
+		if type(cap)=="table" then
+			if type(cap.mult)=="table" then
+				for k in pairs(p.mult) do
+					local v=cap.mult[k]
+					if type(v)=="number" and v==v then
+						if k=="steps" or k=="combat" then
+							if v==1.5 or v==2 or v==3 then p.mult[k]=v end
+						else p.mult[k]=math.clamp(v,0,2) end
+					end
+				end
+			end
+			if type(cap.eq)=="number" and Audio.EQ[cap.eq] then p.eq=cap.eq end
+		end
+		Audio.preferences=p
+	end
 	function Audio.load(cap)
 		if type(cap) ~= "table" then
 			return
@@ -3434,6 +3466,7 @@ Ext.run(function()
 		if type(cap.eq) == "number" and Audio.EQ[cap.eq] then
 			Audio.eq = cap.eq
 		end
+		Audio.loadPreferences(cap)
 		Audio.refresh()
 	end
 
@@ -8947,6 +8980,16 @@ end
 -- MOVIMENTO (EXPLOITS › Universal › Movement): WalkSpeed, Fly, Infinite Jump e NoClip
 --------------------------------------------------------------------------
 Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60 }
+-- Load shared Movement values before either page creates its sliders.
+do
+	local saved = G.SaveData and G.SaveData.movementValues
+	if type(saved)=="table" then
+		for key, default in pairs(Ext.mv) do
+			local v=saved[key]
+			if type(v)=="number" and v==v then Ext.mv[key]=math.clamp(math.floor(v+0.5),key=="speed" and 16 or 10,300) end
+		end
+	end
+end
 
 -- velocidade do voo: entrada relativa à câmera (x direita, y sobe, z trás), com a diagonal limitada à velocidade
 function Ext.mvVelocity(look, right, x, y, z, speed)
@@ -9603,7 +9646,7 @@ Ext.run(function()
 			anchor = Vector2.new(1, 0.5), position = UDim2.new(1, 0, 0.5, 0),
 		})
 
-		text({ Text = "AO ENTRAR NESTE JOGO", Font = F.Bold, TextSize = 9, TextColor3 = C.Sub,
+		text({ Text = "PREFERÊNCIA DE PRESET PARA ESTE JOGO", Font = F.Bold, TextSize = 9, TextColor3 = C.Sub,
 			Position = UDim2.fromOffset(17, 145), Size = UDim2.new(1, -34, 0, 13), Parent = card })
 		local AUTO = { false, "competitive", "performance", "custom" }
 		local autoSeg
@@ -9621,7 +9664,7 @@ Ext.run(function()
 					return
 				end
 				e.auto = key or nil
-				if key then toast("Será aplicado sozinho quando você entrar neste jogo", A) end
+				if key then toast("Preferência salva; aplique o preset manualmente", A) end
 				scheduleSave()
 			end,
 		})
@@ -14482,6 +14525,9 @@ end
 -- A página é criada sob demanda e compartilha o palco dos dois editores de skin.
 function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	local ui={row=row, cards={}, slots={}, filters={}, slot="idle", filter="Todos", revision=0, ticket=0}
+	for _,pack in ipairs(Ext.motionPacks) do
+		if pack.bundle==G.motionPreference then ui.previewPack=pack; break end
+	end
 	local touch=Env.touch or Env.lite
 	local previewOpen=false
 	local mobileScrollY=0
@@ -14726,6 +14772,8 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		if not hum or hum.RigType~=Enum.HumanoidRigType.R15 then toast(T("Pacotes de animação precisam de R15"),C.Warn); return end
 		ui.ticket+=1; local ticket=ui.ticket
 		ui.previewPack=pack; ui.slot="idle"; ui.busy=pack.clips==nil
+		G.motionPreference=pack.bundle
+		if scheduleSave then scheduleSave() end
 		setMobilePreview(true)
 		ui.refresh()
 		if pack.clips then
@@ -14790,7 +14838,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	ui.apply=button(catalog,UDim2.new(0,10,1,-actionHeight-10),UDim2.new(0.5,-15,0,actionHeight),"Aplicar",applySelected)
 	ui.apply.Active=false; ui.apply.TextTransparency=0.4
 	local reset=button(catalog,UDim2.new(0.5,5,1,-actionHeight-10),UDim2.new(0.5,-15,0,actionHeight),"Restaurar padrão",function()
-		ui.cancel(); local ok=Ext.restoreMotion(); ui.slot="idle"; ui.refresh()
+		ui.cancel(); G.motionPreference=nil
+		if scheduleSave then scheduleSave() end
+		local ok=Ext.restoreMotion(); ui.slot="idle"; ui.refresh()
 		if not ok then toast(T("Não foi possível restaurar todas as animações."),C.Warn) end
 	end)
 	reset.TextSize=touch and 16 or 13
@@ -14856,6 +14906,7 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 			currentValue = function() return Ext.mv[key] end,
 			onChange = function(v)
 				Ext.mv[key] = v
+				if scheduleSave then scheduleSave() end
 				local t, kind = statusOf(id)
 				rows[id].SetStatus(t, kindColor(kind, A))
 			end,
@@ -15317,7 +15368,7 @@ Ext.run(function()
 		local state=validated(type(saved)=="table" and saved.current or nil)
 		local profile=type(saved)=="table" and type(saved.profile)=="table" and validated(saved.profile) or nil
 		-- Configurações antigas eram apenas uma prévia, não devem ligar recursos reais.
-		if not G.IsThemeRestart or type(saved)~="table" or saved.runtime~=true then state.assist=false; state.trigger=false end
+		if not G.IsThemeRestart or type(saved)~="table" or saved.runtime~=true then state.assist=false; state.trigger=false; state.showFov=false end
 		if type(saved)~="table" or saved.runtime~=true then state.showFov=false end
 		Ext.aimPreview={current=state,profile=profile,runtime=true}
 		local rows={}
@@ -16872,6 +16923,8 @@ Ext.run(function()
 					end
 				end
 				pending[item.id]=not pending[item.id]
+				G.skinPreferences[item.id]=pending[item.id]
+				if scheduleSave then scheduleSave() end
 				paint()
 			end)
 		end
@@ -17491,7 +17544,9 @@ Ext.run(function()
 				return changeBase(function() restoreClone(); return true end)
 			end
 			if op=="catalogReset" then
-				clearCatalog(); pending=applied(); return true
+				clearCatalog(); pending=applied(); G.skinPreferences=table.clone(pending)
+				if scheduleSave then scheduleSave() end
+				return true
 			end
 			local hum=localHum()
 			if not hum then return false,"Avatar indisponível neste executor" end
@@ -17733,6 +17788,10 @@ Ext.run(function()
 		if cloneSource then scheduleReapply(LocalPlayer.Character,0.5) end
 	end
 	pending=applied()
+	-- Only preselect catalog cards; the explicit Apply action still owns effects.
+	for _,item in ipairs(items) do
+		if type(G.skinPreferences[item.id])=="boolean" then pending[item.id]=G.skinPreferences[item.id] end
+	end
 
 	local motionWatch={}
 	local motionRefreshQueued=false
@@ -17842,6 +17901,8 @@ G.onFirstVisit("audio", function()
 		return order
 	end
 	local audioUI = {}
+	if not Audio.preferences then Audio.loadPreferences(nil) end
+	local function preferences() return Audio.preferences end
 
 	-- cartão do equalizador com barras animadas
 	local eqCard = Ext.card(body, nextOrder(), 132)
@@ -17851,12 +17912,13 @@ G.onFirstVisit("audio", function()
 	local voiceL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 60), Size = UDim2.new(0.5, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = eqCard })
 	audioUI.eqStep = Stepper(eqCard, {
 		choices = { 1, 2, 3, 4, 5 },
-		index = Audio.eq,
+		index = preferences().eq,
 		width = 150,
 		fmt = function(v)
 			return T(Audio.EQ[v].name)
 		end,
 		onChange = function(v)
+			preferences().eq = v
 			Audio.eq = v
 			Audio.refresh()
 			Hooks.changed()
@@ -17876,7 +17938,7 @@ G.onFirstVisit("audio", function()
 		bars[k] = fill
 	end
 	local function paintEq(bounce)
-		local preset = Audio.EQ[Audio.eq]
+		local preset = Audio.EQ[preferences().eq]
 		local h = preset.bars or { 0.5, 0.5, 0.5 }
 		for k, f in ipairs(bars) do
 			if bounce then
@@ -17884,7 +17946,7 @@ G.onFirstVisit("audio", function()
 			end
 			tween(f, 0.6 + k * 0.08, { Size = UDim2.fromScale(1, h[k]) }, EASE.Back)
 		end
-		eqName.Text = T(preset.name)
+		eqName.Text = T(preset.name) .. (Audio.eq~=preferences().eq and " · salvo" or "")
 		voiceL.Text = Audio.voiceCount > 0 and (Audio.voiceCount .. " " .. T("vozes no servidor")) or T("Sem voice novo neste servidor")
 	end
 	Ext.TabEnter = Ext.TabEnter or {}
@@ -17930,11 +17992,12 @@ G.onFirstVisit("audio", function()
 		local r = Row(body, nextOrder(), { title = mx[2], desc = mx[3], accent = A, status = true, rightWidth = 150, pressable = false })
 		local st = Stepper(r.frame, {
 			choices = LEVELS,
-			index = levelIndex(Audio.mult[key]),
+			index = levelIndex(preferences().mult[key]),
 			fmt = function(v)
 				return v .. "%"
 			end,
 			onChange = function(v)
+				preferences().mult[key] = v / 100
 				Audio.mult[key] = v / 100
 				Audio.refresh()
 				mixStatus(r, Audio.mult[key])
@@ -17943,13 +18006,14 @@ G.onFirstVisit("audio", function()
 		}, A, 16)
 		audioUI.mix[key] = { row = r, step = st }
 		mixStatus(r, Audio.mult[key])
+		if Audio.mult[key]~=preferences().mult[key] then r.SetStatus(T("Salvo · não aplicado"), C.Sub) end
 	end
 
 	-- realces
 	Section(body, nextOrder(), "REALCES", A)
 	local BOOSTS = { 150, 200, 300 }
 	local function boostRow(key, title, desc)
-		local idx = 2
+		local idx = table.find(BOOSTS,preferences().mult[key]*100) or 2
 		local r
 		r = SwitchRow(body, nextOrder(), {
 			title = title,
@@ -17965,6 +18029,8 @@ G.onFirstVisit("audio", function()
 				end,
 				onChange = function(v, i)
 					idx = i
+					preferences().mult[key]=v/100
+					if scheduleSave then scheduleSave() end
 					if r.switch.value then
 						Audio.mult[key] = v / 100
 						Audio.refresh()
@@ -17973,7 +18039,7 @@ G.onFirstVisit("audio", function()
 				end,
 			},
 			onToggle = function(v)
-				Audio.mult[key] = v and BOOSTS[idx] / 100 or 1
+				Audio.mult[key] = v and preferences().mult[key] or 1
 				Audio.refresh()
 				Hooks.changed()
 				toast(T(title) .. " " .. T(v and "ligado" or "desligado"), v and A or C.Sub)
@@ -17983,7 +18049,7 @@ G.onFirstVisit("audio", function()
 	end
 	audioUI.steps = boostRow("steps", "Realçar passos", "Ouça quem está chegando")
 	audioUI.combat = boostRow("combat", "Realçar sons de combate", "Tiros, golpes e explosões mais altos")
-	local savedMusic = 1
+	local savedMusic = preferences().mult.music>0 and preferences().mult.music or 1
 	audioUI.noMusic = SwitchRow(body, nextOrder(), {
 		title = "Remover música",
 		desc = "Tira só a trilha sonora, o resto continua",
@@ -18020,13 +18086,25 @@ G.onFirstVisit("audio", function()
 		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
 	})
 
+	-- Mixer/EQ controls have no independent activation switch. Apply saved values explicitly.
+	local audioApplyRow=Row(body,nextOrder(),{title="Aplicar áudio salvo",desc="Aplica os valores salvos do mixer e equalizador.",accent=A,rightWidth=140,pressable=false})
+	local audioApplyButton=Button(audioApplyRow.frame,{text="Aplicar",style="tinted",accent=A,size=UDim2.fromOffset(110,34),anchor=Vector2.new(1,0.5),position=UDim2.new(1,-16,0.5,0)})
+	audioApplyButton.Activated:Connect(function()
+		local p=preferences()
+		for _,key in ipairs({"music","effects","ambient","ui","voice"}) do Audio.mult[key]=p.mult[key] end
+		Audio.eq=p.eq; Audio.refresh(); Hooks.changed()
+		if Ext.syncAudioUI then Ext.syncAudioUI() end
+	end)
 	-- sincroniza a aba com o estado (perfis, carregar, outras abas)
 	function Ext.syncAudioUI()
 		for key, m in pairs(audioUI.mix) do
-			m.step.Set(levelIndex(Audio.mult[key]), true)
+			m.step.Set(levelIndex(preferences().mult[key]), true)
 			mixStatus(m.row, Audio.mult[key])
+			if Audio.mult[key]~=preferences().mult[key] then m.row.SetStatus(T("Salvo · não aplicado"), C.Sub) end
 		end
-		audioUI.eqStep.Set(Audio.eq, true)
+		audioUI.eqStep.Set(preferences().eq, true)
+		audioUI.steps.stepper.Set(table.find(BOOSTS,preferences().mult.steps*100) or 2,true)
+		audioUI.combat.stepper.Set(table.find(BOOSTS,preferences().mult.combat*100) or 2,true)
 		audioUI.steps.Set(Audio.mult.steps > 1)
 		audioUI.combat.Set(Audio.mult.combat > 1)
 		audioUI.noMusic.Set(Audio.mult.music == 0)
@@ -18146,6 +18224,24 @@ end)
 G.Loading = false
 G.savePending = false
 
+-- Copy MM2 configuration without carrying activation flags across executions.
+function G.mm2Preferences(source)
+	local out={}
+	if type(source)~="table" then return out end
+	for _,key in ipairs({"murder","sheriff","survivors","gun","coin"}) do
+		local cfg=source[key]
+		if type(cfg)=="table" then
+			local item={enabled=false,fillEnabled=false,outlineEnabled=false}
+			for _,field in ipairs({"color","opacity","fillOpacity","outlineOpacity"}) do
+				local v=cfg[field]
+				if type(v)=="number" and v==v and v>=0 and v<=100 then item[field]=v end
+			end
+			out[key]=item
+		end
+	end
+	return out
+end
+
 local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 	if G.benchmarkActive and not forceRuntimeSnapshot then return end
 	local data = {
@@ -18169,9 +18265,14 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		end)(),
 		profiles = Ext.Profiles,
 		gallery = Ext.Gallery,
-		aimPreview = Ext.aimPreview,
+		aimPreview = Ext.aimPreview or (G.SaveData and G.SaveData.aimPreview),
+		movementValues = table.clone(Ext.mv),
+		motionPreference = G.motionPreference,
+		skinPreferences = table.clone(G.skinPreferences),
+		mm2Visual = Ext.mm2Visual,
+		audioPreferences = Audio.capturePreferences(),
 	}
-	if Prefs.remember or forceRuntimeSnapshot == true then
+	do
 		data.preset = State.preset and State.preset.id or nil
 		data.options = {}
 		for _, opt in ipairs(OPTIONS) do
@@ -18188,7 +18289,7 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			data.movement[opt.id] = Active[opt.id] == true
 		end
 		data.choices = {}
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS }) do
+		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS, G.PROTECT_LIST }) do
 			for _, opt in ipairs(l) do
 				if opt.choices then
 					data.choices[opt.id] = opt.choices[opt.choiceIndex]
@@ -18197,25 +18298,41 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		end
 		data.overlays = G.OverlayOn
 		data.hudPos = { Hud.Position.X.Offset, Hud.Position.Y.Offset }
-		data.visual = Ext.captureList(G.VISUAL_OPTIONS)
+		data.visual = Ext.captureList(G.VISUAL_OPTIONS, true)
 		data.hl = Ext.hl
 		data.audio = Audio.capture()
-		data.protect = Ext.captureList(G.PROTECT_LIST)
-		data.network = Ext.captureList(G.NETWORK_OPTIONS)
+		data.protect = Ext.captureList(G.PROTECT_LIST, true)
+		data.network = Ext.captureList(G.NETWORK_OPTIONS, true)
 	end
-	if Env.canSave and not (runtimeOnly == true and not Prefs.remember) then
-		local ok, json = pcall(function()
-			return HttpService:JSONEncode(data)
-		end)
+	-- Disk contains preferences only; the separate in-memory theme snapshot keeps live state.
+	if Env.canSave then
+		local disk=table.clone(data)
+		disk.preset=nil; disk.options=nil; disk.farm=nil; disk.movement=nil
+		for _,key in ipairs({"visual","protect","network"}) do
+			disk[key]={choices=data[key].choices,on={}}
+		end
+		disk.audio=nil
+		if type(data.aimPreview)=="table" then
+			disk.aimPreview=table.clone(data.aimPreview)
+			if type(data.aimPreview.current)=="table" then
+				local current=table.clone(data.aimPreview.current)
+				current.assist=false; current.trigger=false; current.showFov=false
+				disk.aimPreview.current=current
+			end
+		end
+		disk.mm2Visual=G.mm2Preferences(data.mm2Visual)
+		local ok, json = pcall(function() return HttpService:JSONEncode(disk) end)
 		if ok then pcall(Env.writefile, G.SAVE_FILE, json) end
 	end
-	-- Estado do MM2 pertence à sessão; somente a troca interna de tema o transporta.
-	-- Adicionar após a serialização impede que seja gravado no arquivo de preferências.
-	if forceRuntimeSnapshot == true then
-		data.mm2Visual = Ext.mm2Visual
-		data.mm2OnlyMode = G.MM2Only
-	end
+	if forceRuntimeSnapshot == true then data.mm2OnlyMode = G.MM2Only end
 	return data
+end
+
+G.flushPreferences=function()
+	if Env.canSave and G.Boot.ready and not G.Loading and not G.benchmarkActive then
+		G.savePending=false
+		writeSave()
+	end
 end
 
 scheduleSave = function()
@@ -18223,20 +18340,22 @@ scheduleSave = function()
 		return
 	end
 	G.savePending = true
+	G.saveTicket=(G.saveTicket or 0)+1
+	local ticket=G.saveTicket
 	G.delay(0.5, function()
+		if ticket~=G.saveTicket or not G.savePending then return end
 		G.savePending = false
-		if not Destroyed then
-			writeSave()
-		end
+		if not Destroyed then writeSave() end
 	end)
 end
 
 local function loadSave()
 	local data = G.SaveData
-	if type(data) ~= "table" or (not Prefs.remember and not G.RestartHydrate) then
+	if type(data) ~= "table" then
 		return
 	end
 	G.Loading = true
+	local restoreRuntime=G.RestartHydrate == true
 	if type(data.hl) == "table" then
 		for k, v in pairs(data.hl) do
 			if Ext.hl[k] ~= nil and type(v) == "number" then
@@ -18270,12 +18389,12 @@ local function loadSave()
 			preset = p
 		end
 	end
-	if preset then
+	if restoreRuntime and preset then
 		applyPreset(preset)
 	end
 	-- O preset é restaurado para manter sua identificação, mas o mapa de opções
 	-- salvo depois dele prevalece para preservar exatamente o estado ativo anterior.
-	if type(data.options) == "table" then
+	if restoreRuntime and type(data.options) == "table" then
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do map[opt.id] = false end
 		for _, id in ipairs(data.options) do
@@ -18287,35 +18406,49 @@ local function loadSave()
 	end
 	-- Restaurar escolhas depois do preset impede que ele sobrescreva ajustes finos.
 	if type(data.choices) == "table" then
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS }) do
+		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS, G.PROTECT_LIST }) do
 			for _, opt in ipairs(l) do
 				local v = opt.choices and data.choices[opt.id]
 				if v ~= nil then setChoice(opt, v) end
 			end
 		end
 	end
-	if type(data.farm) == "table" then
+	if restoreRuntime and type(data.farm) == "table" then
 		local map = {}
 		for id in pairs(G.FarmIds) do map[id] = data.farm[id] == true end
 		setOptions(map)
 	end
-	if type(data.movement) == "table" then
+	if restoreRuntime and type(data.movement) == "table" then
 		local map = {}
 		for _, opt in ipairs(G.MOVEMENT_OPTIONS or {}) do map[opt.id] = data.movement[opt.id] == true end
 		setOptions(map)
 	end
 	if type(data.visual) == "table" then
-		Ext.applyList(G.VISUAL_OPTIONS, data.visual)
+		if restoreRuntime then Ext.applyList(G.VISUAL_OPTIONS, data.visual, true)
+		elseif type(data.visual.choices)=="table" then
+			for _,opt in ipairs(G.VISUAL_OPTIONS) do
+				if opt.choices and data.visual.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.visual.choices[opt.id]) end
+			end
+		end
 	end
 	if type(data.protect) == "table" then
-		Ext.applyList(G.PROTECT_LIST, data.protect)
+		if restoreRuntime then Ext.applyList(G.PROTECT_LIST, data.protect, true)
+		elseif type(data.protect.choices)=="table" then
+			for _,opt in ipairs(G.PROTECT_LIST) do
+				if opt.choices and data.protect.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.protect.choices[opt.id]) end
+			end
+		end
 	end
 	if type(data.network) == "table" then
-		Ext.applyList(G.NETWORK_OPTIONS, data.network)
+		if restoreRuntime then Ext.applyList(G.NETWORK_OPTIONS, data.network, true)
+		elseif type(data.network.choices)=="table" then
+			for _,opt in ipairs(G.NETWORK_OPTIONS) do
+				if opt.choices and data.network.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.network.choices[opt.id]) end
+			end
+		end
 	end
-	if type(data.audio) == "table" then
-		Audio.load(data.audio)
-	end
+	if restoreRuntime and type(data.audio)=="table" then Audio.load(data.audio) end
+	Audio.loadPreferences(data.audioPreferences or data.audio)
 	G.Loading = false
 	G.RestartHydrate = false
 end
@@ -18684,6 +18817,7 @@ setOpen = function(v)
 	G.openSerial += 1
 	local serial = G.openSerial
 	if not v then
+		if G.savePending and G.flushPreferences then G.flushPreferences() end
 		Ext.cancelNavContent()
 		if G.cancelWindowDrag then G.cancelWindowDrag() end
 	end
@@ -19183,18 +19317,13 @@ Ext.run(function()
 	local group = Ext.settingsGroup(body,nextOrder(),"Inicialização","home")
 	G.ConfigRows.remember = SwitchRow(group, nextOrder(), {
 		title = "Lembrar minhas escolhas",
-		desc = Env.canSave and "Reaplica presets, ajustes, farm e HUD ao executar de novo"
+		desc = Env.canSave and "Salva preferências automaticamente; recursos iniciam desligados."
 			or "Indisponível: precisa de executor (writefile)",
 		accent = A,
-		initial = Prefs.remember,
-		locked = not Env.canSave,
+		initial = Env.canSave,
+		locked = true,
 		onLocked = function()
-			toast("Precisa de executor com writefile", C.Warn)
-		end,
-		onToggle = function(v)
-			Prefs.remember = v
-			scheduleSave()
-			toast(v and "Suas escolhas serão lembradas" or "Escolhas não serão mais lembradas", v and A or C.Sub)
+			toast(Env.canSave and "Salvamento automático sempre ativo" or "Precisa de executor com writefile", Env.canSave and A or C.Warn)
 		end,
 	})
 	G.ConfigRows.openOnStart = SwitchRow(group, nextOrder(), {
@@ -19417,8 +19546,9 @@ Ext.run(function()
 		table.clear(Ext.Profiles)
 		table.clear(Ext.Games)
 		table.clear(Ext.Gallery)
+		G.motionPreference=nil; table.clear(G.skinPreferences)
 		local defaults = {
-			remember = false, openOnStart = true, reduceMotion = false, sidebarCollapsed = false, keybind = "RightShift",
+			remember = true, openOnStart = true, reduceMotion = false, sidebarCollapsed = false, keybind = "RightShift",
 			hudVisible = true, hudLayout = 1, hudSize = 2, notify = true, fabSize = 2, fabAlpha = 1,
 			shotMode = 1, shotHold = 3, shotHide = 2,
 		}
@@ -19489,7 +19619,7 @@ end)
 
 local function applyPrefsToUI()
 	G.Side.setCollapsed(Prefs.sidebarCollapsed, true)
-	G.ConfigRows.remember.Set(Prefs.remember)
+	G.ConfigRows.remember.Set(Env.canSave)
 	G.ConfigRows.openOnStart.Set(Prefs.openOnStart)
 	G.ConfigRows.reduceMotion.Set(Prefs.reduceMotion)
 	G.ConfigRows.notify.Set(Prefs.notify)
@@ -19530,6 +19660,7 @@ function Ext.restoreEverything()
 		Audio.mult[k] = 1
 	end
 	Audio.limiter, Audio.eq = false, 1
+	Audio.loadPreferences(nil)
 	Audio.refresh()
 	if Ext.syncAudioUI then
 		Ext.syncAudioUI()
@@ -20449,7 +20580,8 @@ end)
 --------------------------------------------------------------------------
 -- ABA MM2 · ESP
 --------------------------------------------------------------------------
-Ext.mm2Visual = G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Visual
+Ext.mm2Visual = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Visual
+	or G.mm2Preferences(G.SaveData and G.SaveData.mm2Visual)
 G.onFirstVisit("murder", function()
 	local tab, body = TABS[G.TI.murder], G.Bodies[G.TI.murder]
 	local page = G.Pages[G.TI.murder]
@@ -20566,6 +20698,7 @@ G.onFirstVisit("murder", function()
 		end
 		local function commit()
 			updateLegacy(cfg); paint(); changed()
+			if scheduleSave then scheduleSave() end
 		end
 		local function effectBlock(caption,enabledKey,opacityKey,iconIndex,fallback)
 			local holder=make("Frame",{BackgroundTransparency=1,Size=UDim2.new(1,-24,0,effectH),Parent=frame})
@@ -21164,17 +21297,7 @@ end
 if G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2OnlyMode==true then
 	Ext.setMM2OnlyMode(true)
 end
--- preset automático só é aplicado em uma inicialização normal. Na troca de
--- tema, o snapshot da sessão já contém os ajustes atuais e deve prevalecer.
-if not G.IsThemeRestart then
-	Ext.run(function()
-		local e = Ext.Games[Ext.GKEY]
-		if type(e) == "table" and e.auto and type(e[e.auto]) == "table" then
-			Ext.applyTweaks(e[e.auto])
-			Ext.autoApplied = e.auto
-		end
-	end)
-end
+-- Presets por jogo continuam salvos para aplicação manual; nunca ativam recursos no início.
 if Destroyed then return end
 G.Boot.deferRefresh = false
 Hooks.changed()
