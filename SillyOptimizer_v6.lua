@@ -8843,7 +8843,6 @@ Ext.run(function()
 		item.label.Size=UDim2.new(1,-(44+hit+6),1,0)
 		item.label.TextScaled=false
 		item.label.TextSize=Env.touch and 16 or 14
-		Ext.avatarFeedback(button,C.Peach,false)
 		button.Activated:Connect(function()
 			if Destroyed then return end
 			Ext.setMM2OnlyMode(not G.MM2Only)
@@ -8854,6 +8853,11 @@ Ext.run(function()
 	end
 	makePin(normal,G.subPos[G.TI.murder])
 	makePin(focus,1)
+	-- O helper de feedback e definido depois da navegacao. Inicializar somente apos sua definicao.
+	function G.initMM2PinFeedback()
+		for _,widget in ipairs(pinWidgets) do Ext.avatarFeedback(widget.button,C.Peach,false) end
+		G.initMM2PinFeedback=nil
+	end
 	function G.syncMM2Header()
 		if G.MM2Only then
 			local wide=G.WIN_W>=640
@@ -13695,6 +13699,8 @@ do
 		state.render(0.18)
 	end
 end
+
+if G.initMM2PinFeedback then G.initMM2PinFeedback() end
 
 -- Uma câmera e um modelo por vez, compartilhados por Skin Changer e Skin Cloner.
 function Ext.avatarStage(accent)
