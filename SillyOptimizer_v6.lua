@@ -15200,10 +15200,15 @@ Ext.run(function()
 		local renderName="SillyHubNpcAim"
 		local params=RaycastParams.new()
 		params.FilterType=Enum.RaycastFilterType.Exclude
+		-- Estado transitório exclusivo do Assist; não possui tarefas nem conexões próprias.
+		local function clearAssistMotion()
+			runtime.aimMotion=nil; runtime.aimOccludedAt=nil
+		end
 		local function disconnectIndex()
 			for _,conn in ipairs(runtime.signals) do conn:Disconnect() end
 			table.clear(runtime.signals); table.clear(runtime.humanoids)
 			runtime.target=nil; runtime.scanTime=0
+			clearAssistMotion(); runtime.aimTargetMode=nil
 		end
 		local function register(inst)
 			if inst:IsA("Humanoid") then runtime.humanoids[inst]=true end
@@ -15215,7 +15220,7 @@ Ext.run(function()
 			runtime.signals[2]=Workspace.DescendantRemoving:Connect(function(inst)
 				if runtime.humanoids[inst] then
 					runtime.humanoids[inst]=nil
-					if runtime.target==inst then runtime.target=nil end
+					if runtime.target==inst then runtime.target=nil; clearAssistMotion() end
 				end
 			end)
 			for _,inst in ipairs(Workspace:GetDescendants()) do register(inst) end
@@ -15237,18 +15242,20 @@ Ext.run(function()
 		end
 
 		-- playerModel: retorna o model do personagem se for um player inimigo válido
-		local function playerModel(hum)
+		local function playerModel(hum, assistCheck)
 			local model=hum and hum.Parent
 			if not hum or hum.Health<=0 or not model then return nil end
 			local owner=Players:GetPlayerFromCharacter(model)
 			if not owner or owner==LocalPlayer then return nil end
-			if state.teamCheck and LocalPlayer.Team and owner.Team==LocalPlayer.Team then return nil end
+			if state.teamCheck and LocalPlayer.Team and owner.Team==LocalPlayer.Team then
+				if not assistCheck or (not LocalPlayer.Neutral and not owner.Neutral) then return nil end
+			end
 			return model
 		end
 
 		-- resolveTarget: players primeiro; NPCs somente se NPC_AIM_ENABLED=true
-		local function resolveTarget(hum)
-			return playerModel(hum) or npcModel(hum)
+		local function resolveTarget(hum, assistCheck)
+			return playerModel(hum, assistCheck) or npcModel(hum)
 		end
 		local function targetPart(hum,model)
 			local part
@@ -15302,23 +15309,65 @@ Ext.run(function()
 			local hit=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
 			return not hit or hit.Instance:IsDescendantOf(model)
 		end
-		local function findTarget(cam)
-			local best,bestScore=nil,math.huge
+		local function findTarget(cam,localHum)
+			local best,bestScore,bestSecondary,bestId=nil,math.huge,math.huge,math.huge
 			local center=aimPoint(cam)
-			local pos=cam.CFrame.Position
+			local root=localHum and localHum.RootPart
+			local pos=root and root.Position or cam.CFrame.Position
 			for hum in pairs(runtime.humanoids) do
-				local model=resolveTarget(hum)
+				local model=resolveTarget(hum, true)
 				local part=model and targetPart(hum,model)
 				if part then
 					local point,onScreen=cam:WorldToViewportPoint(part.Position)
 					if onScreen and point.Z>0 then
 						local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
-						local score=state.target==2 and (part.Position-pos).Magnitude or pixels
-						if pixels<=state.fov and score<bestScore and inSight(cam,part,model) then best,bestScore=hum,score end
+						local targetRoot=hum.RootPart
+						local distance=((targetRoot and targetRoot.Position or part.Position)-pos).Magnitude
+						local score,secondary=pixels,distance
+						if state.target==2 then score,secondary=distance,pixels end
+						local owner=Players:GetPlayerFromCharacter(model)
+						local id=owner and owner.UserId or math.huge
+						local better=score<bestScore or (score==bestScore and (secondary<bestSecondary or (secondary==bestSecondary and id<bestId)))
+						if pixels<=state.fov and better and inSight(cam,part,model) then
+							best,bestScore,bestSecondary,bestId=hum,score,secondary,id
+						end
 					end
 				end
 			end
 			return best
+		end
+		-- Taxa adaptativa em segundos: correções curtas têm menor atraso.
+		local function assistRate(smooth,angle)
+			local base=6+34*(1-smooth/100)
+			return base*(1.75-0.85*math.clamp(angle/math.rad(12),0,1))
+		end
+		local function assistAlpha(smooth,rate,elapsed)
+			if smooth==0 then return 1 end
+			return 1-math.exp(-rate*elapsed)
+		end
+		local function assistLead(latency,amount,smooth,rate)
+			local lag=smooth==0 and 0 or math.min(1/rate,0.06)
+			return math.clamp((latency+lag)*amount/100,0,0.15)
+		end
+		local function assistVelocity(target,part,elapsed)
+			local root=target.RootPart or part
+			local raw=root.AssemblyLinearVelocity
+			local motion=runtime.aimMotion
+			if not motion or motion.target~=target or motion.root~=root then
+				motion={target=target,root=root,velocity=raw}
+				runtime.aimMotion=motion
+			else
+				-- Não conservar velocidade antiga após parada, salto ou inversão de direção.
+				local previous=motion.velocity
+				local xz=Vector3.new(raw.X,0,raw.Z)
+				local oldXZ=Vector3.new(previous.X,0,previous.Z)
+				local horizontal=xz
+				if xz.Magnitude>0.05 and oldXZ.Magnitude<=xz.Magnitude and oldXZ:Dot(xz)>0 then
+					horizontal=oldXZ:Lerp(xz,1-math.exp(-36*elapsed))
+				end
+				motion.velocity=Vector3.new(horizontal.X,raw.Y,horizontal.Z)
+			end
+			return motion.velocity
 		end
 		local function hitNpc(inst)
 			while inst and inst~=Workspace do
@@ -15339,67 +15388,89 @@ Ext.run(function()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
 			local cam=Workspace.CurrentCamera
 			if cam and runtime.fov and state.showFov then
-				local point=aimPoint(cam)-runtime.overlay.AbsolutePosition
+				-- O overlay ocupa o viewport (IgnoreGuiInset); AbsolutePosition usa CoreUISafeInsets.
+				local point=aimPoint(cam)
 				local pos=UDim2.fromOffset(point.X,point.Y)
 				if runtime.fov.Position~=pos then runtime.fov.Position=pos end
-				if runtime.indicator then runtime.indicator.Position=UDim2.fromOffset(point.X,point.Y+16) end
+				if runtime.indicator then
+					local indicatorPoint=point-runtime.overlay.AbsolutePosition
+					runtime.indicator.Position=UDim2.fromOffset(indicatorPoint.X,indicatorPoint.Y+16)
+				end
 			end
 			if not (state.assist or state.trigger) then return end
 			local char=LocalPlayer.Character
 			local hum=char and char:FindFirstChildOfClass("Humanoid")
 			if not usable or not cam or not hum or hum.Health<=0 or cam.CameraType~=Enum.CameraType.Custom or cam.CameraSubject~=hum then
-				runtime.held=nil; runtime.target=nil; runtime.scanTime=0; resetTrigger(); return
+				runtime.held=nil; runtime.target=nil; runtime.scanTime=0; clearAssistMotion(); resetTrigger(); return
 			end
-			if runtime.character~=char then runtime.character=char; params.FilterDescendantsInstances={char}; runtime.target=nil; resetTrigger() end
+			if runtime.character~=char then runtime.character=char; params.FilterDescendantsInstances={char}; runtime.target=nil; clearAssistMotion(); resetTrigger() end
 			local elapsed=math.clamp(dt,0,0.1); runtime.clock=runtime.clock+elapsed
 			local held=manualHeld()
 			local center=aimPoint(cam)
 			local function validPart(target)
-				local model=resolveTarget(target); local part=model and targetPart(target,model)
+				local model=resolveTarget(target, true); local part=model and targetPart(target,model)
 				if not part then return nil end
 				local point,onScreen=cam:WorldToViewportPoint(part.Position)
 				local pixels=(Vector2.new(point.X,point.Y)-center).Magnitude
-				if not onScreen or point.Z<=0 or pixels>state.fov or not inSight(cam,part,model) then return nil end
+				if not onScreen or point.Z<=0 or pixels>state.fov then return nil end
+				if not inSight(cam,part,model) then return nil,nil,"occluded" end
 				return part,pixels
 			end
 			if state.assist and (state.activation==1 or held) then
-				local part,pixels=validPart(runtime.target)
+				if runtime.aimTargetMode~=state.target then
+					runtime.target=nil; runtime.scanTime=0; clearAssistMotion()
+					runtime.aimTargetMode=state.target
+				end
+				local part,pixels,reason=validPart(runtime.target)
+				if reason=="occluded" then
+					-- Mantém a identidade durante uma oclusão breve, sem mirar através dela.
+					runtime.aimOccludedAt=runtime.aimOccludedAt or runtime.clock
+					runtime.aimMotion=nil
+				end
 				if not part then
-					runtime.target=nil; runtime.scanTime=runtime.scanTime-elapsed
-					if runtime.scanTime<=0 then runtime.target=findTarget(cam); runtime.scanTime=0.10; part,pixels=validPart(runtime.target) end
-				else runtime.scanTime=0 end
-				if part then
-					local p=part.Position
-					if state.prediction and state.predictionAmount>0 then
-						local now=os.clock()
-						if not runtime.predictionSampleAt or now-runtime.predictionSampleAt>=0.5 then
-							local ok,ping=pcall(LocalPlayer.GetNetworkPing,LocalPlayer)
-							runtime.predictionSampleAt=now
-							runtime.predictionLatency=ok and type(ping)=="number" and ping>=0 and ping<math.huge and ping or 0.06
-						end
-						local lead=math.clamp(runtime.predictionLatency*state.predictionAmount/100,0,0.15)
-						local predicted=p+part.AssemblyLinearVelocity*lead
-						local pp,onScreen=cam:WorldToViewportPoint(predicted)
-						if onScreen and pp.Z>0 then
-							local predictedPixels=(Vector2.new(pp.X,pp.Y)-center).Magnitude
-							if predictedPixels<=state.fov then p=predicted; pixels=predictedPixels end
+					if reason~="occluded" or runtime.clock-runtime.aimOccludedAt>=0.12 then
+						runtime.target=nil; clearAssistMotion()
+						runtime.scanTime=runtime.scanTime-elapsed
+						if runtime.scanTime<=0 then
+							runtime.target=findTarget(cam,hum); runtime.scanTime=0.10
+							part,pixels=validPart(runtime.target)
 						end
 					end
-					if pixels>0 then
-						local offset=p-cam.CFrame.Position
-						if offset.Magnitude>0.01 then
-							local ray=cam:ViewportPointToRay(center.X,center.Y)
-							local from,to=ray.Direction.Unit,offset.Unit
-							local axis=from:Cross(to); local angle=math.acos(math.clamp(from:Dot(to),-1,1))
-							if axis.Magnitude>0.00001 and angle>0.00001 then
-								local alpha=1-math.exp(-(6+34*(1-state.smooth/100))*elapsed)
-								local pose=cam.CFrame
-								cam.CFrame=CFrame.new(pose.Position)*CFrame.fromAxisAngle(axis.Unit,angle*alpha)*pose.Rotation
+				else runtime.scanTime=0; runtime.aimOccludedAt=nil end
+				if part then
+					local p=part.Position
+					local offset=p-cam.CFrame.Position
+					if offset.Magnitude>0.01 then
+						local ray=cam:ViewportPointToRay(center.X,center.Y)
+						local from,to=ray.Direction.Unit,offset.Unit
+						local actualAngle=math.acos(math.clamp(from:Dot(to),-1,1))
+						local rate=assistRate(state.smooth,actualAngle)
+						if state.prediction and state.predictionAmount>0 then
+							local now=os.clock()
+							if not runtime.predictionSampleAt or now-runtime.predictionSampleAt>=0.5 then
+								local ok,ping=pcall(LocalPlayer.GetNetworkPing,LocalPlayer)
+								runtime.predictionSampleAt=now
+								runtime.predictionLatency=ok and type(ping)=="number" and ping>=0 and ping<math.huge and ping or 0.06
 							end
+							local lead=assistLead(runtime.predictionLatency,state.predictionAmount,state.smooth,rate)
+							local movement=assistVelocity(runtime.target,part,elapsed)*lead
+							if movement.Magnitude>12 then movement=movement.Unit*12 end
+							local predicted=p+movement
+							local pp=cam:WorldToViewportPoint(predicted)
+							-- O FOV valida a posição real; a previsão não é recortada pelo círculo.
+							if pp.Z>0 and (predicted-cam.CFrame.Position).Magnitude>0.01 then
+								to=(predicted-cam.CFrame.Position).Unit
+							end
+						else runtime.aimMotion=nil end
+						local axis=from:Cross(to); local angle=math.acos(math.clamp(from:Dot(to),-1,1))
+						if axis.Magnitude>0.0000001 and angle>0.0000001 then
+							local alpha=assistAlpha(state.smooth,rate,elapsed)
+							local pose=cam.CFrame
+							cam.CFrame=CFrame.new(pose.Position)*CFrame.fromAxisAngle(axis.Unit,angle*alpha)*pose.Rotation
 						end
 					end
 				end
-			else runtime.target=nil; runtime.scanTime=0 end
+			else runtime.target=nil; runtime.scanTime=0; clearAssistMotion() end
 			if not state.trigger or (state.triggerMode==2 and not held) then resetTrigger(); return end
 			if runtime.indicator and runtime.overlay then local point=center-runtime.overlay.AbsolutePosition; runtime.indicator.Position=UDim2.fromOffset(point.X,point.Y+16) end
 			runtime.triggerScan=(runtime.triggerScan or 0)+elapsed
@@ -15419,6 +15490,8 @@ Ext.run(function()
 		local function pauseRuntime()
 			if runtime.bound then RunService:UnbindFromRenderStep(renderName); runtime.bound=false end
 			resetTrigger(); runtime.target=nil; runtime.scanTime=0; runtime.held=nil
+			clearAssistMotion(); runtime.aimTargetMode=nil
+			runtime.predictionSampleAt=nil; runtime.predictionLatency=nil
 			if runtime.character then runtime.character=nil; params.FilterDescendantsInstances={} end
 			runtime.nextFire=nil; runtime.clock=0
 		end
