@@ -4206,7 +4206,7 @@ Ext.run(function()
 	function Ext.hlPalette(key)
 		return Ext.hlPaletteIndex(key) == 2 and VIVID_COLORS or HL_COLORS
 	end
-	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
+	local ESP = { items = {}, npcs = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
 	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
 
@@ -4243,6 +4243,37 @@ Ext.run(function()
 		h.OutlineTransparency = Active.vis_outline and espTr("o") or 1
 	end
 
+	local function refreshNpc(it)
+		local char,hum=it.char,it.hum
+		if not (Ext.isNpcModel(char) and hum.Parent==char and hum.Health>0 and (Active.vis_highlight or Active.vis_outline)) or (Ext.mm2Highlight and Ext.mm2Highlight(char)) then drop(it,"hl"); return end
+		if not (it.hl and it.hl.Parent) then
+			drop(it,"hl"); local h=Instance.new("Highlight"); h.Name="SillyHighlight"; h:SetAttribute("SillyFx",true); h.Adornee=char; hlStyle(h); h.Parent=char; it.hl=h
+		else hlStyle(it.hl) end
+	end
+	local function removeNpc(char)
+		local it=ESP.npcs[char]; if not it then return end; ESP.npcs[char]=nil
+		it.health:Disconnect(); drop(it,"hl")
+	end
+	local function syncNpcEsp()
+		if not (Active.vis_highlight or Active.vis_outline) then
+			if ESP.stopNpcs then ESP.stopNpcs(); ESP.stopNpcs=nil end
+			return
+		end
+		if not ESP.stopNpcs then
+			ESP.stopNpcs=Ext.watchNpcModels(function(char,hum)
+				if ESP.npcs[char] then return end
+				local it={char=char,hum=hum,alive=hum.Health>0}; ESP.npcs[char]=it
+				it.health=hum.HealthChanged:Connect(function(v) local alive=v>0; if it.alive~=alive then it.alive=alive; refreshNpc(it) end end)
+				refreshNpc(it)
+			end,removeNpc)
+		end
+		for _,it in pairs(ESP.npcs) do refreshNpc(it) end
+	end
+	function Ext.universalHighlight(char)
+		local it=ESP.npcs[char] or ESP.items[Players:GetPlayerFromCharacter(char)]
+		local h=it and it.char==char and it.hl
+		return h and h.Parent and h.Enabled and h.Adornee==char and h or nil
+	end
 	-- Etiquetas em pixels, com linhas independentes e fundo ajustado ao texto.
 	function ESP.textRow(parent, name, size)
 		return make("TextLabel", {Name=name, BackgroundTransparency=1, BorderSizePixel=0,
@@ -4369,10 +4400,11 @@ Ext.run(function()
 	local function espSync(it)
 		local char = it.char
 		local mate = ESP.mate(it.plr)
-		local alive = char ~= nil and char.Parent ~= nil and not mate
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local alive = char ~= nil and char:IsDescendantOf(Workspace) and hum ~= nil and hum.Health>0 and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
 
-		if alive and (Active.vis_outline or Active.vis_highlight) then
+		if alive and (Active.vis_outline or Active.vis_highlight) and not (Ext.mm2Highlight and Ext.mm2Highlight(char)) then
 			if not (it.hl and it.hl.Parent) then
 				drop(it, "hl")
 				local h = Instance.new("Highlight")
@@ -4438,6 +4470,13 @@ Ext.run(function()
 		end
 	end
 
+	function Ext.refreshUniversalHighlight(char)
+		if Destroyed or not char then return end
+		local npc=ESP.npcs[char]; if npc then refreshNpc(npc) end
+		local player=Players:GetPlayerFromCharacter(char)
+		local it=player and ESP.items[player]
+		if it and it.char==char then espSync(it) end
+	end
 	-- Box e Lines seguem a câmera todo frame; o texto da Nametag atualiza 5 vezes por segundo
 	local function espStep(dt)
 		local cam = Workspace.CurrentCamera
@@ -4452,7 +4491,8 @@ Ext.run(function()
 		end
 		for _, it in pairs(ESP.items) do
 			local char = it.char
-			local root = char and char.Parent and char:FindFirstChild("HumanoidRootPart")
+			local hum=char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char.Parent and hum and hum.Health>0 and char:FindFirstChild("HumanoidRootPart")
 			local rp = root and root.Position
 			local c = rp and cam:WorldToViewportPoint(rp)
 			local show = c ~= nil and c.Z > 0 and math.abs(c.X) < 1e4 and math.abs(c.Y) < 1e4
@@ -4526,23 +4566,38 @@ Ext.run(function()
 	end
 
 	local function espChar(plr, char)
-		local it = ESP.items[plr]
-		if not it then
-			return
-		end
-		drop(it, "hl")
-		drop(it, "tag")
-		drop(it, "skeleton"); it.boneLines=nil
-		drop(it, "radarDot")
-		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
-		it.char = char
-		espSync(it)
-		G.spawn(function()
-			char:WaitForChild("HumanoidRootPart", 10)
-			if ESP.items[plr] == it and it.char == char then
-				espSync(it)
+		local it=ESP.items[plr]; if not it then return end
+		if it.charConns then for _,c in ipairs(it.charConns) do c:Disconnect() end end
+		if it.healthConn then it.healthConn:Disconnect(); it.healthConn=nil end
+		it.charConns={}
+		for _,k in ipairs(ESP_PARTS) do drop(it,k) end
+		it.boneLines=nil; it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
+		it.char=char; it.hum=nil
+		if not char then return end
+		removeNpc(char)
+		local function reconcile()
+			if ESP.items[plr]~=it or it.char~=char then return end
+			local hum=char:FindFirstChildOfClass("Humanoid")
+			if it.hum~=hum or not it.healthConn then
+				if it.healthConn then it.healthConn:Disconnect(); it.healthConn=nil end
+				it.hum=hum
+				if hum then
+					local alive=hum.Health>0
+					it.healthConn=hum.HealthChanged:Connect(function(v) if (v>0)~=alive then alive=v>0; espSync(it) end end)
+				end
 			end
-		end)
+			espSync(it)
+		end
+		local pending=false
+		local function childChanged(child)
+			if not pending and (child:IsA("Humanoid") or child.Name=="HumanoidRootPart" or child.Name=="Head") then
+				pending=true; G.defer(function() pending=false; reconcile() end)
+			end
+		end
+		it.charConns[1]=char.ChildAdded:Connect(childChanged)
+		it.charConns[2]=char.ChildRemoved:Connect(childChanged)
+		it.charConns[3]=char.AncestryChanged:Connect(reconcile)
+		reconcile()
 	end
 	local function espTrack(plr)
 		if plr == LocalPlayer or ESP.items[plr] then
@@ -4553,6 +4608,7 @@ Ext.run(function()
 		it.conn = plr.CharacterAdded:Connect(function(ch)
 			espChar(plr, ch)
 		end)
+		it.removing = plr.CharacterRemoving:Connect(function(ch) if it.char==ch then espChar(plr,nil) end end)
 		it.tconn = plr:GetPropertyChangedSignal("Team"):Connect(function()
 			espSync(it)
 		end)
@@ -4568,7 +4624,9 @@ Ext.run(function()
 		if not it then
 			return
 		end
+		espChar(plr,nil)
 		ESP.items[plr] = nil
+		if it.removing then it.removing:Disconnect() end
 		if it.conn then
 			it.conn:Disconnect()
 		end
@@ -4583,6 +4641,7 @@ Ext.run(function()
 		end
 	end
 	local function espStop()
+		if ESP.stopNpcs then ESP.stopNpcs(); ESP.stopNpcs=nil end
 		if ESP.rconn then
 			ESP.rconn:Disconnect()
 			ESP.rconn = nil
@@ -4617,6 +4676,7 @@ Ext.run(function()
 			mount(ESP.gui)
 		end
 		ESP.radarSync()
+		syncNpcEsp()
 		if #ESP.conns == 0 then
 			for _, plr in ipairs(Players:GetPlayers()) do
 				espTrack(plr)
@@ -4646,6 +4706,7 @@ Ext.run(function()
 	local ESP_CUSTOM = { on = espUse, off = espUse }
 	function Ext.hlRestyle()
 		Ext.radarAppearance()
+		for _,it in pairs(ESP.npcs) do refreshNpc(it) end
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
@@ -4659,18 +4720,6 @@ Ext.run(function()
 			Ext.hlRestyle()
 		end,
 	}
-
-	-- Compatibilidade com chamadas externas; o ESP Universal continua independente.
-	function Ext.universalHighlight(char)
-		if not char then return nil end
-		local player=Players:GetPlayerFromCharacter(char)
-		local it=player and ESP.items[player]
-		local h=it and it.char==char and it.hl
-		return h and h.Parent and h.Enabled and h.Adornee==char and h or nil
-	end
-	function Ext.refreshUniversalHighlight(_char)
-		-- O ESP Universal nao depende do estado do MM2.
-	end
 
 	-- XRAY: paredes semi transparentes só para você. Usa LocalTransparencyModifier (não replica e não mexe no
 	-- Transparency do jogo). "Parede" = peça ancorada, com colisão, visível, com alguma dimensão >= XR_MIN_SIZE,
@@ -21106,4 +21155,3 @@ if not okMain then
 			if target then g.Parent = target else errorOwner.Destroy() end
 		end
 	end)
-end
