@@ -8789,61 +8789,142 @@ Ext.run(function()
 	local motif=G.TabUI[G.TI.murder].motif
 	local originalPos,originalSize=title.Position,title.Size
 	local originalScaled,originalTextSize=title.TextScaled,title.TextSize
-	local function pin(bar,index,selected)
-		local item=bar.items[index]
-		local hit=Env.touch and 54 or 48
-		-- Irmão do botão, não filho: evita ativar duas ações no mesmo toque.
-		local button=make("TextButton",{Name="OnlyMM2Pin",Text="",AutoButtonColor=false,
-			AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-6,0.5,0),Size=UDim2.fromOffset(hit,hit),
-			BackgroundColor3=selected and C.Surface2:Lerp(C.Peach,0.22) or C.Surface2,
-			BackgroundTransparency=selected and 0.12 or 0.60,BorderSizePixel=0,ZIndex=6,Parent=bar.frame},
-			{corner(12),stroke(selected and C.Peach or C.Stroke,1,selected and 0.12 or 0.45)})
-		button:SetAttribute("Description","Only MM2 Mode")
-		local size=Env.touch and 39 or 35
-		local asset=Ext.iconId("mm2_only_pin_v3")
-		if asset then
-			make("ImageLabel",{Name="PinIcon",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
-				Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Image=asset,ImageColor3=C.White,
-				ScaleType=Enum.ScaleType.Fit,ZIndex=7,Parent=button})
-		else
-			local holder,fg=Ext.drawIcon(button,"pushpin",size)
-			holder.ZIndex=7
-			for _,piece in ipairs(fg) do piece.BackgroundColor3=C.Peach; piece.ZIndex=8 end
+	local normalBasePos=normal.frame.Position
+	local focusBasePos=focus.frame.Position
+	local murderPage=G.Pages[G.TI.murder]
+	local murderBasePos=UDim2.fromOffset(0,G.pageY[G.TI.murder])
+	local sidebarBasePos=G.Sidebar.Position
+	local pinWidgets={}
+	local mm2ModeAnimSerial=0
+	local veil=make("Frame",{
+		Name="OnlyMM2TransitionVeil",
+		BackgroundColor3=C.Bg:Lerp(C.Surface,0.35),
+		BackgroundTransparency=1,
+		BorderSizePixel=0,
+		Visible=false,
+		ZIndex=48,
+		Size=UDim2.fromScale(1,1),
+		Parent=G.Content,
+	},{corner(24)})
+	local veilGlow=make("Frame",{
+		AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.48),
+		Size=UDim2.fromScale(0.84,0.74),BackgroundColor3=C.Peach,BackgroundTransparency=0.96,BorderSizePixel=0,Parent=veil,ZIndex=49,
+	},{corner("full"),stroke(C.Peach,1.25,0.78),make("UIGradient",{Rotation=90,Transparency=NumberSequence.new(0.18,0.96)})})
+	local function off(v,dx,dy)
+		return UDim2.new(v.X.Scale,v.X.Offset+dx,v.Y.Scale,v.Y.Offset+dy)
+	end
+	local function pinVisual(widget, active)
+		local button,tile,edge,parts = widget.button, widget.tile, widget.edge, widget.parts
+		local base = active and C.Surface2:Lerp(C.Peach,0.22) or C.Surface2
+		button.BackgroundTransparency = active and 0.06 or 0.18
+		Ext.avatarFeedbackState(button, active and C.Surface2:Lerp(C.Peach,0.16) or C.Surface, active and C.Peach or C.Stroke, active and 0.10 or 0.28)
+		tile.BackgroundColor3 = base
+		if edge then
+			edge.Color = active and C.Peach or C.Stroke
+			edge.Transparency = active and 0.10 or 0.28
 		end
-		item.label.Size=UDim2.new(1,-(44+hit+9),1,0)
+		for _,piece in ipairs(parts) do piece.BackgroundColor3 = active and C.White or C.Peach end
+	end
+	local function makePin(bar,index)
+		local item=bar.items[index]
+		local hit=Env.touch and 38 or 34
+		local size=Env.touch and 18 or 16
+		local button=make("TextButton",{Name="OnlyMM2Pin",Text="",AutoButtonColor=false,
+			AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-9,0.5,0),Size=UDim2.fromOffset(hit,hit),
+			BackgroundColor3=C.Surface,BackgroundTransparency=0.18,BorderSizePixel=0,ZIndex=6,Parent=bar.frame},
+			{corner(11),stroke(C.Stroke,1,0.28)})
+		button:SetAttribute("Description","Only MM2 Mode")
+		local tile=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
+			Size=UDim2.fromOffset(hit-10,hit-10),BackgroundColor3=C.Surface2,BorderSizePixel=0,ZIndex=7,Parent=button},
+			{corner(8)})
+		local holder,parts=Ext.drawIcon(tile,"pushpin",size)
+		holder.ZIndex=8
+		for _,piece in ipairs(parts) do piece.BackgroundColor3=C.Peach; piece.ZIndex=9 end
+		item.label.Size=UDim2.new(1,-(44+hit+6),1,0)
 		item.label.TextScaled=false
 		item.label.TextSize=Env.touch and 16 or 14
-		button.Activated:Connect(function() Ext.setMM2OnlyMode(not G.MM2Only) end)
-		return button
+		Ext.avatarFeedback(button,C.Peach,false)
+		button.Activated:Connect(function()
+			if Destroyed then return end
+			Ext.setMM2OnlyMode(not G.MM2Only)
+		end)
+		local widget={button=button,tile=tile,edge=button:FindFirstChildOfClass("UIStroke"),parts=parts}
+		table.insert(pinWidgets,widget)
+		return widget
 	end
-	pin(normal,G.subPos[G.TI.murder],false)
-	pin(focus,1,true)
+	makePin(normal,G.subPos[G.TI.murder])
+	makePin(focus,1)
 	function G.syncMM2Header()
 		if G.MM2Only then
-			-- Em retrato a própria aba MM2 já serve como título. Não sobrepor o pin.
 			local wide=G.WIN_W>=640
-			title.Position=UDim2.fromOffset(188,G.SUBBAR_TOP+1)
-			title.Size=UDim2.new(1,-188-104,0,32)
-			title.TextScaled=false; title.TextSize=Env.touch and 25 or 27
-			title.Visible=wide; motif.Visible=wide
+			title.Position=UDim2.fromOffset(186,G.SUBBAR_TOP+1)
+			title.Size=UDim2.new(1,-204,0,32)
+			title.TextScaled=false
+			title.TextSize=Env.touch and 24 or 27
+			title.Visible=wide
+			motif.Visible=wide
 		else
-			title.Position=originalPos; title.Size=originalSize
-			title.TextScaled=originalScaled; title.TextSize=originalTextSize
-			title.Visible=true; motif.Visible=true
+			title.Position=originalPos
+			title.Size=originalSize
+			title.TextScaled=originalScaled
+			title.TextSize=originalTextSize
+			title.Visible=true
+			motif.Visible=true
 		end
 	end
+	function G.syncMM2Pins()
+		for _,widget in ipairs(pinWidgets) do pinVisual(widget, G.MM2Only == true) end
+	end
 	function G.syncMM2Navigation()
-		local enabled=G.MM2Only
+		local enabled=G.MM2Only == true
 		G.Sidebar.Visible=not enabled
 		local width=enabled and 0 or (G.Side.mode and G.Side.compact or G.Side.expanded)
 		G.Content.Size=UDim2.new(1,-width,1,0)
 		for gi,seg in pairs(G.SubBars) do seg.frame.Visible=not enabled and gi==G.groupOf[G.CurrentTab] end
 		focus.frame.Visible=enabled
 		if enabled then
-			G.HomeNav.frame.Visible=false; G.SettingsNav.frame.Visible=false
+			G.HomeNav.frame.Visible=false
+			G.SettingsNav.frame.Visible=false
 			for i,page in ipairs(G.Pages) do page.Visible=i==G.TI.murder end
 		end
 		G.syncMM2Header()
+		G.syncMM2Pins()
+	end
+	local function runModeTransition(enabled)
+		mm2ModeAnimSerial += 1
+		local serial=mm2ModeAnimSerial
+		if Prefs.reduceMotion or not G.isOpen or not Root.Visible then
+			G.syncMM2Navigation()
+			return
+		end
+		veil.Visible=true
+		veil.BackgroundTransparency=1
+		veilGlow.BackgroundTransparency=0.97
+		tween(veil,0.10,{BackgroundTransparency=0.90},EASE.Quad)
+		tween(veilGlow,0.12,{BackgroundTransparency=0.92},EASE.Quad)
+		task.delay(0.08,function()
+			if Destroyed or serial~=mm2ModeAnimSerial then return end
+			G.syncMM2Navigation()
+			if G.fitWindow then G.fitWindow() end
+			if murderPage then
+				murderPage.Position=off(murderBasePos,enabled and 10 or -10,0)
+				tween(murderPage,0.24,{Position=murderBasePos},EASE.Quart)
+			end
+			if enabled then
+				focus.frame.Position=off(focusBasePos,0,-8)
+				tween(focus.frame,0.24,{Position=focusBasePos},EASE.Quart)
+			else
+				normal.frame.Position=off(normalBasePos,0,-8)
+				tween(normal.frame,0.24,{Position=normalBasePos},EASE.Quart)
+				G.Sidebar.Position=off(sidebarBasePos,-10,0)
+				tween(G.Sidebar,0.24,{Position=sidebarBasePos},EASE.Quart)
+			end
+			tween(veil,0.18,{BackgroundTransparency=1},EASE.Quad)
+			tween(veilGlow,0.20,{BackgroundTransparency=0.97},EASE.Quad)
+			task.delay(0.20,function()
+				if not Destroyed and serial==mm2ModeAnimSerial and veil.Parent then veil.Visible=false end
+			end)
+		end)
 	end
 	function Ext.setMM2OnlyMode(enabled)
 		enabled=enabled==true
@@ -8852,18 +8933,18 @@ Ext.run(function()
 		Ext.cancelNavContent()
 		if G.cancelWindowDrag then G.cancelWindowDrag() end
 		G.Side.hideTip()
-		-- Finaliza um eventual tween lateral antes de entregar o layout ao modo.
 		if enabled then G.Side.setCollapsed(Prefs.sidebarCollapsed,true) end
 		G.MM2Only=enabled
 		G.syncFullUiInputs()
 		if enabled and G.CurrentTab~=G.TI.murder then selectTab(G.TI.murder,true) end
-		G.syncMM2Navigation()
+		runModeTransition(enabled)
 		if G.fitWindow then G.fitWindow() end
 		if Root.Visible then G.defer(function() if not Destroyed and Root.Visible then clampInside(Root,nil,true) end end) end
 		if not enabled then
 			if G.refreshBadges then G.refreshBadges() end
 			if G.mm2DeferredUi then
-				local pending=G.mm2DeferredUi; G.mm2DeferredUi=nil
+				local pending=G.mm2DeferredUi
+				G.mm2DeferredUi=nil
 				for _,fn in ipairs(pending) do G.defer(fn) end
 			end
 		end
