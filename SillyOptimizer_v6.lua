@@ -22032,7 +22032,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		elseif field=="Color" then
 			local a=numbers(s,3); if a and s:find("Color3.fromRGB",1,true) then return Color3.fromRGB(table.unpack(a)) end
 		elseif field=="RelCF" then
-			local a=numbers(s,12); if a then return CFrame.new(table.unpack(a)) end
+			local a=numbers(s,12) or numbers(s,3); if a then return CFrame.new(table.unpack(a)) end
 		elseif field=="Material" then
 			local name=s:match("Enum%.Material%.(%w+)"); if name then local ok,val=pcall(function() return Enum.Material[name] end); if ok then return val end end
 		elseif field=="MeshType" then
@@ -22166,30 +22166,33 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if not t then return false end
 		if t.ready~=nil then return t.ready end
 		if t.source=="native" then t.ready=true; return true end
-		local meshIds,seen={},{}; local hasMesh=false
-		local function add(value)
+		local essential,optional,seen={}, {}, {}; local hasMesh=false
+		local function add(list,value)
 			local id=readAssetId(value)
-			if id and not seen[id] then seen[id]=true; meshIds[#meshIds+1]=asset(id) end
+			if id and not seen[id] then seen[id]=true; list[#list+1]=asset(id) end
 		end
 		for _,entry in ipairs(t.parts) do
 			local p=entry.obj; local m=p:IsA("MeshPart") and p or p:FindFirstChildOfClass("SpecialMesh")
 			if m and readAssetId(m.MeshId) then
-				hasMesh=true; add(m.MeshId); add(m:IsA("MeshPart") and m.TextureID or m.TextureId)
+				local list=not hasMesh and essential or optional; hasMesh=true
+				add(list,m.MeshId); add(list,m:IsA("MeshPart") and m.TextureID or m.TextureId)
 			end
-			local surface=p:FindFirstChildOfClass("SurfaceAppearance")
-			if surface then add(surface.ColorMap) end
 		end
-		if not hasMesh then t.ready=false; return false end
-		-- Preload only in asynchronous template workers. A thrown API exception is inconclusive;
-		-- an explicit asset failure is enough to preserve the original weapon.
-		local failed=false
-		local ok=pcall(function()
-			game:GetService("ContentProvider"):PreloadAsync(meshIds,function(_,status)
-				if status==Enum.AssetFetchStatus.Failure or status==Enum.AssetFetchStatus.TimedOut then failed=true end
+		if not hasMesh then t.ready=false; t.readyError="no mesh"; return false end
+		local function fetch(list)
+			if #list==0 then return true end
+			local failure; local ok,err=pcall(function()
+				game:GetService("ContentProvider"):PreloadAsync(list,function(id,status)
+					if status==Enum.AssetFetchStatus.Failure or status==Enum.AssetFetchStatus.TimedOut then failure=tostring(id).." "..tostring(status) end
+				end)
 			end)
-		end)
-		t.ready=not (ok and failed)
-		return t.ready
+			return ok and not failure, failure or (not ok and tostring(err) or nil)
+		end
+		local ready,reason=fetch(essential); t.ready=ready==true; t.readyError=reason
+		if not t.ready then return false end
+		local extra,why=fetch(optional)
+		if not extra then t.partial=true; t.optionalError=why end
+		return true
 	end
 	local function destroyTemplate(t)
 		if t then for _,part in ipairs(t.parts) do releaseTemplatePart(part.obj) end end
@@ -22223,7 +22226,11 @@ function Ext.buildMM2SkinStudio(panel, accent)
 					end
 				end
 			end
-			if root.class=="Part" and not rootMesh then destroyTemplate(template); return end
+			if root.class=="Part" and not rootMesh then
+				local childMesh=false
+				for i=2,#template.parts do if template.parts[i].obj:IsA("MeshPart") then childMesh=true; break end end
+				if not childMesh then destroyTemplate(template); return end
+			end
 		else
 			if not skin.MeshId then return end
 			local part=ownTemplatePart(Instance.new("Part")); configurePart(part); part.Size=v(1,1,1)
@@ -22331,7 +22338,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local id=displayOnly and skin.displayId or skin.itemId
 		if not id then return end
 		local ok,roots=pcall(function() return game:GetObjects(asset(id)) end)
-		if not ok or type(roots)~="table" then return end
+		if not ok or type(roots)~="table" then return nil,"model "..id..": "..tostring(roots) end
 		local template
 		if not S.closed and not Destroyed then
 			local success=pcall(function()
@@ -22365,7 +22372,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			if not success then destroyTemplate(template); template=nil end
 		end
 		for _,obj in ipairs(roots) do pcall(function() obj:Destroy() end) end
-		return template
+		return template,not template and ("model "..id.." has no verified weapon geometry") or nil
 	end
 	-- Only read existing native weapon visuals that exactly match the known mesh AND texture.
 	-- Never change another character or its tool; clones are sanitized and unparented.
@@ -22409,30 +22416,31 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for skin in pairs(S.cached) do
 			if S.selected[skin.kind]~=skin.key and not skin.pending then inactive[#inactive+1]=skin end
 		end
-		if #inactive<=8 then return end
+		local cap=Env.touch and 12 or 32
+		if #inactive<=cap then return end
 		table.sort(inactive,function(a,b) return (a.usedAt or 0)<(b.usedAt or 0) end)
-		for i=1,#inactive-8 do
+		for i=1,#inactive-cap do
 			local skin=inactive[i]
 			releaseSkinTemplates(skin); skin.attempted=false
 		end
 	end
-	local function requestTemplate(skin)
+	local function requestTemplate(skin,warmOnly)
 		skin.usedAt=os.clock()
-		if skin.pending or S.closed or Destroyed then return end
+		if skin.pending or S.closed or Destroyed or (S.activeLoads or 0)>=2 then return end
 		if skin.displayTemplate and skin.heldTemplate and (skin.displayTemplate.bodySlot or skin.displayTemplate.source=="native" or not skin.displayTemplate.complex and not skin.displayTemplate.grip) then return end
 		local now=os.clock()
-		if skin.nextRetry and now<skin.nextRetry and skin.templateRevision==S.modelRevision then return end
-		local rev=S.modelRevision
-		skin.pending=true; skin.templateRevision=rev
-		local function current() return not S.closed and not Destroyed and S.catalog[skin.key]==skin and S.modelRevision==rev end
+		if skin.nextRetry and now<skin.nextRetry and skin.templateRevision==(skin.modelEpoch or 0) then return end
+		local rev=skin.modelEpoch or 0
+		skin.pending=true; skin.templateRevision=rev; S.activeLoads=(S.activeLoads or 0)+1
+		local function current() return not S.closed and not Destroyed and S.catalog[skin.key]==skin and (skin.modelEpoch or 0)==rev end
 		local function note(stage,err)
 			local msg=stage..": "..tostring(err)
 			if skin.lastError~=msg then skin.lastError=msg; warn("[SillyHub / Atelier] "..skin.key.." "..msg) end
 		end
 		local function prepare(stage,fn,verifiedLegacy)
-			local ok,t=pcall(fn)
+			local ok,t,reason=pcall(fn)
 			if not ok then note(stage,t); return nil end
-			if not t then return nil end
+			if not t then if reason then note(stage,reason) end; return nil end
 			if not current() then destroyTemplate(t); return nil end
 			local ready,accepted=pcall(function()
 				-- The original, previously tested legacy meshes need no remote model request.
@@ -22440,7 +22448,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				return templateReady(t)
 			end)
 			if not ready or not accepted or not current() then
-				destroyTemplate(t); if not ready then note(stage,accepted) elseif not accepted then note(stage,"asset preload failed") end; return nil
+				destroyTemplate(t); if not ready then note(stage,accepted) elseif not accepted then note(stage,t.readyError or "asset preload failed") end; return nil
 			end
 			return t
 		end
@@ -22473,17 +22481,22 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				if not current() then return end
 				-- Build local candidates before asking Roblox for additional assets.
 				local h,d
+				if not skin.displayTemplate or not skin.heldTemplate then
+					local nativeOk,nd,nh=pcall(observeNative,skin,not skin.displayTemplate,not skin.heldTemplate)
+					if nativeOk then if current() then if nd or nh then publish(nd,nh) end else destroyTemplate(nd); if nh~=nd then destroyTemplate(nh) end end end
+				end
+				if not current() then return end
 				if not skin.heldTemplate and capturedHeld[skin.key] then h=prepare("capture",function() return fromDump(skin,capturedHeld[skin.key]) end) end
-				if not skin.displayTemplate and (skin.root or not capturedHeld[skin.key]) then d=prepare("local model",function() return fromDump(skin) end,not skin.root and verifiedLegacy()) end
+				if not skin.displayTemplate and (skin.root or skin.MeshId and not capturedHeld[skin.key]) then d=prepare("local model",function() return fromDump(skin) end,not skin.root and verifiedLegacy()) end
 				if d or h then publish(d,h) end
 				if not current() then return end
 				-- A valid local template already applies; do not block it on native or asset discovery.
-				local nativeOk,nd,nh=pcall(observeNative,skin,not skin.displayTemplate or not skin.displayTemplate.bodySlot,not skin.heldTemplate or skin.heldTemplate.eventPreview)
+				local nativeOk,nd,nh=pcall(observeNative,skin,not skin.displayTemplate or (skin.displayTemplate.source~="native" and skin.displayTemplate.complex and not skin.displayTemplate.bodySlot),not skin.heldTemplate or skin.heldTemplate.eventPreview)
 				if nativeOk then
 					if current() then if nd or nh then publish(nd,nh) end else destroyTemplate(nd); if nh~=nd then destroyTemplate(nh) end end
 				else note("native model",nd) end
 				if not current() then return end
-				if (not skin.displayTemplate or not skin.heldTemplate and skin.displayTemplate.complex) and (not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge)) then
+				if not warmOnly and (not skin.displayTemplate or not skin.heldTemplate and skin.displayTemplate.complex) and (not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge)) then
 					skin.assetTried=true; skin.assetRevision=rev; skin.nextAssetRetry=os.clock()+45
 					if skin.displayId and (not skin.displayTemplate or not skin.displayTemplate.explicitDisplay and skin.displayTemplate.source~="native") then
 						local t=prepare("display asset",function() return fromAsset(skin,true) end); if t then publish(t,nil) end
@@ -22494,9 +22507,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 					end
 				end
 			end)
-			skin.pending=false
+			skin.pending=false; S.activeLoads=math.max(0,(S.activeLoads or 1)-1)
 			if not current() then return end
-			skin.attempted=true; skin.nextRetry=os.clock()+(skin.template and 12 or 6)
+			skin.attempted=not warmOnly or skin.template~=nil; skin.nextRetry=os.clock()+(skin.template and 12 or 6); if warmOnly and not skin.template then skin.nextRetry=nil end
 			if not ok then note("loader",err) end
 			pruneTemplates()
 		end)
@@ -22635,19 +22648,21 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			end
 		end
 	end
-	local function newReplica(anchor,target)
+	local function newReplica(anchor,target,previous)
 		local snap={key=target.skin.key,kind=target.skin.kind,template=target.template,parts={},hidden={},sounds={},effects={},anchor=anchor,tool=target.tool,grip=target.grip,offset=target.offset,slot=target.slot,approximate=target.approximate}
 		local ok,err=pcall(function()
 			local hasVisible=false
 			for _,entry in ipairs(target.template.parts) do if entry.obj.Transparency<1 then hasVisible=true end end
 			if not hasVisible then error("no visible geometry") end
 			for _,entry in ipairs(target.template.parts) do
-				local p=entry.obj:Clone(); configurePart(p)
+				local p=entry.obj:Clone(); configurePart(p); p.LocalTransparencyModifier=0
 				p.Name="SillyWeaponCosmetic"; local cf=replicaFrame(anchor,target)
 				p.CFrame=cf*entry.rel
-				snap.parts[#snap.parts+1]={obj=p,rel=entry.rel,name=entry.name}; p.Parent=Workspace.CurrentCamera or Workspace
+				snap.parts[#snap.parts+1]={obj=p,rel=entry.rel,name=entry.name}
 			end
 			if not installEffectLinks(snap.parts,target.template) then target.template.partial=true end
+			for _,entry in ipairs(snap.parts) do entry.obj.Parent=Workspace.CurrentCamera or Workspace end
+			if previous then restoreReplica(previous); previous.replaced=true end
 			local objects={anchor}; local container=target.tool or anchor
 			bindMovingParts(snap,container); syncEffects(snap,container)
 			for _,obj in ipairs(container:GetDescendants()) do if obj:IsA("BasePart") and obj~=anchor then objects[#objects+1]=obj end end
@@ -22671,7 +22686,16 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for anchor,snap in pairs(S.original) do
 			local t=targets[anchor]
 			local valid=true; for _,entry in ipairs(snap.parts) do if not entry.obj.Parent then valid=false; break end end
-			if not t or t.skin.key~=snap.key or t.template~=snap.template or t.tool~=snap.tool or t.slot~=snap.slot or not valid then restoreReplica(snap); S.original[anchor]=nil
+			local selected=S.selected[snap.kind]
+			local pendingSkin=S.catalog[selected or ""]
+			local char=LocalPlayer.Character; local ref=char and char:FindFirstChild("DisplayRef"..snap.kind)
+			local currentAnchor=snap.tool and snap.tool.Parent==char or (not snap.tool and ref and ref.Value==anchor)
+			local waiting=not t and selected and pendingSkin and (pendingSkin.pending or not pendingSkin.template) and currentAnchor and anchor.Parent and valid
+			if waiting then
+				-- Keep the last working cosmetic during an asynchronous selection. Explicit reset still restores immediately.
+			elseif not t or not valid then restoreReplica(snap); S.original[anchor]=nil
+			elseif t.skin.key~=snap.key or t.template~=snap.template or t.tool~=snap.tool or t.slot~=snap.slot then
+				-- Replacement is committed in the second pass; the old appearance survives a failed clone.
 			else
 				snap.offset=t.offset; snap.grip=t.grip; snap.approximate=t.approximate
 				local changed=false
@@ -22684,9 +22708,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local count=0
 		for anchor,target in pairs(targets) do
 			local snap=S.original[anchor]
-			if not snap then snap=newReplica(anchor,target); S.original[anchor]=snap end
+			if not snap or snap.key~=target.skin.key or snap.template~=target.template or snap.tool~=target.tool or snap.slot~=target.slot then
+				local candidate=newReplica(anchor,target,snap)
+				if candidate then snap=candidate; S.original[anchor]=snap
+				elseif snap and snap.replaced then snap=nil; S.original[anchor]=nil end
+			end
 			if snap then
-				count=count+1
+				if snap.key==target.skin.key then count=count+1 end
 				-- The engine may rebuild meshes or reset local visibility between rounds.
 				for obj,base in pairs(snap.hidden) do
 					if not obj.Parent then snap.hidden[obj]=nil
@@ -22707,11 +22735,15 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 		return count
 	end
-	track(RunService.RenderStepped:Connect(function()
+	local function renderCosmetics()
 		if S.closed or not S.enabled then return end
 		for anchor,snap in pairs(S.original) do
 			if not anchor.Parent then restoreReplica(snap); S.original[anchor]=nil
 			else
+				for obj in pairs(snap.hidden) do
+					if not obj.Parent then snap.hidden[obj]=nil
+					elseif obj.LocalTransparencyModifier~=1 then snap.hidden[obj]=obj.LocalTransparencyModifier; obj.LocalTransparencyModifier=1 end
+				end
 				local cf=replicaFrame(anchor,snap)
 				local hidden=(snap.hidden[anchor] or 0)>=1
 				-- A transparent Handle can be only a carrier for visible child geometry.
@@ -22740,9 +22772,17 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				snap.renderHidden=hidden
 			end
 		end
-	end))
+	end
+	local function renderSafely()
+		local ok,err=pcall(renderCosmetics)
+		if not ok then local msg=tostring(err); if S.renderError~=msg then S.renderError=msg; warn("[SillyHub / Atelier] Render: "..msg) end end
+	end
+	local renderName="SillyAtelier_"..tostring(S)
+	local bound=pcall(function() RunService:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value-1,renderSafely) end)
+	if bound then S.renderBinding=renderName else track(RunService.RenderStepped:Connect(renderSafely)) end
 	-- Atelier Collection UI: bounded, recycled 2D catalogue; no ViewportFrame or model requests for browsing.
 	local card=Ext.card(panel,1,1)
+		card.ClipsDescendants=false
 	card.Name="MM2SkinStudio"
 	local UI={favorites={},recent={},presets={},category="All",order=1,density=2,year="All",event="All",slot=1,filters=false,filterMenu=nil,settings=false,inspectOpen=false,focus=nil,scroll=0,pool={},list={},imageCache={},imageOrder={},jobs={},tokens=setmetatable({},{__mode="k"}),workers=0}
 	UI.meta={
@@ -22837,7 +22877,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		["ZombieG2018"]={year="2018",event="Halloween"},["ZombieK2018"]={year="2018",event="Halloween"},["Zombie_K_2021"]={year="2021",event="Halloween"},["Zombie_K_2023"]={year="2023",event="Halloween"},["ZombifiedG"]={year="2019",event="Halloween"},["ZombifiedK"]={year="2019",event="Halloween"},["Zombified_K_2022"]={year="2022",event="Halloween"},["molten"]={year="2022",event="Halloween"},
 	}
 	local function surface(parent,name,col)
-		return make("Frame",{Name=name,BackgroundColor3=col or C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=parent},{corner(8),stroke(C.Stroke,1,.38)})
+		return make("Frame",{Name=name,BackgroundColor3=col or C.Surface2,BorderSizePixel=0,ClipsDescendants=false,Parent=parent},{corner(10)})
 	end
 	local function label(parent,value,size,col,bold)
 		return text({Text=value,TextColor3=col or C.Text,Font=bold and F.Bold or F.Reg,TextSize=size,TextTruncate=Enum.TextTruncate.AtEnd,Parent=parent})
@@ -22850,7 +22890,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 	end
 	local function btn(parent,name,value,fn)
-		local b=make("TextButton",{Name=name,Text=value,TextColor3=C.Text,Font=F.Bold,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,BorderSizePixel=0,AutoButtonColor=true,Parent=parent},{corner(7),stroke(C.Stroke,1,.4)})
+		local b=make("TextButton",{Name=name,Text=value,TextColor3=C.Text,Font=F.Bold,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,BorderSizePixel=0,AutoButtonColor=false,Parent=parent},{corner(9),stroke(C.Stroke,1,.52)})
+		if Ext.avatarFeedback then Ext.avatarFeedback(b,accent,true) end
 		if fn then b.Activated:Connect(function(...)
 			local ok,err=pcall(fn,...); if not ok then warn("[SillyHub / Atelier] Button "..name..": "..tostring(err)) end
 		end) end
@@ -22858,9 +22899,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function paint(b,selected,value)
 		if value then b.Text=value end
-		b.BackgroundColor3=selected and C.Surface2:Lerp(accent,.32) or C.Surface2
+		local bg=selected and C.Surface2:Lerp(accent,.30) or C.Surface2
 		b.TextColor3=selected and C.Text or C.Sub
-		local edge=b:FindFirstChildOfClass("UIStroke"); if edge then edge.Color=selected and accent or C.Stroke; edge.Transparency=selected and .12 or .4 end
+		if Ext.avatarFeedbackState then Ext.avatarFeedbackState(b,bg,selected and accent or C.Stroke,selected and .12 or .52)
+		else b.BackgroundColor3=bg; local edge=b:FindFirstChildOfClass("UIStroke"); if edge then edge.Color=selected and accent or C.Stroke; edge.Transparency=selected and .12 or .52 end end
 	end
 	local years={"All","2026","2025","2024","2023","2022","2021","2020","2019","2018","2017","2016","2015","Unknown"}
 	local events={"All","Halloween","Christmas","Summer","Valentines","Roblox20","Unknown"}
@@ -22911,6 +22953,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); restoreAll(); setEnabled(false); print("[SillyHub / Atelier] Restored all"); render(false) end)
 	local settings=btn(card,"Settings","⋯",function() UI.settings=not UI.settings; UI.filters=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
 	local search=make("TextBox",{Name="SkinSearch",Text=S.query,PlaceholderText=L("Pesquisar skins…","Search skins…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(8),stroke(C.Stroke,1,.35),pad(10,0,10,0)})
+	if Ext.avatarSearchFeedback then Ext.avatarSearchFeedback(search,accent) end
 	local filter=btn(card,"Filters",L("Filtros","Filters"),function() UI.filters=not UI.filters; UI.settings=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
 	local orders={L("Raridade","Rarity"),"A–Z","Z–A",L("Mais novas","Newest")}
 	local order=btn(card,"Sort",orders[UI.order],function() UI.order=UI.order%#orders+1; render(true) end)
@@ -22948,7 +22991,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		setEnabled(next(S.selected)~=nil); render(false)
 	end)
 	local presetClear=btn(tools,"ClearPreset",L("Apagar","Delete"),function() UI.presets[UI.slot]=nil; refreshSelection(); saveSoon() end)
-	local scroll=make("ScrollingFrame",{Name="CatalogueScroll",BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=4,ScrollBarImageColor3=accent,ScrollBarImageTransparency=.32,Active=true,Parent=card})
+	local scroll=make("ScrollingFrame",{Name="CatalogueScroll",BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=12,ScrollBarImageColor3=accent,ScrollBarImageTransparency=.08,VerticalScrollBarInset=Enum.ScrollBarInset.None,ElasticBehavior=Enum.ElasticBehavior.WhenScrollable,Active=true,Parent=card})
+	local scrollRail=make("TextButton",{Name="CatalogueScrollRail",Text="",AutoButtonColor=false,BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=card},{corner(7)})
+	local scrollThumb=make("Frame",{Name="Thumb",BackgroundColor3=accent,BackgroundTransparency=.2,BorderSizePixel=0,Active=false,Parent=scrollRail},{corner(7)})
+	local scrollDrag
 	local empty=label(scroll,L("Nenhuma skin encontrada","No skins found"),14,C.Sub,true); empty.TextXAlignment=Enum.TextXAlignment.Center
 	local inspector=surface(card,"Inspector",C.Surface2)
 	local stage=surface(inspector,"Preview2D",C.Bg)
@@ -22959,7 +23005,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local detailMeta=label(inspector,"",11,C.Sub)
 	local equip=btn(inspector,"Equip",L("Equipar","Equip"),function()
 		local skin=S.catalog[UI.focus or ""]; if not skin then return end
-		if S.selected[skin.kind]~=skin.key then restoreKind(skin.kind) end
+		if S.enabled and S.selected[skin.kind]==skin.key then
+			S.selected[skin.kind]=nil; restoreKind(skin.kind); setEnabled(next(S.selected)~=nil); render(false); return
+		end
 		S.selected[skin.kind]=skin.key; remember(skin.key); UI.inspectOpen=false
 		print("[SillyHub / Atelier] Equip "..skin.key); setEnabled(true); render(false)
 	end)
@@ -22969,15 +23017,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end)
 	local closeDetail=btn(inspector,"CloseDetail","×",function() UI.inspectOpen=false; layout() end)
 	inspector.ZIndex=4; inspector.Active=false
-	local equipped=surface(card,"EquippedStrip")
-	local selection={}
-	for _,kind in ipairs(kinds) do
-		local frame=make("Frame",{Name=kind,BackgroundTransparency=1,Parent=equipped})
-		local title=label(frame,kind=="Knife" and L("FACA","KNIFE") or L("ARMA","GUN"),10,accent,true)
-		local name=label(frame,L("Original","Original"),12,C.Text,true)
-		local reset=btn(frame,"Reset","↺",function() S.selected[kind]=nil; restoreKind(kind); if not next(S.selected) then setEnabled(false) else runUpdate() end; pruneTemplates(); render(false) end)
-		selection[kind]={frame=frame,title=title,name=name,reset=reset}
-	end
+
 	-- Two image workers, stale-token cancellation, and a bounded cache of resolved URLs.
 	local function stopImage(img) UI.tokens[img]=nil end
 	local function imageValid(job)
@@ -22985,10 +23025,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function cacheImage(key,uri)
 		if UI.imageCache[key]==nil then UI.imageOrder[#UI.imageOrder+1]=key end
-		UI.imageCache[key]=uri; if #UI.imageOrder>256 then UI.imageCache[table.remove(UI.imageOrder,1)]=nil end
+		UI.imageCache[key]=uri; if #UI.imageOrder>1200 then UI.imageCache[table.remove(UI.imageOrder,1)]=nil end
 	end
 	local function queueImage(img,fallback,skin)
-		stopImage(img); img.Image=""; img.Visible=true; fallback.Visible=false
+		if not UI.imageSignals then UI.imageSignals=setmetatable({},{__mode="k"}) end
+		if not UI.imageSignals[img] then
+			UI.imageSignals[img]=img:GetPropertyChangedSignal("IsLoaded"):Connect(function() if img.IsLoaded and img.Image~="" then fallback.Visible=false end end)
+		end
+		stopImage(img); if Ext.avatarVisualTween then Ext.avatarVisualTween(img,0,{ImageTransparency=0}) else img.ImageTransparency=0 end; img.Image=""; img.Visible=true; fallback.Visible=false
 		if not skin then return end
 		local cacheKey=skin.key.."|"..tostring(skin.image).."|"..tostring(skin.dumpImage).."|"..tostring(skin.itemId)
 		local cached=UI.imageCache[cacheKey]
@@ -23010,13 +23054,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 						if not imageValid(job) then break end
 						if not seen[uri] then
 							seen[uri]=true; job.img.Image=uri
-							local deadline=os.clock()+1.4
+							local deadline=os.clock()+3.5
 							task.wait(.05)
 							while imageValid(job) and not job.img.IsLoaded and os.clock()<deadline do task.wait(.08) end
 							if imageValid(job) and job.img.IsLoaded then loaded=true; cacheImage(job.cacheKey,uri); job.fallback.Visible=false; break end
 						end
 					end
-					if imageValid(job) and not loaded then job.img.Image=""; job.fallback.Visible=true end
+					if imageValid(job) and not loaded then job.img.Image=job.cached or job.skin.image or ""; job.fallback.Visible=not job.img.IsLoaded end
 				end
 				task.wait()
 			end
@@ -23025,7 +23069,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function tileNew()
 		local t={}
-		t.frame=make("TextButton",{Name="SkinTile",Text="",AutoButtonColor=true,BackgroundColor3=C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=scroll},{corner(8),stroke(C.Stroke,1,.4)})
+		t.frame=make("TextButton",{Name="SkinTile",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,ClipsDescendants=false,Parent=scroll},{corner(10),stroke(C.Stroke,1,.55)})
+		if Ext.avatarFeedback then Ext.avatarFeedback(t.frame,accent,true) end
 		t.edge=t.frame:FindFirstChildOfClass("UIStroke")
 		t.stage=surface(t.frame,"ThumbnailStage",C.Bg)
 		t.image=make("ImageLabel",{BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Size=UDim2.new(1,-12,1,-12),Position=UDim2.fromOffset(6,6),Parent=t.stage})
@@ -23045,15 +23090,61 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local color=rarityColors[skin.rarity] or C.Sub
 		if t.key~=skin.key or t.revision~=S.revision then t.key=skin.key; t.revision=S.revision; queueImage(t.image,t.fallback,skin) end
 		local selected=UI.focus==skin.key
-		t.frame.Visible=true; t.edge.Color=selected and accent or color; t.edge.Thickness=selected and 2 or 1; t.edge.Transparency=selected and 0 or .68
+		t.frame.Visible=true
+		local active=S.enabled and S.selected[skin.kind]==skin.key
+		local bg=C.Surface2:Lerp(color,selected and .18 or active and .12 or .035)
+		local edgeColor=selected and accent or color; local alpha=selected and .05 or active and .18 or .67
+		if Ext.avatarFeedbackState then Ext.avatarFeedbackState(t.frame,bg,edgeColor,alpha) else t.frame.BackgroundColor3=bg; t.edge.Color=edgeColor; t.edge.Transparency=alpha end
+		t.edge.Thickness=1
 		t.stage.BackgroundColor3=C.Bg:Lerp(color,.12)
 		t.name.Text=skin.name; t.rare.Text=skin.rarity; t.rare.TextColor3=color
-		t.star.Text=UI.favorites[skin.key] and "♥" or ""; t.mark.Visible=S.selected[skin.kind]==skin.key
-		local metaH=lh*2+6; place(t.frame,x,y,w,h); place(t.stage,4,4,w-8,h-metaH-4); place(t.name,7,h-metaH+2,w-14,lh); place(t.rare,7,h-lh-3,w-32,lh); place(t.star,w-24,h-lh-3,18,lh); place(t.mark,w-30,2,18,lh)
+		t.star.Text=UI.favorites[skin.key] and "♥" or ""; t.mark.Visible=active; t.mark.Text=(S.applied and S.applied[skin.key]) and "✓" or "…"
+		local metaH=lh*2+6; place(t.frame,x,y,w,h); place(t.stage,5,5,w-10,h-metaH-6); place(t.name,7,h-metaH+2,w-14,lh); place(t.rare,7,h-lh-3,w-32,lh); place(t.star,w-24,h-lh-3,18,lh); place(t.mark,w-30,2,18,lh)
 	end
-	local function logicalScroll() return scroll.CanvasPosition.Y/math.max(.01,G.FitScale.Scale) end
-	local function scrollTo(y)
-		local scale=math.max(.01,G.FitScale.Scale); scroll.CanvasPosition=Vector2.new(0,math.max(0,y)*scale)
+	local function canvasScale()
+		local actual=scroll.AbsoluteCanvasSize
+		if geometry and actual and actual.Y>0 and geometry.canvasH and geometry.canvasH>0 then
+			local ratio=actual.Y/geometry.canvasH; local scale=math.max(.01,G.FitScale.Scale)
+			if math.abs(ratio-scale)<.03 or math.abs(ratio-1)<.03 then return math.max(.01,ratio) end
+		end
+		return math.max(.01,G.FitScale.Scale)
+	end
+	local function logicalScroll() return scroll.CanvasPosition.Y/canvasScale() end
+	local function scrollTo(y) scroll.CanvasPosition=Vector2.new(0,math.max(0,y)*canvasScale()) end
+	local function syncRail()
+		local g=geometry; if not g then return end
+		local range=math.max(0,g.canvasH-g.gridH); scrollRail.Visible=range>0
+		if range<=0 then return end
+		local minH=math.min(g.gridH,math.ceil(36/math.max(.01,G.FitScale.Scale)))
+		local height=math.min(g.gridH,math.max(minH,math.floor(g.gridH*g.gridH/g.canvasH)))
+		local top=math.floor((g.gridH-height)*math.clamp(logicalScroll()/range,0,1))
+		g.thumbH=height; g.thumbY=top
+		place(scrollThumb,2,top,math.max(4,g.bar-4),height)
+	end
+	local function dragTo(input)
+		local g=geometry; if not g or not scrollDrag then return end
+		local pos=(input.Position.Y-scrollRail.AbsolutePosition.Y)/math.max(.01,G.FitScale.Scale)-scrollDrag.offset
+		local ratio=math.clamp(pos/math.max(1,g.gridH-(g.thumbH or 1)),0,1)
+		scrollTo(ratio*math.max(0,g.canvasH-g.gridH)); syncRail()
+	end
+	-- Native wheel and swipe still operate on the ScrollingFrame; this independent thumb is large enough to drag.
+	if UserInputService and scrollRail.InputBegan then
+		track(scrollRail.InputBegan:Connect(function(input)
+			if not isPress(input) or not geometry or not scrollRail.Visible then return end
+			local g=geometry; local y=(input.Position.Y-scrollRail.AbsolutePosition.Y)/math.max(.01,G.FitScale.Scale)
+			local top,height=g.thumbY or 0,g.thumbH or 1
+			scrollDrag={input=input,offset=y>=top and y<=top+height and y-top or height*.5}
+			if Ext.avatarVisualTween then Ext.avatarVisualTween(scrollThumb,.12,{BackgroundTransparency=0}) end
+			dragTo(input)
+		end))
+		track(UserInputService.InputChanged:Connect(function(input)
+			if scrollDrag and (input==scrollDrag.input or scrollDrag.input.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement) then dragTo(input) end
+		end))
+		track(UserInputService.InputEnded:Connect(function(input)
+			if scrollDrag and (input==scrollDrag.input or input.UserInputType==Enum.UserInputType.MouseButton1 and scrollDrag.input.UserInputType==Enum.UserInputType.MouseButton1) then
+				scrollDrag=nil; if Ext.avatarVisualTween then Ext.avatarVisualTween(scrollThumb,.18,{BackgroundTransparency=.2}) end
+			end
+		end))
 	end
 	refreshTiles=function(force)
 		if not geometry or S.closed then return end
@@ -23070,12 +23161,12 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for i=first*g.cols+1,math.min(#UI.list,(last+1)*g.cols) do
 			local skin=UI.list[i]; local t=used[skin.key]
 			if not t then while UI.pool[free] and UI.pool[free].key do free=free+1 end; t=UI.pool[free]; if not t then t=tileNew(); UI.pool[free]=t end; free=free+1 end
-			tileBind(t,skin,((i-1)%g.cols)*(g.tileW+g.gap),math.floor((i-1)/g.cols)*step,g.tileW,g.tileH,g.labelH)
+			tileBind(t,skin,g.inset+((i-1)%g.cols)*(g.tileW+g.gap),g.inset+math.floor((i-1)/g.cols)*step,g.tileW,g.tileH,g.labelH)
 		end
 		-- Retain at most the visible/overscan capacity, even after a wide-to-narrow resize.
 		local limit=math.max(1,(math.ceil(g.gridH/step)+4)*g.cols)
 		for i=#UI.pool,1,-1 do if #UI.pool<=limit then break end; local t=UI.pool[i]; if not t.key then stopImage(t.image); t.frame:Destroy(); table.remove(UI.pool,i) end end
-		empty.Visible=#UI.list==0; place(empty,0,0,g.gridW-6,math.min(84,g.gridH))
+		empty.Visible=#UI.list==0; place(empty,0,0,g.gridW-g.bar-2,math.min(84,g.gridH))
 	end
 	refreshSelection=function()
 		local skin=S.catalog[UI.focus or ""]
@@ -23087,9 +23178,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local meta=skin and UI.meta[skin.key] or nil
 		detailMeta.Text=meta and table.concat({meta.year or "",meta.event and (eventLabels[meta.event] or meta.event) or ""},"  "):gsub("^%s+",""):gsub("%s+$","") or ""
 		local active=skin and S.selected[skin.kind]==skin.key
-		equip.Active=skin~=nil; equip.AutoButtonColor=skin~=nil; paint(equip,skin~=nil,active and (S.enabled and L("Selecionada","Selected") or L("Reativar","Enable")) or L("Equipar","Equip"))
+		equip.Active=skin~=nil; equip.AutoButtonColor=false; paint(equip,skin~=nil,active and (S.enabled and ((S.applied and S.applied[key]) and L("Restaurar","Restore") or L("Cancelar","Cancel")) or L("Reativar","Enable")) or L("Equipar","Equip"))
 		favorite.Active=skin~=nil; paint(favorite,skin and UI.favorites[skin.key],skin and UI.favorites[skin.key] and "♥" or "♡")
-		for _,kind in ipairs(kinds) do local a=selection[kind]; local s=S.catalog[S.selected[kind] or ""]; a.name.Text=s and s.name or L("Original","Original"); a.name.TextColor3=s and (rarityColors[s.rarity] or C.Text) or C.Sub; a.reset.Active=s~=nil; a.reset.TextTransparency=s and 0 or .5 end
+		
 		paint(toggle,S.enabled,S.enabled and "ON" or "OFF")
 		local p=UI.presets[UI.slot]; presetSlot.Text=L("Conjunto ","Set ")..UI.slot..(p and " •" or ""); presetLoad.Active=p~=nil; presetClear.Active=p~=nil; presetLoad.TextTransparency=p and 0 or .5; presetClear.TextTransparency=p and 0 or .5
 	end
@@ -23120,7 +23211,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			status.Text=L("Falha de aplicação · veja F9","Apply error · see F9"); status.TextColor3=C.Warn
 			return 0
 		end
-		S.updateError=nil; statusFor(n); return n
+		S.updateError=nil
+		local applied={}; if S.enabled then for _,snap in pairs(S.original) do if S.selected[snap.kind]==snap.key then applied[snap.key]=true end end end
+		local old=S.applied or {}; local changed=false
+		for k in pairs(applied) do if not old[k] then changed=true end end
+		for k in pairs(old) do if not applied[k] then changed=true end end
+		S.applied=applied; statusFor(n)
+		if changed then refreshSelection(); refreshTiles(true) end
+		return n
 	end
 	setEnabled=function(on)
 		S.enabled=on
@@ -23150,14 +23248,15 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	-- Pure layout math: all coordinates are logical pixels, not screen pixels.
 	local function dimensions(w,h,touch,density,drawer,scale,filterMenu)
 		scale=scale or 1
-		local p=w<360 and 6 or 10; local gap=6; local inner=w-p*2; local bh=touch and math.clamp(math.ceil(32/scale),42,68) or 34
+		local p=w<360 and 8 or 12; local gap=8; local inner=w-p*2; local bh=touch and math.clamp(math.ceil(32/scale),42,68) or 34
 		local wide=not touch and inner*scale>=640; local side=wide and math.clamp(math.floor(inner*.29),184,252) or 0
 		local gridW=inner-(wide and side+gap or 0)
+		local bar=math.clamp(math.ceil((touch and 15 or 12)/scale),12,48); local inset=5; local usable=math.max(1,gridW-bar-inset*2-2)
 		local minW=({94,118,155})[density]+(touch and 8 or 0)
 		if touch then minW=math.max(minW,({76,94,122})[density]/scale) end
-		local cols=math.clamp(math.floor((gridW-6+gap)/(minW+gap)),1,6)
-		if gridW*scale>=212 and density~=3 then cols=math.max(2,cols) end
-		local tileW=math.floor((gridW-6-(cols-1)*gap)/cols)
+		local cols=math.clamp(math.floor((usable+gap)/(minW+gap)),1,6)
+		if usable*scale>=212 and density~=3 then cols=math.max(2,cols) end
+		local tileW=math.floor((usable-(cols-1)*gap)/cols)
 		local labelH=touch and math.max(20,math.ceil(12/scale)) or 20
 		local tileH=math.clamp(math.floor(tileW*.82)+labelH*2+6,100,math.max(190,math.ceil(125/scale)))
 		local tabCols=inner<300 and 3 or 5; local tabRows=math.ceil(5/tabCols)
@@ -23170,20 +23269,22 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local settingsCols=inner<440 and 2 or 4
 		local settingsH=22+math.ceil(6/settingsCols)*(bh+gap)+14
 		if drawer=="filters" then y=y+filterH+gap elseif drawer=="settings" then y=y+settingsH+gap end
-		local footH=math.max(bh+6,labelH*2+6); local detailH=wide and 0 or bh+labelH*2+13
-		local gridH=math.max(130,math.min(tileH,math.ceil(130/scale)),detailH,h-y-p-footH-gap)
-		local total=y+gridH+gap+footH+p
-		return {p=p,gap=gap,inner=inner,bh=bh,labelH=labelH,scale=scale,wide=wide,side=side,gridW=gridW,cols=cols,tileW=tileW,tileH=tileH,tabCols=tabCols,tabRows=tabRows,headerRows=headerRows,compactHeader=compactHeader,y=y,rarityCols=rarityCols,filterH=filterH,settingsCols=settingsCols,settingsH=settingsH,footH=footH,detailH=detailH,gridH=gridH,total=total}
+		local detailH=wide and 0 or bh+labelH*2+13
+		local gridH=math.max(130,detailH,h-y-p)
+		local total=y+gridH+p
+		return {p=p,gap=gap,inner=inner,bh=bh,labelH=labelH,scale=scale,wide=wide,side=side,gridW=gridW,cols=cols,tileW=tileW,tileH=tileH,tabCols=tabCols,tabRows=tabRows,headerRows=headerRows,compactHeader=compactHeader,y=y,rarityCols=rarityCols,filterH=filterH,settingsCols=settingsCols,settingsH=settingsH,bar=bar,inset=inset,detailH=detailH,gridH=gridH,total=total}
 	end
 	local laying=false
 	layout=function()
 		if S.closed or laying then return end
 		local scale=math.max(.01,G.FitScale.Scale)
-		local w=math.floor(panel.AbsoluteSize.X/scale+.5); if w<180 then return end
 		local body=panel.Parent; local padding=body and body:FindFirstChildOfClass("UIPadding")
+		local w=math.floor((body and body.AbsoluteSize.X or panel.AbsoluteSize.X)/scale+.5)
+		if padding then w=w-(padding.PaddingLeft and padding.PaddingLeft.Offset or 0)-(padding.PaddingRight and padding.PaddingRight.Offset or 0) end
+		w=w-(body and body.ScrollBarThickness or 0)-4; if w<180 then return end
 		local h=math.floor((body and body.AbsoluteSize.Y or panel.AbsoluteSize.Y)/scale+.5)-(padding and padding.PaddingTop.Offset+padding.PaddingBottom.Offset or 16)-2
 		local old=geometry; local position=old and old.scale==scale and logicalScroll() or UI.scroll
-		local g=dimensions(w,math.max(300,h),Env.touch,UI.density,UI.filters and "filters" or UI.settings and "settings" or nil,scale,UI.filters and UI.filterMenu or nil)
+		local g=dimensions(w,math.max(130,h),Env.touch,UI.density,UI.filters and "filters" or UI.settings and "settings" or nil,scale,UI.filters and UI.filterMenu or nil)
 		geometry=g; laying=true
 		local p,gap,inner,bh=g.p,g.gap,g.inner,g.bh; local y=p
 		heading.Visible=not g.compactHeader; heading.Text=inner<560 and "ATELIER" or "ATELIER  /  COLLECTION"
@@ -23225,29 +23326,32 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			for i,b in ipairs(items) do place(b,6+(i-1)%g.settingsCols*(sw+gap),26+math.floor((i-1)/g.settingsCols)*(bh+gap),sw,bh) end
 			y=y+g.settingsH+gap
 		end
-		place(scroll,p,y,g.gridW,g.gridH)
-		local rows=math.ceil(#UI.list/g.cols); g.canvasH=math.max(g.gridH,rows*(g.tileH+gap)-gap)
-		scroll.CanvasSize=UDim2.new(0,0,g.canvasH/g.gridH,0)
+		local detailVisible=not g.wide and UI.inspectOpen and UI.focus~=nil
+		if detailVisible then g.gridH=math.max(130,g.gridH-g.detailH-gap); g.total=y+g.gridH+gap+g.detailH+p end
+		local gridY=y+(detailVisible and g.detailH+gap or 0)
+		place(scroll,p,gridY,g.gridW-g.bar-2,g.gridH); scroll.ScrollBarThickness=0
+		place(scrollRail,p+g.gridW-g.bar,gridY,g.bar,g.gridH)
+		local rows=math.ceil(#UI.list/g.cols); g.canvasH=math.max(g.gridH,rows*(g.tileH+gap)-gap+2*g.inset)
+		scroll.CanvasSize=UDim2.fromOffset(0,g.canvasH)
 		inspector.Visible=g.wide or (UI.inspectOpen and UI.focus~=nil); closeDetail.Visible=not g.wide
-		scroll.ScrollingEnabled=g.wide or not inspector.Visible
+		scroll.ScrollingEnabled=true
 		if g.wide then
 			place(inspector,p+g.gridW+gap,y,g.side,g.gridH)
 			local ih=math.max(24,g.gridH-(bh+76)); local imageH=math.min(ih,math.floor(g.side*.85))
 			place(stage,6,6,g.side-12,imageH); place(detailName,8,imageH+9,g.side-16,23); place(detailRarity,8,imageH+32,g.side-16,17); place(detailMeta,8,imageH+49,g.side-16,17)
 			local fy=g.gridH-bh-6; place(equip,6,fy,g.side-bh-18,bh); place(favorite,g.side-bh-6,fy,bh,bh); detailMeta.Visible=g.gridH>=imageH+bh+76
 		else
-			local dY=y+g.gridH-g.detailH; place(inspector,p,dY,inner,g.detailH)
+			local dY=y; place(inspector,p,dY,inner,g.detailH)
 			local thumbW=math.min(math.ceil(76/scale),math.floor(inner*.23)); place(stage,5,5,thumbW,g.detailH-10)
 			local dx=thumbW+11; local dw=inner-dx-6; local cw=math.min(bh,g.labelH*2)
 			place(detailName,dx,4,dw-cw-gap,g.labelH); place(detailRarity,dx,4+g.labelH,dw-cw-gap,g.labelH); detailMeta.Visible=false
 			place(closeDetail,inner-cw-6,5,cw,cw); place(equip,dx,g.detailH-bh-5,dw-bh-gap,bh); place(favorite,inner-bh-6,g.detailH-bh-5,bh,bh)
 		end
-		local footY=y+g.gridH+gap; place(equipped,p,footY,inner,g.footH)
-		local half=math.floor(inner/2)
-		for i,kind in ipairs(kinds) do local a=selection[kind]; place(a.frame,(i-1)*half,0,half,g.footH); place(a.title,7,2,half-bh-12,g.labelH); place(a.name,7,g.labelH+2,half-bh-12,g.footH-g.labelH-4); place(a.reset,half-bh-4,math.floor((g.footH-bh)/2),bh,bh) end
-		card.Size=UDim2.new(1,0,0,g.total); panel.Size=UDim2.new(1,-2,0,g.total)
+		card.Size=UDim2.new(1,0,0,g.total); panel.Size=UDim2.fromOffset(w,g.total)
+		-- The inner catalogue owns wheel/touch; the outer scroller only scrolls expanded drawers.
+		if body and body:IsA("ScrollingFrame") then body.ScrollingEnabled=g.total>h+2; if not body.ScrollingEnabled then body.CanvasPosition=Vector2.zero end end
 		if old and old.cols~=g.cols then position=math.floor(position/(old.tileH+gap))*old.cols/g.cols*(g.tileH+gap) end
-		UI.scroll=math.clamp(position,0,math.max(0,g.canvasH-g.gridH)); scrollTo(UI.scroll); laying=false; refreshTiles(true)
+		UI.scroll=math.clamp(position,0,math.max(0,g.canvasH-g.gridH)); scrollTo(UI.scroll); laying=false; syncRail(); refreshTiles(true)
 		paint(filter,UI.filters or S.rarity~=1 or UI.year~="All" or UI.event~="All",L("Filtros","Filters")); paint(settings,UI.settings,"⋯")
 		order.Text=g.compactHeader and ({"★","A–Z","Z–A",L("Novo","New")})[UI.order] or orders[UI.order]; year.Text=L("Ano: ","Year: ")..yearLabel(UI.year); event.Text=L("Evento: ","Event: ")..(eventLabels[UI.event] or UI.event); density.Text=L("Grade: ","Grid: ")..densityNames[UI.density]
 	end
@@ -23270,7 +23374,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			if type(key)=="string" and type(meta)=="table" and (meta.ItemType=="Knife" or meta.ItemType=="Gun") then
 				local skin=S.catalog[key] or {key=key}
 				local id=readAssetId(meta.ItemID)
-				if id and skin.itemId and id~=skin.itemId then
+				if id and skin.itemId and id~=skin.itemId and id~=readAssetId(skin.image) and skin.itemId~=readAssetId(meta.Image) and skin.itemId~=readAssetId(meta.DisplayID) then
 					for anchor,snap in pairs(S.original) do if snap.key==key then restoreReplica(snap); S.original[anchor]=nil end end
 					releaseSkinTemplates(skin); capturedHeld[key]=nil; skin={key=key}
 				end
@@ -23293,7 +23397,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			local ok,raw=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua") end)
 			if S.closed or Destroyed then return end
 			local parsed
-			if ok then local valid,value=pcall(decodeDump,raw); if valid then parsed=value end end
+			if ok then local valid,value=pcall(decodeDump,raw); if valid then parsed=value else warn("[SillyHub / Atelier] Community parser: "..tostring(value)) end
+			else warn("[SillyHub / Atelier] Community source unavailable: "..tostring(raw)) end
+			if parsed then local n=0; for _ in pairs(parsed) do n=n+1 end; print("[SillyHub / Atelier] Community records: "..n) end
 			if parsed then
 				S.modelRevision=S.modelRevision+1
 				for key,skin in pairs(parsed) do
@@ -23305,16 +23411,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 							existing.name=displayName(existing.liveName or skin.sourceName,key); if key=="EmptybringerChroma" then existing.name="Emptybringer" end; if existing.rarity=="Chroma" and not existing.name:lower():find("^chroma%s") then existing.name="Chroma "..existing.name end
 							existing.dumpImage=skin.dumpImage or skin.image
 							if not existing.image or existing.image=="" then existing.image=skin.image end
-							-- Invalidate cached or failed models after authoritative metadata arrives.
-							for anchor,snap in pairs(S.original) do if snap.key==key then restoreReplica(snap); S.original[anchor]=nil end end
-							releaseSkinTemplates(existing)
-							for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
-								if skin[field]~=nil then existing[field]=skin[field] end
-							end
-							local capture=capturedHeld[key]
-							if capture and not capture.eventPreview then
-								local p=capture.root.class=="MeshPart" and capture.root.props or capture.children[1].props
-								existing.MeshId=p.MeshId; existing.TextureId=p.TextureID or p.TextureId
+							-- A refresh is additive: never replace a working or identity-linked local model.
+							if not existing.MeshId and not existing.root and skin.MeshId then
+								for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
+									if skin[field]~=nil then existing[field]=skin[field] end
+								end
+								existing.modelEpoch=(existing.modelEpoch or 0)+1
+								existing.nextRetry=nil; existing.nextAssetRetry=nil; existing.assetTried=false
 							end
 						if not existing.template and not existing.pending then existing.attempted=false end
 						end
@@ -23328,9 +23431,55 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			elseif live then source.Text=L("Catálogo do jogo · modelos sob demanda","Live catalog · on-demand models")
 			elseif parsed and next(parsed) then source.Text=L("Catálogo comunitário","Community catalog")
 			else source.Text=L("Catálogo local · build 1468","Local catalog · build 1468") end
-			render()
+			render(); if S.warmAssets then S.warmAssets() end
 		end)
 	end
+	local function warmAssets()
+		if S.warming or S.closed or S.warmedRevision==S.revision then return end
+		S.warming=true; local revision=S.revision
+		G.spawn(function()
+			local seen,batch={},{}; local cp=game:GetService("ContentProvider")
+			local function flush()
+				if #batch==0 then return end
+				local current=batch; batch={}
+				while (S.activeLoads or 0)>0 and not S.closed and not Destroyed do task.wait(.15) end
+				if S.closed or Destroyed then return end
+				pcall(function() cp:PreloadAsync(current,function(_,state)
+					S.warmRequests=(S.warmRequests or 0)+1
+					if state==Enum.AssetFetchStatus.Success then S.warmSuccess=(S.warmSuccess or 0)+1 end
+				end) end)
+				task.wait(.12)
+			end
+			local function add(uri)
+				if not uri or uri=="" or seen[uri] then return end
+				seen[uri]=true; batch[#batch+1]=uri
+				if #batch>=(Env.touch and 8 or 16) then flush() end
+			end
+			local ok,err=pcall(function()
+				for _,skin in ipairs(UI.list) do if S.closed or Destroyed then return end; add(skin.image) end
+				for _,skin in pairs(S.catalog) do
+					if S.closed or Destroyed then return end
+					add(skin.image); add(skin.MeshId); add(skin.TextureId)
+				end
+				flush()
+				local warmed=0; local limit=Env.touch and 4 or 12; local queued={}
+				local function warm(skin)
+					if not skin or queued[skin.key] or warmed>=limit or S.closed or Destroyed or not (skin.MeshId or skin.root or capturedHeld[skin.key]) then return end
+					queued[skin.key]=true
+					while (S.activeLoads or 0)>0 and not S.closed and not Destroyed do task.wait(.15) end
+					if S.closed or Destroyed then return end
+					requestTemplate(skin,true); warmed=warmed+1; task.wait(.15)
+				end
+				for _,key in ipairs(UI.recent) do warm(S.catalog[key]) end
+				for key in pairs(UI.favorites) do warm(S.catalog[key]) end
+				for _,skin in ipairs(UI.list) do if warmed>=limit then break end; warm(skin) end
+			end)
+			S.warming=false; S.warmedRevision=revision
+			if S.revision~=revision and not S.closed and not Destroyed then G.defer(warmAssets) end
+			if not ok then warn("[SillyHub / Atelier] Preload: "..tostring(err)) end
+		end)
+	end
+	S.warmAssets=warmAssets
 	local searchVersion=0
 	track(search:GetPropertyChangedSignal("Text"):Connect(function()
 		S.query=search.Text:sub(1,120):lower(); searchVersion=searchVersion+1; local rev=searchVersion
@@ -23341,7 +23490,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if laying or S.closed or scrollPending then return end
 		scrollPending=true; G.defer(function()
 			scrollPending=false; if S.closed or Destroyed or laying then return end
-			UI.scroll=logicalScroll(); refreshTiles(); saveSoon()
+			UI.scroll=logicalScroll(); syncRail(); refreshTiles(); saveSoon()
 		end)
 	end))
 	local layoutPending=false
@@ -23365,12 +23514,26 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		runUpdate()
 	end))
 	Ext.mm2WeaponSkinDestroy=function()
-		saveNow(); S.closed=true; S.enabled=false; restoreAll()
+		saveNow(); S.closed=true; S.enabled=false; if S.renderBinding then pcall(function() RunService:UnbindFromRenderStep(S.renderBinding) end); S.renderBinding=nil end; restoreAll()
 		for _,skin in pairs(S.catalog) do releaseSkinTemplates(skin) end
 		table.clear(UI.jobs); table.clear(UI.tokens); table.clear(UI.imageCache); table.clear(S.cached)
 		Ext.mm2WeaponSkinDestroy=nil; Ext.mm2WeaponSkinOpen=nil
 	end
-	Ext.mm2WeaponSkinOpen=function() if not S.loaded then loadCatalog() end; layout() end
+	Ext.mm2WeaponSkinOpen=function()
+		if not S.loaded then loadCatalog() end; layout(); warmAssets()
+		if Prefs.reduceMotion or not tween then return end
+		local entryScale=card:FindFirstChildOfClass("UIScale")
+		if entryScale then entryScale.Scale=.985; tween(entryScale,.28,{Scale=1},EASE.Quart,DIR.Out) end
+		heading.TextTransparency=.75; tween(heading,.26,{TextTransparency=0},EASE.Quart,DIR.Out)
+		for _,tile in ipairs(UI.pool) do
+			if tile.key and tile.frame.Visible then
+				local key=tile.key; local im=tile.image; im.ImageTransparency=.65
+				G.delay(math.min(.20,math.max(0,tile.frame.Position.Y.Offset-logicalScroll())*.0006),function()
+					if not S.closed and tile.key==key and im.Parent then if Ext.avatarVisualTween then Ext.avatarVisualTween(im,.23,{ImageTransparency=0}) else tween(im,.23,{ImageTransparency=0},EASE.Quart,DIR.Out) end end
+				end)
+			end
+		end
+	end
 	render(false); statusFor(0)
 end
 
@@ -23691,6 +23854,7 @@ G.onFirstVisit("murder", function()
 			farmPanel.Visible = k == 4
 			flingPanel.Visible = k == 5
 			skinPanel.Visible = k == 6
+			body.ScrollingEnabled=true
 			if k == 6 then
 				if not Ext.mm2WeaponSkinOpen then Ext.buildMM2SkinStudio(skinPanel,A) end
 				Ext.mm2WeaponSkinOpen()
@@ -23705,22 +23869,23 @@ G.onFirstVisit("murder", function()
 	G.MM2Subtab=1
 	function G.syncMM2BodyLayout()
 		local itemCount=#nav.items
-		local fullWidth=120*itemCount
+		local fullWidth=144*itemCount
 		local available=math.floor(page.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)+.5)-40
 		if available<=0 then available=G.WIN_W-40 end
 		local width=math.max(1,math.min(fullWidth,available))
 		nav.frame.Size=UDim2.fromOffset(width,G.universalBarH)
 		local narrow=width<fullWidth
-		for _,item in ipairs(nav.items) do
+		for index,item in ipairs(nav.items) do
 			local compact=width/itemCount<96
-			local start=compact and 4 or narrow and 35 or 44
+			local textOnly=compact or index==6
+			local start=textOnly and 5 or narrow and 35 or 44
 			item.label.Position=UDim2.fromOffset(start,0)
 			item.label.Size=UDim2.new(1,-start-5,1,0)
 			item.label.TextScaled=true; item.label.TextSize=touch and 15 or 14
-			item.label.TextWrapped=compact
-			item.label.TextTruncate=compact and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
-			item.label.TextXAlignment=compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-			item.iconHolder.Visible=not compact
+			item.label.TextWrapped=textOnly
+			item.label.TextTruncate=textOnly and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+			item.label.TextXAlignment=textOnly and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+			item.iconHolder.Visible=not textOnly
 			item.iconHolder.Position=UDim2.fromOffset(narrow and 17 or 22,G.universalBarH/2)
 		end
 	end
