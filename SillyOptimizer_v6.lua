@@ -20861,6 +20861,327 @@ Ext.mm2Visual = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.dat
 	or G.mm2Preferences(G.SaveData and G.SaveData.mm2Visual)
 Ext.mm2Sheriff = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.data and G.RestartEnvelope.data.mm2Sheriff
 	or G.mm2SheriffPreferences(G.SaveData and G.SaveData.mm2Sheriff)
+-- MM2 skin studio: independent cosmetic controller and lazy-loaded catalogue.
+function Ext.buildMM2SkinStudio(panel, accent)
+	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, original={}, catalog={}, rows={}, loaded=false, loading=false, closed=false}
+	local pt=Prefs.lang~="en"
+	local function L(a,b) return pt and a or b end
+	local kinds={"Knife","Gun"}
+	local rarities={"All","Ancient","Godly","Legendary","Rare","Uncommon","Common","Classic","Unique"}
+	local rarityColors={Ancient=Color3.fromRGB(173,133,255),Godly=Color3.fromRGB(247,133,190),Legendary=Color3.fromRGB(255,125,125),Rare=Color3.fromRGB(113,170,255),Uncommon=Color3.fromRGB(117,210,150),Common=C.Sub,Classic=C.Gold,Unique=C.Gold}
+	local function asset(id) return "rbxassetid://"..id end
+	local function thumb(id) return "rbxthumb://type=Asset&id="..id.."&w=150&h=150" end
+	local function record(key,name,kind,rarity,id,mesh,texture,scale,offset)
+		return {key=key,name=name,kind=kind,rarity=rarity,image=thumb(id),MeshId=asset(mesh),TextureId=asset(texture),Scale=scale,Offset=offset or Vector3.zero}
+	end
+	local v=Vector3.new
+	local seed={
+		record("Icewing","Icewing","Knife","Ancient","2669997196","3183449780","2279588369",v(.085,.085,.085)),
+		record("Luger","Luger","Gun","Godly","198042673","95356090","126534866",v(1.8,1.8,1.8)),
+		record("Candy","Candy","Knife","Godly","332021011","19040337","19040326",v(1.1,1.4,1.1)),
+		record("Vortex","Vortex","Knife","Rare","235371508","121944778","235347825",v(1,1,1)),
+		record("Sparkle7","Sparkle7","Knife","Common","310714089","121944778","306913560",v(1,1,1)),
+		record("Leaves_K_2025","Leaves","Knife","Common","73486056426142","6600901997","124090504714382",v(1,1,1)),
+		record("Gothic_G_2021","Gothic","Gun","Uncommon","7800253970","79401392","7758572472",v(1.5,1.5,1.5)),
+		record("Elf_G_2023","Elf","Gun","Common","15635569893","79401392","15349698419",v(1.6,1.6,1.6)),
+		record("Pea","Pea","Gun","Common","238545971","79401392","162911948",v(1.5,1.5,1.5)),
+	}
+	for _,skin in ipairs(seed) do S.catalog[skin.key]=skin end
+	local props={"MeshId","TextureId","Scale","Offset"}
+	local function restoreMesh(mesh,snap)
+		pcall(function()
+			if not mesh.Parent then return end
+			for _,p in ipairs(props) do
+				if snap.applied[p]~=nil and mesh[p]==snap.applied[p] then mesh[p]=snap.base[p] end
+			end
+		end)
+	end
+	local function restoreAll()
+		for mesh,snap in pairs(S.original) do restoreMesh(mesh,snap) end
+		table.clear(S.original)
+	end
+	local function collect(kind,targets)
+		local char=LocalPlayer.Character
+		local key=S.selected[kind]
+		local skin=key and S.catalog[key]
+		if not char or not skin then return end
+		local ref=char:FindFirstChild("DisplayRef"..kind)
+		local display=ref and ref:IsA("ObjectValue") and ref.Value
+		local folder=Workspace:FindFirstChild("WeaponDisplays")
+		if display and folder and display:IsDescendantOf(folder) and display.Name==kind.."Display" then
+			local mesh=display:FindFirstChildOfClass("SpecialMesh")
+			if mesh and mesh.MeshType==Enum.MeshType.FileMesh then targets[mesh]=skin end
+		end
+		-- Equipped tools: only the local player's exact, existing Tool/Handle.
+		local tool=char:FindFirstChild(kind)
+		local handle=tool and tool:IsA("Tool") and tool:FindFirstChild("Handle")
+		local mesh=handle and handle:IsA("BasePart") and handle:FindFirstChildOfClass("SpecialMesh")
+		if mesh and mesh.MeshType==Enum.MeshType.FileMesh then targets[mesh]=skin end
+	end
+	local function update()
+		if S.closed or Destroyed or not S.enabled then return 0 end
+		local targets={}
+		for _,kind in ipairs(kinds) do collect(kind,targets) end
+		for mesh,snap in pairs(S.original) do
+			if not targets[mesh] then restoreMesh(mesh,snap); S.original[mesh]=nil end
+		end
+		local count=0
+		for mesh,skin in pairs(targets) do
+			local snap=S.original[mesh]
+			if not snap then snap={base={},applied={}}; S.original[mesh]=snap end
+			local ok=pcall(function()
+				for _,p in ipairs(props) do
+					local current=mesh[p]
+					if snap.applied[p]==nil or current~=snap.applied[p] then snap.base[p]=current end
+					if current~=skin[p] then mesh[p]=skin[p] end
+					snap.applied[p]=mesh[p]
+				end
+			end)
+			if ok then count=count+1 else restoreMesh(mesh,snap); S.original[mesh]=nil end
+		end
+		return count
+	end
+	-- Interpret the public dump as data, never as Lua code. Unsupported models
+	-- (multi-mesh, MeshPart, empty textures, effects) are intentionally excluded.
+	local function decodeDump(raw)
+		if type(raw)~="string" or #raw>12000000 then return nil end
+		local result={}; local e,section
+		local function vec(s)
+			local x,y,z=s:match("Vector3%.new%(%s*([%d%.eE%+%-]+)%s*,%s*([%d%.eE%+%-]+)%s*,%s*([%d%.eE%+%-]+)%s*%)")
+			x,y,z=tonumber(x),tonumber(y),tonumber(z)
+			if x and y and z and x==x and y==y and z==z and math.abs(x)<100 and math.abs(y)<100 and math.abs(z)<100 then return v(x,y,z) end
+		end
+		local function finish()
+			if not e or not e.complete or e.parts~=1 or e.meshes~=1 or e.extra or not e.file or not e.mesh or not e.tex or not e.scale or not e.offset or not e.id or not e.name or not e.rarity or (e.kind~="Knife" and e.kind~="Gun") then return end
+			if e.scale.X<=0 or e.scale.Y<=0 or e.scale.Z<=0 then return end
+			result[e.key]=record(e.key,e.name,e.kind,e.rarity,e.id,e.mesh,e.tex,e.scale,e.offset)
+		end
+		for line in raw:gmatch("[^\r\n]+") do
+			local key=line:match("^    ([%w_]+) = %{") or line:match('^    %["([^"\n]+)"%] = %{')
+			if key then finish(); e={key=key,parts=0,meshes=0}; section=nil
+			elseif e then
+				local group=line:match("^        ([%w_]+) = %{")
+				if group then section=group end
+				if line:match("^        Complete = true,") then e.complete=true end
+				if section=="Display" then
+					local cls=line:match('^                Class = "([%w_]+)"')
+					if cls=="Part" then e.parts=e.parts+1 elseif cls=="SpecialMesh" then e.meshes=e.meshes+1 elseif cls then e.extra=true end
+					local field,value=line:match("^                    ([%w_]+) = (.+)")
+					if field=="MeshType" then e.file=value:find("Enum.MeshType.FileMesh",1,true)~=nil
+					elseif field=="MeshId" then e.mesh=value:match("(%d+)%s*\"%s*,?%s*$")
+					elseif field=="TextureId" then e.tex=value:match("(%d+)%s*\"%s*,?%s*$")
+					elseif field=="Scale" then e.scale=vec(value)
+					elseif field=="Offset" then e.offset=vec(value) end
+				elseif section=="Meta" then
+					local field,value=line:match('^            ([%w_]+) = "([^"\n]+)"')
+					if field=="ItemName" then e.name=value elseif field=="ItemType" then e.kind=value elseif field=="Rarity" then e.rarity=value end
+					local id=line:match("^            ItemID = (%d+)")
+					if id then e.id=id end
+				end
+			end
+		end
+		finish(); return result
+	end
+	local card=Ext.card(panel,1,1)
+	card.Name="MM2SkinStudio"
+	local function surface(parent,name,col)
+		return make("Frame",{Name=name,BackgroundColor3=col or C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=parent},{corner(13),stroke(C.Stroke,1,.24)})
+	end
+	local function label(parent,value,size,col,bold)
+		return text({Text=value,TextColor3=col or C.Text,Font=bold and F.Bold or F.Reg,TextSize=size,TextTruncate=Enum.TextTruncate.AtEnd,Parent=parent})
+	end
+	local function place(obj,x,y,w,h)
+		obj.Position=UDim2.fromOffset(x,y); obj.Size=UDim2.fromOffset(math.max(1,w),h)
+	end
+	local hero=surface(card,"StudioHeader",C.Surface2)
+	make("UIGradient",{Rotation=20,Color=ColorSequence.new(C.Surface2:Lerp(accent,.22),C.Surface:Lerp(C.Bg,.25)),Parent=hero})
+	local kicker=label(hero,"MM2  /  WEAPON ATELIER",11,accent,true)
+	local headline=label(hero,"Skin Changer",25,C.Text,true)
+	local tagline=label(hero,L("Sua coleção visual, só neste cliente.","Your visual collection, on this client only."),12,C.Sub)
+	local toggle=Button(hero,{text=L("Desligado","Off"),style="ghost",accent=accent,size=UDim2.fromOffset(120,42)})
+	local status=label(hero,L("Escolha uma skin para começar.","Select a skin to begin."),11,C.Sub)
+	local selection={}
+	for _,kind in ipairs(kinds) do
+		local f=surface(card,kind.."Selection")
+		local img=make("ImageLabel",{BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Parent=f})
+		local caption=label(f,kind=="Knife" and L("FACA","KNIFE") or L("REVÓLVER","GUN"),10,accent,true)
+		local name=label(f,L("Original","Original"),15,C.Text,true)
+		local rare=label(f,L("Sem alterações","Unchanged"),10,C.Sub)
+		local reset=Button(f,{text=L("Restaurar","Restore"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(90,35),textSize=11})
+		selection[kind]={frame=f,img=img,caption=caption,name=name,rare=rare,reset=reset}
+	end
+	local title=label(card,L("Catálogo de armas","Weapon catalog"),19,C.Text,true)
+	local count=label(card,"",11,C.Sub)
+	local knifeButton=Button(card,{text=L("Facas","Knives"),style="tinted",accent=accent,size=UDim2.fromOffset(100,42)})
+	local gunButton=Button(card,{text=L("Revólveres","Guns"),style="ghost",accent=accent,size=UDim2.fromOffset(100,42)})
+	local search=make("TextBox",{Name="SkinSearch",Text="",PlaceholderText=L("Pesquisar por nome…","Search by name…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=14,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(11),stroke(C.Stroke,1,.15),make("UIPadding",{PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)})})
+	local filter=Button(card,{text=L("Raridade: Todas","Rarity: All"),style="ghost",accent=accent,size=UDim2.fromOffset(150,42),textSize=12})
+	local rarityTray=surface(card,"RarityPicker")
+	local rarityButtons={}
+	local rarityOpen=false
+	for i,rarity in ipairs(rarities) do
+		rarityButtons[i]=Button(rarityTray,{text=rarity=="All" and L("Todas","All") or rarity,style="ghost",accent=rarityColors[rarity] or accent,size=UDim2.fromOffset(90,38),textSize=11})
+	end
+	rarityTray.Visible=false
+	local source=label(card,L("Catálogo básico disponível","Base catalog available"),11,C.Dim)
+	local reload=Button(card,{text=L("Atualizar","Refresh"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(100,36),textSize=11})
+	local grid=make("Frame",{Name="SkinGrid",BackgroundTransparency=1,Parent=card})
+	local empty=label(grid,L("Nenhuma skin compatível encontrada.","No compatible skins found."),14,C.Sub)
+	empty.TextXAlignment=Enum.TextXAlignment.Center
+	local prev=Button(card,{text="‹",style="ghost",accent=accent,size=UDim2.fromOffset(48,44),textSize=19})
+	local nextBtn=Button(card,{text="›",style="ghost",accent=accent,size=UDim2.fromOffset(48,44),textSize=19})
+	local pages=label(card,"1 / 1",13,C.Sub,true); pages.TextXAlignment=Enum.TextXAlignment.Center
+	local restore=Button(card,{text=L("Restaurar tudo","Restore all"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(100,44)})
+	local note=label(card,L("Apenas aparência local • não altera inventário.","Local appearance only • no inventory changes."),11,C.Dim)
+	local function refreshSelection()
+		for _,kind in ipairs(kinds) do
+			local ui=selection[kind]; local skin=S.catalog[S.selected[kind] or ""]
+			ui.img.Image=skin and skin.image or ""; ui.name.Text=skin and skin.name or L("Original","Original")
+			ui.rare.Text=skin and skin.rarity or L("Sem alterações","Unchanged")
+			ui.rare.TextColor3=skin and (rarityColors[skin.rarity] or C.Sub) or C.Sub
+		end
+		toggle.SetStyle(S.enabled and "tinted" or "ghost",S.enabled and L("Ativado","On") or L("Desligado","Off"))
+	end
+	local function statusFor(n)
+		local msg=not S.enabled and L("Desativado · seleção preservada","Off · selection retained") or n>0 and L("Aparência local ativa","Local appearance active") or L("Aguardando arma compatível…","Waiting for compatible weapon…")
+		if status.Text~=msg then status.Text=msg end
+		status.TextColor3=S.enabled and n>0 and C.Good or C.Sub
+	end
+	local function setEnabled(on)
+		S.enabled=on
+		if not on then restoreAll() end
+		statusFor(update()); refreshSelection()
+	end
+	local render,layout
+	local function selectSkin(skin)
+		S.selected[skin.kind]=skin.key; setEnabled(true); render()
+	end
+	local function createTile(skin)
+		local color=rarityColors[skin.rarity] or C.Sub
+		local selected=S.selected[skin.kind]==skin.key
+		local f=make("TextButton",{Name="SkinTile",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=grid},{corner(12),stroke(selected and accent or C.Stroke,selected and 2 or 1,selected and 0 or .25)})
+		local stage=make("Frame",{Position=UDim2.fromOffset(5,5),Size=UDim2.new(1,-10,0,76),BackgroundColor3=C.Bg:Lerp(color,.09),BorderSizePixel=0,Parent=f},{corner(8)})
+		make("UIGradient",{Rotation=90,Color=ColorSequence.new(C.Surface2:Lerp(color,.17),C.Bg),Parent=stage})
+		make("ImageLabel",{Image=skin.image,BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Position=UDim2.fromOffset(9,4),Size=UDim2.new(1,-18,1,-8),Parent=stage})
+		local n=label(f,skin.name,13,C.Text,true); n.Position=UDim2.fromOffset(8,83); n.Size=UDim2.new(1,-16,0,22)
+		local r=label(f,skin.rarity,10,color,true); r.Position=UDim2.fromOffset(8,107); r.Size=UDim2.new(1,-16,0,18)
+		if selected then
+			local mark=label(stage,"✓",13,accent,true); mark.Position=UDim2.new(1,-25,0,3); mark.Size=UDim2.fromOffset(22,20); mark.TextXAlignment=Enum.TextXAlignment.Center
+		end
+		f.Activated:Connect(function() selectSkin(skin) end)
+		return f
+	end
+	local columns=3; local pageSize=12; local filtered={}; local width=0
+	layout=function()
+		if S.closed then return end
+		local scale=math.max(.01,G.FitScale.Scale)
+		local w=math.floor(panel.AbsoluteSize.X/scale+.5)
+		if w<=30 then return end
+		local pad=12; local inner=w-24; local gap=8; local y=12
+		local narrow=inner<440
+		place(hero,pad,y,inner,narrow and 174 or 142)
+		place(kicker,14,10,inner-28,18); place(headline,14,31,inner-28,35)
+		place(tagline,14,69,inner-28,22)
+		if narrow then place(toggle.inst,14,98,inner-28,42); place(status,14,142,inner-28,23)
+		else place(toggle.inst,inner-140,95,126,38); place(status,14,100,inner-166,23) end
+		y=y+hero.Size.Y.Offset+gap
+		local selw=narrow and inner or math.floor((inner-gap)/2)
+		for i,kind in ipairs(kinds) do
+			local ui=selection[kind]; local sx=narrow and pad or pad+(i-1)*(selw+gap); local sy=narrow and y+(i-1)*112 or y
+			place(ui.frame,sx,sy,selw,104); place(ui.img,8,13,76,76)
+			place(ui.caption,92,7,selw-102,17); place(ui.name,92,25,selw-102,25); place(ui.rare,92,50,selw-102,17)
+			place(ui.reset.inst,92,68,math.min(120,selw-102),30)
+		end
+		y=y+(narrow and 224 or 112)
+		place(title,pad,y,inner,30); y=y+32; place(count,pad,y,inner,20); y=y+25
+		local half=math.floor((inner-gap)/2)
+		place(knifeButton.inst,pad,y,half,44); place(gunButton.inst,pad+half+gap,y,inner-half-gap,44); y=y+52
+		if narrow then place(search,pad,y,inner,44); y=y+52; place(filter.inst,pad,y,inner,44); y=y+52
+		else local fw=170; place(search,pad,y,inner-fw-gap,44); place(filter.inst,pad+inner-fw,y,fw,44); y=y+52 end
+		rarityTray.Visible=rarityOpen
+		if rarityOpen then
+			local rc=inner<300 and 2 or 3
+			local rw=math.floor((inner-16-(rc-1)*6)/rc)
+			local rh=math.ceil(#rarities/rc)*46+10
+			place(rarityTray,pad,y,inner,rh)
+			for i,b in ipairs(rarityButtons) do place(b.inst,8+((i-1)%rc)*(rw+6),8+math.floor((i-1)/rc)*46,rw,40) end
+			y=y+rh+8
+		end
+		place(source,pad,y,inner-100,36); place(reload.inst,pad+inner-92,y,92,36); y=y+44
+		local newCols=math.clamp(math.floor((inner+gap)/(Env.touch and 145 or 133)),1,5)
+		local newSize=newCols*4
+		local changed=columns~=newCols or pageSize~=newSize
+		columns=newCols; pageSize=newSize; width=w
+		if changed and render then S.page=1; render(); return end
+		local tileW=math.floor((inner-(columns-1)*gap)/columns)
+		local tileH=Env.touch and 146 or 138
+		local rows=math.max(1,math.ceil(#S.rows/columns)); local gh=#S.rows==0 and 84 or rows*(tileH+gap)-gap
+		place(grid,pad,y,inner,gh); place(empty,0,0,inner,gh); empty.Visible=#S.rows==0
+		for i,tile in ipairs(S.rows) do place(tile,((i-1)%columns)*(tileW+gap),math.floor((i-1)/columns)*(tileH+gap),tileW,tileH) end
+		y=y+gh+12
+		place(prev.inst,pad,y,48,44); place(nextBtn.inst,pad+inner-48,y,48,44); place(pages,pad+52,y,inner-104,44); y=y+52
+		place(restore.inst,pad,y,inner,44); y=y+52; note.TextWrapped=true; place(note,pad,y,inner,40); y=y+48
+		card.Size=UDim2.new(1,0,0,y); panel.Size=UDim2.new(1,-2,0,y)
+	end
+	render=function()
+		if S.closed then return end
+		for _,tile in ipairs(S.rows) do tile:Destroy() end; table.clear(S.rows); table.clear(filtered)
+		local rarity=rarities[S.rarity]
+		for _,skin in pairs(S.catalog) do
+			if skin.kind==S.category and (rarity=="All" or skin.rarity==rarity) and (skin.name:lower():find(S.query,1,true) or skin.key:lower():find(S.query,1,true)) then filtered[#filtered+1]=skin end
+		end
+		table.sort(filtered,function(a,b) local an,bn=a.name:lower(),b.name:lower(); return an==bn and a.key<b.key or an<bn end)
+		local maxPage=math.max(1,math.ceil(#filtered/pageSize)); S.page=math.clamp(S.page,1,maxPage)
+		for i=(S.page-1)*pageSize+1,math.min(S.page*pageSize,#filtered) do S.rows[#S.rows+1]=createTile(filtered[i]) end
+		pages.Text=string.format("%d / %d",S.page,maxPage); count.Text=string.format("%d %s",#filtered,L("skins compatíveis","compatible skins"))
+		prev.inst.Active=S.page>1; nextBtn.inst.Active=S.page<maxPage; prev.inst.TextTransparency=S.page>1 and 0 or .5; nextBtn.inst.TextTransparency=S.page<maxPage and 0 or .5
+		knifeButton.SetStyle(S.category=="Knife" and "tinted" or "ghost"); gunButton.SetStyle(S.category=="Gun" and "tinted" or "ghost")
+		filter.SetStyle("ghost",L("Raridade: ","Rarity: ")..(rarity=="All" and L("Todas","All") or rarity)..(rarityOpen and "  ▴" or "  ▾"))
+		for i,b in ipairs(rarityButtons) do b.SetStyle(i==S.rarity and "tinted" or "ghost") end
+		refreshSelection(); layout()
+	end
+	local function loadCatalog()
+		if S.loading or S.closed then return end
+		S.loading=true; source.Text=L("Carregando catálogo…","Loading catalog…")
+		G.spawn(function()
+			local ok,raw=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua") end)
+			if S.closed or Destroyed then return end
+			local parsed
+			if ok then local valid,value=pcall(decodeDump,raw); if valid then parsed=value end end
+			local n=0
+			if parsed then
+				for key,skin in pairs(parsed) do if not S.catalog[key] then S.catalog[key]=skin; n=n+1 end end
+			end
+			S.loading=false; S.loaded=true
+			if n>0 or parsed and next(parsed) then source.Text=L("Catálogo comunitário · modelos simples","Community catalog · simple models")
+			else source.Text=L("Fonte indisponível · catálogo básico","Source unavailable · base catalog") end
+			render()
+		end)
+	end
+	toggle.Activated:Connect(function() setEnabled(not S.enabled) end)
+	for _,kind in ipairs(kinds) do selection[kind].reset.Activated:Connect(function() S.selected[kind]=nil; statusFor(update()); render() end) end
+	restore.Activated:Connect(function() table.clear(S.selected); setEnabled(false); render() end)
+	knifeButton.Activated:Connect(function() S.category="Knife"; S.page=1; render() end)
+	gunButton.Activated:Connect(function() S.category="Gun"; S.page=1; render() end)
+	filter.Activated:Connect(function() rarityOpen=not rarityOpen; render() end)
+	for i,b in ipairs(rarityButtons) do b.Activated:Connect(function() S.rarity=i; S.page=1; rarityOpen=false; render() end) end
+	prev.Activated:Connect(function() if S.page>1 then S.page=S.page-1; render() end end)
+	nextBtn.Activated:Connect(function() if S.page*pageSize<#filtered then S.page=S.page+1; render() end end)
+	reload.Activated:Connect(loadCatalog)
+	search:GetPropertyChangedSignal("Text"):Connect(function() S.query=search.Text:lower(); S.page=1; render() end)
+	track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if math.floor(panel.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)+.5)~=width then layout() end end))
+	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(layout))
+	local accumulator=0
+	track(RunService.Heartbeat:Connect(function(dt)
+		if not S.enabled or S.closed or Destroyed then return end
+		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
+		local ok,n=pcall(update); if ok then statusFor(n) end
+	end))
+	Ext.mm2WeaponSkinDestroy=function() S.closed=true; S.enabled=false; restoreAll(); Ext.mm2WeaponSkinDestroy=nil end
+	Ext.mm2WeaponSkinOpen=function() if not S.loaded then loadCatalog() end; layout() end
+	render(); statusFor(0)
+end
+
 G.onFirstVisit("murder", function()
 	local tab, body = TABS[G.TI.murder], G.Bodies[G.TI.murder]
 	local page = G.Pages[G.TI.murder]
@@ -20886,6 +21207,7 @@ G.onFirstVisit("murder", function()
 	local sheriffPanel=make("Frame",{Name="MM2SheriffCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
 	local farmPanel=make("Frame",{Name="MM2FarmCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
 	local flingPanel=make("Frame",{Name="MM2FlingCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
+	local skinPanel=make("Frame",{Name="MM2WeaponSkinCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
 	local sheriffToolName = "Gun"
 	local sheriffButton, sheriffButtonStroke, sheriffButtonGlow, sheriffButtonIcon
 	local movementPanels = Ext.buildMovement(body, A, (function()
@@ -21148,7 +21470,7 @@ G.onFirstVisit("murder", function()
 	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"},{id="weaponSkin",name="Skin Changer",glyph="card",pic="skin_hanger"}},
 		height=G.universalBarH,
 		equalWidth=120,
 		labelStart=44,labeledIconX=22,accent=A,parent=page,
@@ -21163,6 +21485,11 @@ G.onFirstVisit("murder", function()
 			sheriffPanel.Visible = k == 3
 			farmPanel.Visible = k == 4
 			flingPanel.Visible = k == 5
+			skinPanel.Visible = k == 6
+			if k == 6 then
+				if not Ext.mm2WeaponSkinOpen then Ext.buildMM2SkinStudio(skinPanel,A) end
+				Ext.mm2WeaponSkinOpen()
+			end
 			G.MM2Subtab=k
 			body.CanvasPosition = Vector2.zero
 			G.syncRows()
@@ -21174,18 +21501,26 @@ G.onFirstVisit("murder", function()
 	function G.syncMM2BodyLayout()
 		local itemCount=#nav.items
 		local fullWidth=120*itemCount
-		local width=G.MM2Only and math.max(1,math.min(fullWidth,G.WIN_W-40)) or fullWidth
+		local available=math.floor(page.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)+.5)-40
+		if available<=0 then available=G.WIN_W-40 end
+		local width=math.max(1,math.min(fullWidth,available))
 		nav.frame.Size=UDim2.fromOffset(width,G.universalBarH)
 		local narrow=width<fullWidth
 		for _,item in ipairs(nav.items) do
-			local start=narrow and 35 or 44
+			local compact=width/itemCount<96
+			local start=compact and 4 or narrow and 35 or 44
 			item.label.Position=UDim2.fromOffset(start,0)
 			item.label.Size=UDim2.new(1,-start-5,1,0)
-			item.label.TextScaled=narrow; item.label.TextSize=touch and 15 or 14
+			item.label.TextScaled=true; item.label.TextSize=touch and 15 or 14
+			item.label.TextWrapped=compact
+			item.label.TextTruncate=compact and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+			item.label.TextXAlignment=compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+			item.iconHolder.Visible=not compact
 			item.iconHolder.Position=UDim2.fromOffset(narrow and 17 or 22,G.universalBarH/2)
 		end
 	end
 	G.syncMM2BodyLayout()
+	track(page:GetPropertyChangedSignal("AbsoluteSize"):Connect(G.syncMM2BodyLayout))
 	syncSheriffButton()
 	local cards={}
 	local headerH=touch and 54 or 50
@@ -22965,6 +23300,7 @@ G.onFirstVisit("murder", function()
 	local MURDER_TOOL, SHERIFF_TOOL, DROPPED_GUN = "Knife", "Gun", "GunDrop"
 	local espFolder = Instance.new("Folder")
 	G.releaseAuxiliary = function(clean)
+		if Ext.mm2WeaponSkinDestroy then clean(Ext.mm2WeaponSkinDestroy) end
 		if Ext.mm2FlingDestroy then clean(Ext.mm2FlingDestroy) end
 		if Ext.mm2FarmDestroy then clean(Ext.mm2FarmDestroy) end
 		if Ext.mm2Destroy then clean(Ext.mm2Destroy) end
