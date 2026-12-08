@@ -18479,11 +18479,12 @@ function G.mm2ShootBind(value)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
+	local out={shootMurder=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
 	if type(source)~="table" then return out end
-	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,16) end
+	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,60) end
+	if type(source.farmMode)=="string" and ({Tween=true,Walk=true,Glide=true,["Instant TP"]=true,["Void TP"]=true})[source.farmMode] then out.farmMode=source.farmMode end
 	out.farmReset=source.farmReset==true
-	if type(source.farmGoal)=="number" and source.farmGoal==source.farmGoal then out.farmGoal=math.clamp(math.floor(source.farmGoal+0.5),0,100000) end
+	if type(source.farmGoal)=="number" and source.farmGoal==source.farmGoal then out.farmGoal=math.clamp(math.floor(source.farmGoal+0.5),0,1000) end
 	if type(source.farmTime)=="number" and source.farmTime==source.farmTime then out.farmTime=math.clamp(math.floor(source.farmTime+0.5),0,1440) end
 	out.farmAutoStop=source.farmAutoStop~=false
 	out.farmStopDeath=source.farmStopDeath==true
@@ -18534,7 +18535,8 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			autoGetGun = Ext.mm2Sheriff.autoGetGun == true,
 			autoFarm = Ext.mm2Sheriff.autoFarm == true,
 			touchFling = Ext.mm2Sheriff.touchFling == true,
-			farmSpeed = math.clamp(tonumber(Ext.mm2Sheriff.farmSpeed) or 16,10,16),
+			farmSpeed = math.clamp(tonumber(Ext.mm2Sheriff.farmSpeed) or 16,10,60),
+			farmMode = Ext.mm2Sheriff.farmMode or "Tween",
 			shootBind = G.mm2ShootBind(Ext.mm2Sheriff.shootBind),
 			farmReset = Ext.mm2Sheriff.farmReset == true,
 			farmGoal = Ext.mm2Sheriff.farmGoal,
@@ -22148,7 +22150,7 @@ G.onFirstVisit("murder", function()
 		local sliderH=touch and 80 or 64
 		local farmH=cardH+sliderH+6
 		local order=3
-		local function clampSpeed(v) return math.clamp(math.floor((tonumber(v) or 16)+0.5),10,16) end
+		local function clampSpeed(v) return math.clamp(math.floor((tonumber(v) or 16)+0.5),10,60) end
 		sheriffState.farmSpeed=clampSpeed(sheriffState.farmSpeed)
 
 		-- Atlas aprovado: ordem da prancha (5 colunas x 2 linhas).
@@ -22254,7 +22256,9 @@ G.onFirstVisit("murder", function()
 		end)
 
 		-- Auto Farm: ciclo de vida independente dos controles visuais.
-		sheriffState.farmGoal=math.clamp(math.floor((tonumber(sheriffState.farmGoal) or 0)+0.5),0,100000)
+		sheriffState.farmGoal=math.clamp(math.floor((tonumber(sheriffState.farmGoal) or 0)+0.5),0,1000)
+		local modes={"Tween","Walk","Glide","Instant TP","Void TP"}
+		if not table.find(modes,sheriffState.farmMode) then sheriffState.farmMode="Tween" end
 		sheriffState.farmTime=math.clamp(math.floor((tonumber(sheriffState.farmTime) or 0)+0.5),0,1440)
 		sheriffState.farmAutoStop=sheriffState.farmAutoStop~=false
 		sheriffState.farmStopDeath=sheriffState.farmStopDeath==true
@@ -22262,7 +22266,7 @@ G.onFirstVisit("murder", function()
 		sheriffState.farmHumanize=sheriffState.farmHumanize~=false
 		local farm={visited=setmetatable({},{__mode="k"}),bagFull=false,container=nil,lastSearch=-math.huge,lastContainer=nil,
 			tween=nil,busy=false,noclip=false,origin=nil,originChar=nil,collision=setmetatable({},{__mode="k"}),
-			serial=0,connections={},stats={coins=0,seconds=0,lastPaint=-math.huge,estimated=false},bag={capacity=40,progress=0,confirmed=0,estimated=0}}
+			serial=0,connections={},stats={coins=0,confirmed=0,seconds=0,lastPaint=-math.huge,estimated=false},bag={capacity=40,progress=0,confirmed=0,estimated=0}}
 		function farm.disconnect(conn)
 			if conn then conn:Disconnect(); Connections[conn]=nil; farm.connections[conn]=nil end
 		end
@@ -22325,7 +22329,14 @@ G.onFirstVisit("murder", function()
 		function farm.stopMotion()
 			local motion=farm.motion
 			stopTween(); stopNoclip()
+			if motion and motion.hum and motion.hum.Parent and motion.mode=="Walk" then
+				pcall(function()
+					motion.hum:MoveTo(motion.root.Position)
+					if motion.hum.WalkSpeed==motion.appliedSpeed then motion.hum.WalkSpeed=motion.oldSpeed end
+				end)
+			end
 			if motion and motion.root.Parent and LocalPlayer.Character==motion.char then
+				if motion.mode=="Void TP" and motion.phase and motion.startCF then pcall(function() motion.root.CFrame=motion.startCF end) end
 				pcall(function() motion.root.AssemblyLinearVelocity=Vector3.zero; motion.root.AssemblyAngularVelocity=Vector3.zero end)
 			end
 		end
@@ -22345,7 +22356,7 @@ G.onFirstVisit("murder", function()
 		end
 		function farm.resetBag()
 			farm.suppressFull=farm.bagFull or farm.suppressFull
-			farm.bag={capacity=40,progress=0,confirmed=0,estimated=0}
+			farm.bag={capacity=40,progress=0,confirmed=0,estimated=0,count=0,baseline=0}
 			farm.bagFull=false; farm.blockedContainer=nil; farm.blockedEmpty=false; farm.resetAt=nil; farm.resetWarned=nil
 			table.clear(farm.visited)
 		end
@@ -22354,18 +22365,7 @@ G.onFirstVisit("murder", function()
 			if st.lastClock then st.seconds=st.seconds+math.max(0,now-st.lastClock) end
 			st.lastClock=now
 		end
-		function farm.paintStats(force)
-			if not farm.statsLabels then return end
-			local st=farm.stats
-			local now=os.clock()
-			if not force and now-st.lastPaint<0.5 then return end
-			st.lastPaint=now
-			local sec=math.floor(st.seconds)
-			local prefix=st.estimated and "~" or ""
-			farm.statsLabels[1].Text=prefix..tostring(st.coins)
-			farm.statsLabels[2].Text=prefix..(sec>0 and tostring(math.floor(st.coins*3600/st.seconds+0.5)) or "0")
-			farm.statsLabels[3].Text=string.format("%02d:%02d:%02d",math.floor(sec/3600),math.floor(sec/60)%60,sec%60)
-		end
+		function farm.paintStats() end
 		function farm.stop(reason)
 			if farm.stats.lastClock then farm.clock(os.clock()) end
 			farm.stats.lastClock=nil
@@ -22389,10 +22389,10 @@ G.onFirstVisit("murder", function()
 		function farm.checkLimits()
 			if not sheriffState.autoFarm or not sheriffState.farmAutoStop then return false end
 			local st=farm.stats
-			if sheriffState.farmGoal>0 and st.coins-(farm.runCoins or st.coins)>=sheriffState.farmGoal then
-				farm.stop(st.estimated and "Farm Goal: meta estimada atingida." or "Farm Goal: meta atingida."); return true
+			if sheriffState.farmGoal>0 and st.confirmed-(farm.runCoins or st.confirmed)>=sheriffState.farmGoal then
+				farm.stop("Farm Goal: meta confirmada atingida."); return true
 			end
-			if sheriffState.farmTime>0 and st.seconds-(farm.runSeconds or st.seconds)>=sheriffState.farmTime*60 then
+			if sheriffState.farmTime>0 and farm.runStarted and os.clock()-farm.runStarted>=sheriffState.farmTime*60 then
 				farm.stop("Farm Time: tempo encerrado."); return true
 			end
 			return false
@@ -22405,7 +22405,7 @@ G.onFirstVisit("murder", function()
 		-- Executa o trecho atual do trajeto; ao concluir, encadeia o próximo (só o último marca finished/reached).
 		function farm.playLeg(motion)
 			local leg=motion.legs[motion.leg]
-			local tw=TweenService:Create(motion.root,TweenInfo.new(leg.duration,Enum.EasingStyle.Linear),{CFrame=leg.cf})
+			local tw=TweenService:Create(motion.root,TweenInfo.new(leg.duration,motion.mode=="Glide" and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear,Enum.EasingDirection.InOut),{CFrame=leg.cf})
 			local oldConn=farm.tweenConn
 			farm.tween=tw
 			farm.tweenConn=tw.Completed:Connect(function(playback)
@@ -22427,13 +22427,42 @@ G.onFirstVisit("murder", function()
 			end
 			farm.anchoredWarned=false
 			farm.stopMotion()
-			local human=sheriffState.farmHumanize==true
-			if human and not farm.profile then farm.newProfile() end
+			local mode=sheriffState.farmMode or "Tween"
+			if returning then mode="Tween" end
+			local human=sheriffState.farmHumanize==true and not returning
+			if human and (not farm.profile or farm.profile.mode~=mode) then farm.newProfile() end
 			local profile=human and farm.profile or nil
 			local base=clampSpeed(sheriffState.farmSpeed)
 			local from=root.Position
 			local dest=pos.Position
 			local points={}
+			local speed=base*(profile and profile.speed or 1)
+			if mode=="Walk" then
+				local hum=char:FindFirstChildOfClass("Humanoid")
+				if not hum then return false end
+				local m={mode=mode,char=char,root=root,hum=hum,coin=coin,dest=dest,started=now,
+					deadline=now+math.min(8,math.max(1,(dest-from).Magnitude/speed+1.5)),confirmedAtStart=farm.bag.confirmed,
+					oldSpeed=hum.WalkSpeed,appliedSpeed=speed}
+				farm.motion=m; farm.busy=true
+				hum.WalkSpeed=speed; hum:MoveTo(dest)
+				return true
+			end
+			if mode=="Instant TP" or mode=="Void TP" then
+				local floor=Workspace.FallenPartsDestroyHeight
+				local low=math.max(floor+30,math.min(from.Y,dest.Y)-12)
+				local m={mode=mode,char=char,root=root,coin=coin,dest=dest,started=now,deadline=now+2,
+					confirmedAtStart=farm.bag.confirmed,pace=math.min(5,(dest-from).Magnitude/speed),target=pos}
+				farm.motion=m; farm.busy=true
+				farm.enableNoclip(char)
+				root.AssemblyLinearVelocity=Vector3.zero; root.AssemblyAngularVelocity=Vector3.zero
+				if mode=="Void TP" and low<math.min(from.Y,dest.Y)-2 then
+					m.phase=1; m.low=low; m.phaseAt=now+0.15; m.startCF=root.CFrame
+					root.CFrame=farm.faceCFrame(from,Vector3.new(from.X,low,from.Z))
+				else
+					root.CFrame=farm.faceCFrame(from,dest); m.finished=true; m.reached=true
+				end
+				return true
+			end
 			if human and not returning then
 				-- Ponto final com pequeno desvio dentro da moeda e, em trechos longos, uma curva com um ponto intermediário.
 				dest=dest+Vector3.new(math.random(-40,40)/100,0,math.random(-40,40)/100)
@@ -22452,14 +22481,14 @@ G.onFirstVisit("murder", function()
 				-- Velocidade por trecho: nunca passa do valor do slider (fatores <= 1).
 				local speed=base
 				if profile then speed=speed*profile.speed*(math.random(82,100)/100) end
-				local duration=math.max((point-prev).Magnitude/speed,0.15)
+				local duration=math.max((point-prev).Magnitude/speed*(mode=="Glide" and math.pi/2 or 1),0.15)
 				legs[i]={cf=cf,duration=duration}
 				total+=duration; prev=point
 			end
 			root.AssemblyLinearVelocity=Vector3.zero
 			root.AssemblyAngularVelocity=Vector3.zero
 			farm.enableNoclip(char) -- também no retorno à origem
-			local motion={char=char,root=root,coin=coin,dest=dest,started=now,deadline=now+total+1,returning=returning,confirmedAtStart=farm.bag.confirmed,legs=legs,leg=1}
+			local motion={mode=mode,char=char,root=root,coin=coin,dest=dest,started=now,deadline=now+total+1,returning=returning,confirmedAtStart=farm.bag.confirmed,legs=legs,leg=1}
 			farm.motion=motion; farm.busy=true
 			farm.playLeg(motion)
 			return true
@@ -22496,18 +22525,20 @@ G.onFirstVisit("murder", function()
 			if current>bag.capacity then return end
 			if farm.bagFull and current<bag.capacity then return end -- não reabrir uma bolsa cheia por GUI atrasada
 			local previous=bag.count
+			local beforeConfirmed=bag.confirmed
 			if previous and current<previous then return end -- contadores reiniciam ao trocar de rodada, não por um pacote antigo
 			if previous==nil then
-				local baseline=math.max(0,current-math.max(bag.estimated,fromEvent and 1 or 0))
+				local baseline=math.max(0,current-(fromEvent and 1 or 0))
 				bag.baseline=baseline
 				bag.confirmed=math.max(bag.confirmed,current-baseline)
 			else bag.confirmed=bag.confirmed+current-previous end
+			farm.stats.confirmed=farm.stats.confirmed+math.max(0,bag.confirmed-beforeConfirmed)
 			bag.count=current
 			if previous~=current then bag.lastSignal=os.clock() end
 			if fromEvent then bag.lastRemote=os.clock(); bag.lastSignal=bag.lastRemote end
 			farm.credit()
+			if farm.checkLimits() then return end
 			if current>=bag.capacity then farm.onBagFull(false) end
-			farm.checkLimits()
 		end
 		function farm.bindRemote(now)
 			if farm.remote and farm.remote.Parent and farm.remoteConn then return end
@@ -22571,7 +22602,7 @@ G.onFirstVisit("murder", function()
 			end
 			if farm.blockedEmpty and count==0 and not full and farm.container and farm.hasVisibleCoins(farm.container) then farm.resetBag(); farm.suppressFull=false end
 			if count and now-(farm.bag.lastRemote or -math.huge)>=0.75 then farm.observe(count,capacity,false) end
-			if full and not farm.bagFull then
+			if sheriffState.autoFarm and full and not farm.bagFull then
 				-- O ícone é confirmação de bolsa cheia mesmo quando o RemoteEvent não está acessível.
 				farm.observe(capacity or farm.bag.capacity,capacity or farm.bag.capacity,false)
 				if sheriffState.autoFarm and not farm.bagFull then farm.onBagFull(false) end
@@ -22614,20 +22645,26 @@ G.onFirstVisit("murder", function()
 		-- Anti-detecção: hesitação curta entre coins e uma pausa maior de tempos em tempos.
 		-- Perfil novo a cada sessão (ao ligar o Farm ou o Anti-Detecção): ritmo, pausas e desvios deixam de ser constantes.
 		function farm.newProfile()
-			farm.profile={speed=math.random(90,100)/100,pause=math.random(80,140)/100,detour=math.random(20,40)/100,second=math.random(15,35)/100}
+			local mode=sheriffState.farmMode or "Tween"
+			local continuous=mode=="Tween" or mode=="Glide"
+			local walk=mode=="Walk"
+			farm.profile={mode=mode,speed=math.random(90,100)/100,pause=math.random(80,120)/100,
+				detour=continuous and math.random(10,25)/100 or 0,second=(continuous or walk) and math.random(10,20)/100 or 0}
 		end
 		function farm.humanPause(now)
-			if not sheriffState.farmHumanize then farm.nextAt=nil; return end
-			if not farm.profile then farm.newProfile() end
+			local m=farm.motion
+			local pace=m and m.pace and math.max(0,m.started+m.pace-now) or 0
+			if not sheriffState.farmHumanize then farm.nextAt=now+pace; return end
+			if not farm.profile or farm.profile.mode~=sheriffState.farmMode then farm.newProfile() end
 			local scale=farm.profile.pause
 			farm.pickCount=(farm.pickCount or 0)+1
 			farm.breakAt=farm.breakAt or math.random(7,14)
 			if farm.pickCount>=farm.breakAt then
 				farm.pickCount=0; farm.breakAt=math.random(7,14)
-				farm.nextAt=now+(math.random(60,200)/100)*scale
+				farm.nextAt=now+pace+(math.random(60,200)/100)*scale
 			else
 				-- Distribuição enviesada: maioria das pausas curta, poucas hesitações maiores.
-				farm.nextAt=now+(0.05+(math.random()^2)*0.5)*scale
+				farm.nextAt=now+pace+(0.05+(math.random()^2)*0.5)*scale
 			end
 		end
 		function farm.updateMotion(now)
@@ -22639,6 +22676,16 @@ G.onFirstVisit("murder", function()
 				return true
 			end
 			local visible=farm.coinPart(m.coin)
+			if m.mode=="Walk" and (m.root.Position-m.dest).Magnitude<=3 then m.finished=true; m.reached=true end
+			if m.mode=="Void TP" and m.phase and visible and now>=m.phaseAt then
+				if m.phase==1 then
+					m.root.CFrame=farm.faceCFrame(m.root.Position,Vector3.new(m.dest.X,m.low,m.dest.Z))
+					m.phase=2; m.phaseAt=now+0.15
+				else
+					m.root.CFrame=farm.faceCFrame(m.root.Position,m.dest)
+					m.phase=nil; m.finished=true; m.reached=true
+				end
+			end
 			if not visible then
 				-- Fallback local: só conta desaparecimento do alvo atual perto do avatar,
 				-- com recipiente ainda no mapa. Não equivale a confirmação do servidor.
@@ -22648,7 +22695,7 @@ G.onFirstVisit("murder", function()
 					m.counted=true
 					if bag.confirmed==m.confirmedAtStart then
 						bag.estimated=math.max(bag.estimated,bag.progress)+1; farm.credit()
-						if (bag.baseline or 0)+bag.progress>=bag.capacity and bag.estimated>bag.confirmed then farm.onBagFull(true) end
+						if sheriffState.farmGoal==0 and (bag.baseline or 0)+bag.progress>=bag.capacity and bag.estimated>bag.confirmed then farm.onBagFull(true) end
 					end
 				end
 				farm.visited[m.coin]=now+2
@@ -22686,7 +22733,7 @@ G.onFirstVisit("murder", function()
 				farm.lastGuiPoll=now; farm.readGui(now)
 			end
 			if not sheriffState.autoFarm then return end
-			if farm.statsOpen and farmPanel.Visible then farm.paintStats(false) end
+			-- Contadores internos mantidos para os limites; painel Stats removido.
 			if farm.resetAt and not farm.resetWarned and now-farm.resetAt>=3 and farm.live() then
 				farm.resetWarned=true; pcall(toast,"Farm: Reset não confirmado; coleta pausada até nova rodada.",C.Warn)
 			end
@@ -22695,7 +22742,7 @@ G.onFirstVisit("murder", function()
 			if farm.updateMotion(now) or not sheriffState.autoFarm then return end
 			if farm.bagFull or (farm.blockedContainer and container==farm.blockedContainer) then return end
 			if not container or not container:IsDescendantOf(Workspace) then return end
-			if sheriffState.farmHumanize and farm.nextAt and now<farm.nextAt then return end
+			if farm.nextAt and now<farm.nextAt then return end
 			if farm.originChar~=char then farm.originChar=char; farm.origin=root.CFrame end
 			local nearest,part,dist
 			local second,secondPart,secondDist
@@ -22724,8 +22771,8 @@ G.onFirstVisit("murder", function()
 			sheriffState.farmSpeed=clampSpeed(sheriffState.farmSpeed)
 			farm.serial=farm.serial+1
 			local serial=farm.serial
-			farm.runCoins=farm.stats.coins; farm.runSeconds=farm.stats.seconds; farm.stats.lastClock=os.clock()
-			farm.nextAt=os.clock()+math.random(30,120)/100; farm.pickCount=0; farm.breakAt=nil; farm.newProfile()
+			farm.runCoins=farm.stats.confirmed; farm.runStarted=os.clock(); farm.stats.lastClock=farm.runStarted
+			farm.nextAt=os.clock()+(sheriffState.farmHumanize and math.random(30,120)/100 or 0); farm.pickCount=0; farm.breakAt=nil; farm.newProfile()
 			farm.lastSearch=-math.huge; farm.lastGuiSearch=-math.huge; farm.lastGuiPoll=-math.huge; farm.lastRemoteSearch=-math.huge
 			farm.deadChar=nil; farm.removing=nil; farm.resetWarned=nil; farm.anchoredWarned=false; farm.resetting=false
 			-- Retém o bloqueio da bolsa cheia ao desligar/religar; não conta moedas manuais do intervalo.
@@ -22766,12 +22813,41 @@ G.onFirstVisit("murder", function()
 		end,farmPanel)
 		farm.setToggle=farmSetToggle
 		local sliderHolder=make("Frame",{Name="MM2GridSlider",Position=UDim2.fromOffset(12,cardH-2),Size=UDim2.new(1,-24,0,sliderH),BackgroundTransparency=1,Parent=farmCard})
-		Ext.slider(sliderHolder,{label="",min=10,max=16,step=1,value=sheriffState.farmSpeed,scroller=body,visibilityRoot=farmPanel,onChange=function(v)
+		Ext.slider(sliderHolder,{label="",min=10,max=60,step=1,value=sheriffState.farmSpeed,scroller=body,visibilityRoot=farmPanel,onChange=function(v)
 			sheriffState.farmSpeed=clampSpeed(v)
 			if sheriffState.autoFarm and farm.motion and not farm.motion.returning then farm.stopMotion() end
 			if scheduleSave then scheduleSave() end
 		end},A)
 		farmSliderTitle(sliderHolder,"farmSpeed","Velocidade do Auto Farm")
+		do
+		local modeH=touch and 142 or 126
+		local modeCard=Ext.card(farmPanel,2,modeH)
+		modeCard.Name="MM2FarmMode"
+		text({Text="Método de Farm",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,22),Parent=modeCard})
+		local modeButtons={}
+		local function paintModes()
+			for name,button in pairs(modeButtons) do
+				local active=name==sheriffState.farmMode
+				button.BackgroundColor3=active and A or C.Surface2
+				button.TextColor3=active and C.Ink or C.Text
+			end
+		end
+		for i,name in ipairs(modes) do
+			local row=i<=3 and 0 or 1
+			local col=i<=3 and i-1 or i-4
+			local count=row==0 and 3 or 2
+			local button=make("TextButton",{Text=name,TextSize=touch and 13 or 12,Font=F.Bold,AutoButtonColor=false,BorderSizePixel=0,
+				Position=UDim2.new(col/count,14-col*28/count,0,38+row*(touch and 46 or 39)),
+				Size=UDim2.new(1/count,-28/count-6,0,touch and 40 or 33),Parent=modeCard},{corner(10)})
+			modeButtons[name]=button
+			button.Activated:Connect(function()
+				if sheriffState.farmMode==name then return end
+				if not farm.motion or not farm.motion.returning then farm.stopMotion() end; sheriffState.farmMode=name; farm.nextAt=nil; farm.pickCount=0; farm.breakAt=nil
+				farm.newProfile(); paintModes(); if scheduleSave then scheduleSave() end
+			end)
+		end
+		paintModes()
+		end
 		local finishH=touch and 96 or 84
 		local finishCard=Ext.card(farmPanel,2,finishH)
 		finishCard.Name="MM2FarmCompletion"
@@ -22802,7 +22878,7 @@ G.onFirstVisit("murder", function()
 				farmSliderTitle(holder,key,label)
 				y=y+h+gap
 			end
-			addLimit("farmGoal","Farm Goal (moedas; 0 = sem limite)",100000,1)
+			addLimit("farmGoal","Farm Goal (moedas; 0 = sem limite)",1000,1)
 			addLimit("farmTime","Farm Time (min; 0 = sem limite)",1440,1)
 			toggleCard(y,cardH,"Auto Stop","Encerra ao atingir a meta ou o tempo.","farmAutoStop",function(v)
 				sheriffState.farmAutoStop=v; if v then farm.checkLimits() end
@@ -22815,45 +22891,9 @@ G.onFirstVisit("murder", function()
 				sheriffState.farmPauseRespawn=v; farm.resumeAt=nil
 			end,farmPanel); y=y+cardH+gap
 			toggleCard(y,cardH,"Anti-Detecção","Varia ritmo, trajeto e pausas a cada sessão.","farmHumanize",function(v)
-				sheriffState.farmHumanize=v; farm.nextAt=nil; if v then farm.newProfile() end
+				sheriffState.farmHumanize=v; farm.nextAt=nil; farm.pickCount=0; farm.breakAt=nil; if not farm.motion or not farm.motion.returning then farm.stopMotion() end; if v then farm.newProfile() end
 			end,farmPanel); y=y+cardH+gap
-			local emergencyH=touch and 56 or 48
-			local emergency=Ext.card(farmPanel,order+1,emergencyH); order+=1
-			emergency.Name="MM2FarmEmergencyStop"
-			emergency.Position=UDim2.fromOffset(0,y)
-			local button=make("TextButton",{Text="Emergency Stop",Font=F.Bold,TextSize=15,TextColor3=C.Warn,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.fromOffset(6,6),Size=UDim2.new(1,-12,1,-12),Parent=emergency},{corner(12)})
-			farmIconAt(button,"emergencyStop",24,C.Warn,UDim2.new(0,12,0.5,-12))
-			Ext.avatarFeedback(button,C.Warn,true)
-			button.Activated:Connect(function() farm.stop("Farm: interrupção de emergência.") end)
-			y=y+emergencyH+gap
-			local closedH=touch and 50 or 44
-			local openH=closedH+104
-			local statsCard=Ext.card(farmPanel,order+1,closedH); order+=1
-			statsCard.Name="MM2FarmStats"
-			statsCard.Position=UDim2.fromOffset(0,y)
-			statsCard.ClipsDescendants=true
-			local header=make("TextButton",{Text="Stats  +",Font=F.Bold,TextSize=15,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.fromOffset(6,6),Size=UDim2.new(1,-12,0,closedH-12),Parent=statsCard},{corner(12)})
-			farmIconAt(header,"stats",22,A,UDim2.new(0,12,0.5,-11))
-			Ext.avatarFeedback(header,A,true)
-			local statsBody=make("Frame",{Position=UDim2.fromOffset(14,closedH),Size=UDim2.new(1,-28,0,104),BackgroundTransparency=1,Visible=false,Parent=statsCard})
-			farm.statsLabels={}
-			for i,label in ipairs({"Moedas da sessão","Moedas por hora","Tempo ativo"}) do
-				local rowY=(i-1)*32
-				text({Text=label,Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(0,rowY),Size=UDim2.new(0.58,0,0,29),TextTruncate=Enum.TextTruncate.AtEnd,Parent=statsBody})
-				farm.statsLabels[i]=text({Text="0",Font=F.Bold,TextSize=14,TextColor3=A,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(0.58,0,0,rowY),Size=UDim2.new(0.42,0,0,29),TextTruncate=Enum.TextTruncate.AtEnd,Parent=statsBody})
-			end
-			farm.statsOpen=false
-			header.Activated:Connect(function()
-				farm.statsOpen=not farm.statsOpen
-				local h=farm.statsOpen and openH or closedH
-				header.Text=farm.statsOpen and "Stats  −" or "Stats  +"
-				statsBody.Visible=farm.statsOpen
-				statsCard.Size=UDim2.new(statsCard.Size.X.Scale,statsCard.Size.X.Offset,0,h)
-				if G.layoutMM2FarmCards then G.layoutMM2FarmCards() end
-				farm.paintStats(true)
-			end)
-			farmPanel.Size=UDim2.new(1,-2,0,y+closedH)
-			farm.paintStats(true)
+			farmPanel.Size=UDim2.new(1,-2,0,y+(touch and 142 or 126))
 		end
 
 
@@ -23427,9 +23467,8 @@ G.onFirstVisit("murder", function()
 			local death=farmPanel.MM2SherifffarmStopDeath
 			local respawn=farmPanel.MM2SherifffarmPauseRespawn
 			local human=farmPanel.MM2SherifffarmHumanize
-			local emergency=farmPanel.MM2FarmEmergencyStop
-			local stats=farmPanel.MM2FarmStats
-			local lastFarmWidth,lastStatsHeight
+			local modeCard=farmPanel.MM2FarmMode
+			local lastFarmWidth
 			local function sliderGeometry(c,w,y)
 				local holder=c.MM2GridSlider
 				local title=holder.MM2GridSliderTitle
@@ -23473,9 +23512,8 @@ G.onFirstVisit("murder", function()
 			local function farmLayout()
 				if Destroyed then return end
 				local w=usableWidth(farmPanel)
-				local statsH=stats.Size.Y.Offset
-				if w<=0 or (w==lastFarmWidth and statsH==lastStatsHeight) then return end
-				lastFarmWidth,lastStatsHeight=w,statsH
+				if w<=0 or w==lastFarmWidth then return end
+				lastFarmWidth=w
 				local y=0
 				local function autoHeight(c,cw) return sliderGeometry(c,cw,cardHeader(c,cw)-2) end
 				local function finishHeight(c,cw)
@@ -23500,6 +23538,8 @@ G.onFirstVisit("murder", function()
 					local h=autoHeight(auto,w); place(auto,0,y,w,h); y+=h+gap
 					h=finishHeight(completion,w); finishAt(0,w,h); y+=h+gap
 				end
+				local mh=touch and 142 or 126
+				place(modeCard,0,y,w,mh); y+=mh+gap
 				local function limitHeight(c,cw) return sliderGeometry(c,cw,10) end
 				local function mixedHeight(c,cw) if c==goal or c==time then return limitHeight(c,cw) end; return cardHeader(c,cw) end
 				local minCol=touch and 265 or 250
@@ -23514,16 +23554,7 @@ G.onFirstVisit("murder", function()
 				else
 					for _,c in ipairs({goal,time,autoStop,death,respawn,human}) do y=equalRow({c},y,w,mixedHeight) end
 				end
-				local eh=touch and 56 or 48
-				if w>=600 then
-					local left=math.floor((w-gap)*0.38)
-					place(emergency,0,y,left,eh)
-					place(stats,left+gap,y,w-left-gap,statsH)
-					y+=math.max(eh,statsH)
-				else
-					place(emergency,0,y,w,eh); y+=eh+gap
-					place(stats,0,y,w,statsH); y+=statsH
-				end
+				y=math.max(0,y-gap)
 				panelHeight(farmPanel,y)
 			end
 			G.layoutMM2FarmCards=farmLayout
