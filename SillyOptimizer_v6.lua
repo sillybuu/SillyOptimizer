@@ -20867,12 +20867,12 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local pt=Prefs.lang~="en"
 	local function L(a,b) return pt and a or b end
 	local kinds={"Knife","Gun"}
-	local rarities={"All","Ancient","Godly","Legendary","Rare","Uncommon","Common","Classic","Unique"}
-	local rarityColors={Ancient=Color3.fromRGB(173,133,255),Godly=Color3.fromRGB(247,133,190),Legendary=Color3.fromRGB(255,125,125),Rare=Color3.fromRGB(113,170,255),Uncommon=Color3.fromRGB(117,210,150),Common=C.Sub,Classic=C.Gold,Unique=C.Gold}
+	local rarities={"All","Chroma","Ancient","Godly","Legendary","Rare","Uncommon","Common","Classic","Unique"}
+	local rarityColors={Chroma=Color3.fromRGB(244,174,105),Ancient=Color3.fromRGB(173,133,255),Godly=Color3.fromRGB(247,133,190),Legendary=Color3.fromRGB(255,125,125),Rare=Color3.fromRGB(113,170,255),Uncommon=Color3.fromRGB(117,210,150),Common=C.Sub,Classic=C.Gold,Unique=C.Gold}
 	local function asset(id) return "rbxassetid://"..id end
 	local function thumb(id) return "rbxthumb://type=Asset&id="..id.."&w=150&h=150" end
 	local function record(key,name,kind,rarity,id,mesh,texture,scale,offset)
-		return {key=key,name=name,kind=kind,rarity=rarity,image=thumb(id),MeshId=asset(mesh),TextureId=asset(texture),Scale=scale,Offset=offset or Vector3.zero}
+		return {key=key,name=name,kind=kind,rarity=rarity,image=thumb(id),itemId=id,MeshId=asset(mesh),TextureId=asset(texture),Scale=scale,Offset=offset or Vector3.zero}
 	end
 	local v=Vector3.new
 	local seed={
@@ -20887,101 +20887,296 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		record("Pea","Pea","Gun","Common","238545971","79401392","162911948",v(1.5,1.5,1.5)),
 	}
 	for _,skin in ipairs(seed) do S.catalog[skin.key]=skin end
-	local props={"MeshId","TextureId","Scale","Offset"}
-	local function restoreMesh(mesh,snap)
-		pcall(function()
-			if not mesh.Parent then return end
-			for _,p in ipairs(props) do
-				if snap.applied[p]~=nil and mesh[p]==snap.applied[p] then mesh[p]=snap.base[p] end
+	-- Visual-only replicas: original Handle, Grip, joints and collision stay intact.
+	local function readAssetId(value)
+		if type(value)=="number" and value>0 and value<9e15 and value%1==0 then return string.format("%.0f",value) end
+		return tostring(value or ""):match("(%d+)%s*$")
+	end
+	local function parseValue(field,s)
+		local function numbers(str,n)
+			local args=str:match("%((.*)%)")
+			if not args then return end
+			local out={}
+			for token in args:gmatch("[^,]+") do
+				local a=tonumber(token)
+				if not a or a~=a or math.abs(a)>100000 then return end
+				out[#out+1]=a
 			end
-		end)
-	end
-	local function restoreAll()
-		for mesh,snap in pairs(S.original) do restoreMesh(mesh,snap) end
-		table.clear(S.original)
-	end
-	local function collect(kind,targets)
-		local char=LocalPlayer.Character
-		local key=S.selected[kind]
-		local skin=key and S.catalog[key]
-		if not char or not skin then return end
-		local ref=char:FindFirstChild("DisplayRef"..kind)
-		local display=ref and ref:IsA("ObjectValue") and ref.Value
-		local folder=Workspace:FindFirstChild("WeaponDisplays")
-		if display and folder and display:IsDescendantOf(folder) and display.Name==kind.."Display" then
-			local mesh=display:FindFirstChildOfClass("SpecialMesh")
-			if mesh and mesh.MeshType==Enum.MeshType.FileMesh then targets[mesh]=skin end
+			if #out==n then return out end
 		end
-		-- Equipped tools: only the local player's exact, existing Tool/Handle.
-		local tool=char:FindFirstChild(kind)
-		local handle=tool and tool:IsA("Tool") and tool:FindFirstChild("Handle")
-		local mesh=handle and handle:IsA("BasePart") and handle:FindFirstChildOfClass("SpecialMesh")
-		if mesh and mesh.MeshType==Enum.MeshType.FileMesh then targets[mesh]=skin end
-	end
-	local function update()
-		if S.closed or Destroyed or not S.enabled then return 0 end
-		local targets={}
-		for _,kind in ipairs(kinds) do collect(kind,targets) end
-		for mesh,snap in pairs(S.original) do
-			if not targets[mesh] then restoreMesh(mesh,snap); S.original[mesh]=nil end
+		if field=="MeshId" or field=="TextureId" or field=="TextureID" or field=="SoundId" then
+			local raw=s:match('^"(.-)"'); if not raw then return end
+			return raw=="" and "" or (readAssetId(raw) and asset(readAssetId(raw)))
+		elseif field=="Size" or field=="Scale" or field=="Offset" or field=="VertexColor" then
+			local a=numbers(s,3); if a then return v(table.unpack(a)) end
+		elseif field=="Color" then
+			local a=numbers(s,3); if a and s:find("Color3.fromRGB",1,true) then return Color3.fromRGB(table.unpack(a)) end
+		elseif field=="RelCF" then
+			local a=numbers(s,12); if a then return CFrame.new(table.unpack(a)) end
+		elseif field=="Material" then
+			local name=s:match("Enum%.Material%.(%w+)"); if name then local ok,val=pcall(function() return Enum.Material[name] end); if ok then return val end end
+		elseif field=="MeshType" then
+			return s:find("Enum.MeshType.FileMesh",1,true) and Enum.MeshType.FileMesh or nil
+		elseif field=="Transparency" or field=="Reflectance" then
+			local a=tonumber((s:gsub(",$",""))); if a and a>=0 and a<=1 then return a end
 		end
-		local count=0
-		for mesh,skin in pairs(targets) do
-			local snap=S.original[mesh]
-			if not snap then snap={base={},applied={}}; S.original[mesh]=snap end
-			local ok=pcall(function()
-				for _,p in ipairs(props) do
-					local current=mesh[p]
-					if snap.applied[p]==nil or current~=snap.applied[p] then snap.base[p]=current end
-					if current~=skin[p] then mesh[p]=skin[p] end
-					snap.applied[p]=mesh[p]
-				end
-			end)
-			if ok then count=count+1 else restoreMesh(mesh,snap); S.original[mesh]=nil end
-		end
-		return count
 	end
-	-- Interpret the public dump as data, never as Lua code. Unsupported models
-	-- (multi-mesh, MeshPart, empty textures, effects) are intentionally excluded.
 	local function decodeDump(raw)
 		if type(raw)~="string" or #raw>12000000 then return nil end
-		local result={}; local e,section
-		local function vec(s)
-			local x,y,z=s:match("Vector3%.new%(%s*([%d%.eE%+%-]+)%s*,%s*([%d%.eE%+%-]+)%s*,%s*([%d%.eE%+%-]+)%s*%)")
-			x,y,z=tonumber(x),tonumber(y),tonumber(z)
-			if x and y and z and x==x and y==y and z==z and math.abs(x)<100 and math.abs(y)<100 and math.abs(z)<100 then return v(x,y,z) end
-		end
+		local result,e,section={},nil,nil
 		local function finish()
-			if not e or not e.complete or e.parts~=1 or e.meshes~=1 or e.extra or not e.file or not e.mesh or not e.tex or not e.scale or not e.offset or not e.id or not e.name or not e.rarity or (e.kind~="Knife" and e.kind~="Gun") then return end
-			if e.scale.X<=0 or e.scale.Y<=0 or e.scale.Z<=0 then return end
-			result[e.key]=record(e.key,e.name,e.kind,e.rarity,e.id,e.mesh,e.tex,e.scale,e.offset)
+			if not e or not e.name or not e.id or (e.kind~="Knife" and e.kind~="Gun") then return end
+			-- Prefer the hierarchical Model; Display can have stale geometry (Icepiercer).
+			local root=e.modelRoot
+			local children=e.modelChildren
+			if not root or not root.class then root=e.display[1]; children={}; for i=2,#e.display do children[#children+1]=e.display[i] end end
+			local skin={key=e.key,name=e.name,kind=e.kind,rarity=e.rarity or "Common",image=thumb(e.id),itemId=e.id,root=root,children=children,complete=e.complete}
+			if root and root.props then
+				local p=root.props
+				if root.class=="MeshPart" then skin.MeshId=p.MeshId; skin.TextureId=p.TextureID; skin.Size=p.Size end
+				for _,n in ipairs(children) do if n.class=="SpecialMesh" and not skin.MeshId then
+					skin.MeshId=n.props.MeshId; skin.TextureId=n.props.TextureId; skin.Scale=n.props.Scale; skin.Offset=n.props.Offset; skin.VertexColor=n.props.VertexColor
+				end end
+			end
+			result[e.key]=skin
 		end
 		for line in raw:gmatch("[^\r\n]+") do
 			local key=line:match("^    ([%w_]+) = %{") or line:match('^    %["([^"\n]+)"%] = %{')
-			if key then finish(); e={key=key,parts=0,meshes=0}; section=nil
+			if key then finish(); e={key=key,display={},modelRoot={props={}},modelChildren={}}; section=nil
 			elseif e then
 				local group=line:match("^        ([%w_]+) = %{")
 				if group then section=group end
 				if line:match("^        Complete = true,") then e.complete=true end
-				if section=="Display" then
-					local cls=line:match('^                Class = "([%w_]+)"')
-					if cls=="Part" then e.parts=e.parts+1 elseif cls=="SpecialMesh" then e.meshes=e.meshes+1 elseif cls then e.extra=true end
-					local field,value=line:match("^                    ([%w_]+) = (.+)")
-					if field=="MeshType" then e.file=value:find("Enum.MeshType.FileMesh",1,true)~=nil
-					elseif field=="MeshId" then e.mesh=value:match("(%d+)%s*\"%s*,?%s*$")
-					elseif field=="TextureId" then e.tex=value:match("(%d+)%s*\"%s*,?%s*$")
-					elseif field=="Scale" then e.scale=vec(value)
-					elseif field=="Offset" then e.offset=vec(value) end
-				elseif section=="Meta" then
+				if section=="Meta" then
 					local field,value=line:match('^            ([%w_]+) = "([^"\n]+)"')
 					if field=="ItemName" then e.name=value elseif field=="ItemType" then e.kind=value elseif field=="Rarity" then e.rarity=value end
-					local id=line:match("^            ItemID = (%d+)")
-					if id then e.id=id end
+					local id=line:match("^            ItemID = (%d+)"); if id then e.id=id end
+				elseif section=="Display" or section=="Model" then
+					local indent,field,value=line:match("^( +)([%w_]+) = (.+)")
+					if indent then
+						local depth=#indent
+						local list=section=="Display" and e.display or e.modelChildren
+						local nodeDepth=section=="Display" and 16 or 20
+						local node
+						if depth==12 and section=="Model" then node=e.modelRoot
+						elseif depth==nodeDepth then
+							if field=="Class" then list[#list+1]={props={}} end
+							node=list[#list]
+						end
+						if node then
+							if field=="Class" then node.class=value:match('^"([%w_]+)"') elseif field=="Name" then node.name=value:match('^"(.-)"') end
+						elseif depth==nodeDepth+4 then
+							local child=list[#list]; if child then child.props[field]=parseValue(field,value) end
+						elseif depth==16 and section=="Model" then
+							local p=parseValue(field,value); if p~=nil then e.modelRoot.props[field]=p end
+						end
+					end
 				end
 			end
 		end
 		finish(); return result
 	end
+	local visualProps={"Color","Material","Reflectance","Transparency"}
+	local meshProps={"MeshId","TextureId","Scale","Offset","VertexColor"}
+	local function applyProps(obj,props,keys)
+		for _,p in ipairs(keys) do if props[p]~=nil then pcall(function() obj[p]=props[p] end) end end
+	end
+	local function configurePart(p)
+		p.Anchored=true; p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false
+	end
+	local function makePart(node)
+		if not node or not node.props then return end
+		local p=node.props; local obj
+		if node.class=="Part" then obj=Instance.new("Part")
+		elseif node.class=="MeshPart" and p.MeshId and p.MeshId~="" then
+			local service=game:GetService("AssetService")
+			local ok,part=pcall(function() return service:CreateMeshPartAsync(p.MeshId,Enum.CollisionFidelity.Box,Enum.RenderFidelity.Automatic) end)
+			if not ok then ok,part=pcall(function() return service:CreateMeshPartAsync(Content.fromUri(p.MeshId)) end) end
+			if ok and typeof(part)=="Instance" and part:IsA("MeshPart") then obj=part else return end
+			if p.TextureID~=nil then pcall(function() obj.TextureID=p.TextureID end) end
+		else return end
+		configurePart(obj); applyProps(obj,p,visualProps)
+		if p.Size then obj.Size=p.Size end
+		return obj
+	end
+	local function addMesh(part,p)
+		if not p.MeshId or p.MeshId=="" then return false end
+		local m=Instance.new("SpecialMesh"); m.MeshType=Enum.MeshType.FileMesh
+		applyProps(m,p,meshProps); m.Parent=part; return true
+	end
+	local function destroyTemplate(t)
+		if t then for _,part in ipairs(t.parts) do part.obj:Destroy() end end
+	end
+	local function fromDump(skin)
+		local template={parts={},sounds={},source="dump"}
+		local root=skin.root
+		if root then
+			template.complex=root.class=="MeshPart"
+			local part=makePart(root); if not part then return end
+			template.parts[1]={obj=part,rel=CFrame.identity}
+			local rootMesh=false
+			for _,node in ipairs(skin.children or {}) do
+				if node.class=="SpecialMesh" then
+					if not rootMesh and root.class=="Part" then rootMesh=addMesh(part,node.props) end
+				elseif node.class=="Beam" or node.class=="ParticleEmitter" or node.class=="Trail" then template.partial=true
+				elseif node.class=="Part" or node.class=="MeshPart" then
+					-- A missing transform is not silently interpreted as zero.
+					if not node.props.RelCF then template.partial=true else
+						local child=makePart(node)
+						if child then template.parts[#template.parts+1]={obj=child,rel=node.props.RelCF}; template.complex=true else template.partial=true end
+					end
+				end
+			end
+			if root.class=="Part" and not rootMesh then destroyTemplate(template); return end
+		else
+			if not skin.MeshId then return end
+			local part=Instance.new("Part"); configurePart(part); part.Size=v(1,1,1)
+			if not addMesh(part,skin) then part:Destroy(); return end
+			template.parts[1]={obj=part,rel=CFrame.identity}
+		end
+		return template
+	end
+	local function fromAsset(skin)
+		if not skin.itemId then return end
+		local ok,roots=pcall(function() return game:GetObjects(asset(skin.itemId)) end)
+		if not ok or type(roots)~="table" then return end
+		local template={parts={},sounds={},source="asset"}
+		local success=pcall(function()
+			local root,tool
+			for _,obj in ipairs(roots) do
+				local t=obj:IsA("Tool") and obj or obj:FindFirstChildWhichIsA("Tool",true)
+				local h=t and t:FindFirstChild("Handle")
+				if h and h:IsA("BasePart") then root=h; tool=t; break end
+				if not root then
+					local h2=obj:IsA("BasePart") and obj or obj:FindFirstChild(skin.kind.."Display",true) or obj:FindFirstChild("Handle",true)
+					if h2 and h2:IsA("BasePart") and (h2:IsA("MeshPart") or h2:FindFirstChildOfClass("SpecialMesh")) then root=h2 end
+				end
+			end
+			if not root then return end
+			if not tool and skin.MeshId then
+				local m=root:IsA("MeshPart") and root or root:FindFirstChildOfClass("SpecialMesh")
+				if not m or readAssetId(m.MeshId)~=readAssetId(skin.MeshId) then return end
+			end
+			if tool then template.grip=tool.Grip end
+			local container=tool or root
+			local parts={root}; for _,obj in ipairs(container:GetDescendants()) do if obj:IsA("BasePart") and obj~=root then parts[#parts+1]=obj end end
+			if #parts>64 then return end
+			template.complex=root:IsA("MeshPart") or #parts>1
+			for _,original in ipairs(parts) do
+				local copy=original:Clone(); if not copy then error("asset clone unavailable") end
+				-- No script, remote, constraint, attachment, or executable content is parented.
+				for _,ch in ipairs(copy:GetChildren()) do
+					if ch:IsA("SpecialMesh") or ch:IsA("SurfaceAppearance") or ch:IsA("Decal") or ch:IsA("Texture") then ch:ClearAllChildren() else ch:Destroy() end
+				end
+				configurePart(copy)
+				template.parts[#template.parts+1]={obj=copy,rel=root.CFrame:ToObjectSpace(original.CFrame)}
+			end
+			for _,obj in ipairs(container:GetDescendants()) do
+				if obj:IsA("Sound") and readAssetId(obj.SoundId) and template.sounds[obj.Name]==nil then template.sounds[obj.Name]=obj.SoundId end
+			end
+		end)
+		for _,obj in ipairs(roots) do pcall(function() obj:Destroy() end) end
+		if not success or #template.parts==0 then destroyTemplate(template); return end
+		return template
+	end
+	local function requestTemplate(skin)
+		if skin.template or skin.pending or skin.attempted then return end
+		skin.pending=true
+		G.spawn(function()
+			local ok,t=pcall(fromAsset,skin); if not ok then t=nil end
+			if not t then local valid,value=pcall(fromDump,skin); if valid then t=value end end
+			if S.closed or Destroyed or S.catalog[skin.key]~=skin then destroyTemplate(t); return end
+			skin.template=t; skin.pending=false; skin.attempted=true
+		end)
+	end
+	local function restoreReplica(snap)
+		for _,p in ipairs(snap.parts) do p.obj:Destroy() end
+		for obj,base in pairs(snap.hidden) do pcall(function() if obj.Parent and obj.LocalTransparencyModifier==1 then obj.LocalTransparencyModifier=base end end) end
+		for obj,state in pairs(snap.sounds) do pcall(function() if obj.Parent and obj.SoundId==state.applied then obj.SoundId=state.base end end) end
+	end
+	local function restoreAll()
+		for _,snap in pairs(S.original) do restoreReplica(snap) end
+		table.clear(S.original)
+	end
+	local function gripFor(skin,tool)
+		if skin.template.grip then return skin.template.grip end
+		if skin.kind~="Gun" then return tool.Grip end
+		-- Community grip families are approximations; original Tool.Grip is never written.
+		local id=readAssetId(skin.MeshId)
+		if id=="79401392" then return CFrame.new(0,-.7,-.3)*CFrame.Angles(math.pi/2,0,0) end
+		if id=="6600918074" then return CFrame.new(1,-.36,0)*CFrame.Angles(0,math.pi/2,0) end
+		if skin.template.complex then return nil end
+		return CFrame.new(0,-.5,.7)
+	end
+	local function collect(kind,targets)
+		local char=LocalPlayer.Character
+		local skin=S.catalog[S.selected[kind] or ""]
+		if not char or not skin then return end
+		requestTemplate(skin); if not skin.template then return end
+		local ref=char:FindFirstChild("DisplayRef"..kind)
+		local display=ref and ref:IsA("ObjectValue") and ref.Value
+		local folder=Workspace:FindFirstChild("WeaponDisplays")
+		if display and display:IsA("BasePart") and folder and display:IsDescendantOf(folder) and display.Name==kind.."Display" then targets[display]={skin=skin} end
+		for _,tool in ipairs(char:GetChildren()) do
+			if tool:IsA("Tool") and (tool:GetAttribute("ItemType")==kind or tool.Name==kind) then
+				local handle=tool:FindFirstChild("Handle")
+				local grip=gripFor(skin,tool)
+				if handle and handle:IsA("BasePart") and grip then targets[handle]={skin=skin,tool=tool,grip=grip} end
+			end
+		end
+	end
+	local function newReplica(anchor,target)
+		local snap={key=target.skin.key,parts={},hidden={},sounds={},anchor=anchor,tool=target.tool,grip=target.grip}
+		local ok=pcall(function()
+			for _,entry in ipairs(target.skin.template.parts) do
+				local p=entry.obj:Clone(); configurePart(p)
+				p.Name="SillyWeaponCosmetic"; local cf=anchor.CFrame
+				if target.tool and target.grip then cf=cf*target.tool.Grip*target.grip:Inverse() end
+				p.CFrame=cf*entry.rel
+				snap.parts[#snap.parts+1]={obj=p,rel=entry.rel}; p.Parent=Workspace.CurrentCamera or Workspace
+			end
+			local objects={anchor}; for _,obj in ipairs(anchor:GetDescendants()) do if obj:IsA("BasePart") then objects[#objects+1]=obj end end
+			for _,obj in ipairs(objects) do snap.hidden[obj]=obj.LocalTransparencyModifier; obj.LocalTransparencyModifier=1 end
+			if target.tool then
+				for _,obj in ipairs(target.tool:GetDescendants()) do
+					local id=obj:IsA("Sound") and target.skin.template.sounds[obj.Name]
+					if id then snap.sounds[obj]={base=obj.SoundId,applied=id}; obj.SoundId=id end
+				end
+			end
+		end)
+		if not ok then restoreReplica(snap); return end
+		return snap
+	end
+	local function update()
+		if S.closed or Destroyed or not S.enabled then return 0 end
+		local targets={}; for _,kind in ipairs(kinds) do collect(kind,targets) end
+		for anchor,snap in pairs(S.original) do
+			local t=targets[anchor]
+			local valid=true; for _,entry in ipairs(snap.parts) do if not entry.obj.Parent then valid=false; break end end
+			if not t or t.skin.key~=snap.key or t.tool~=snap.tool or not valid then restoreReplica(snap); S.original[anchor]=nil end
+		end
+		local count=0
+		for anchor,target in pairs(targets) do
+			local snap=S.original[anchor]
+			if not snap then snap=newReplica(anchor,target); S.original[anchor]=snap end
+			if snap then count=count+1 end
+		end
+		return count
+	end
+	track(RunService.RenderStepped:Connect(function()
+		if S.closed or not S.enabled then return end
+		for anchor,snap in pairs(S.original) do
+			if anchor.Parent then
+				local cf=anchor.CFrame
+				if snap.tool and snap.tool.Parent and snap.grip then cf=cf*snap.tool.Grip*snap.grip:Inverse() end
+				local hidden=anchor.Transparency>=1 or (snap.hidden[anchor] or 0)>=1
+				for _,entry in ipairs(snap.parts) do
+					local obj=entry.obj
+					if obj.Parent then obj.CFrame=cf*entry.rel; obj.LocalTransparencyModifier=hidden and 1 or 0 end
+				end
+			end
+		end
+	end))
 	local card=Ext.card(panel,1,1)
 	card.Name="MM2SkinStudio"
 	local function surface(parent,name,col)
@@ -21004,7 +21199,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	for _,kind in ipairs(kinds) do
 		local f=surface(card,kind.."Selection")
 		local img=make("ImageLabel",{BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Parent=f})
-		local caption=label(f,kind=="Knife" and L("FACA","KNIFE") or L("REVÓLVER","GUN"),10,accent,true)
+		local caption=label(f,kind=="Knife" and L("FACA","KNIFE") or L("ARMA","GUN"),10,accent,true)
 		local name=label(f,L("Original","Original"),15,C.Text,true)
 		local rare=label(f,L("Sem alterações","Unchanged"),10,C.Sub)
 		local reset=Button(f,{text=L("Restaurar","Restore"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(90,35),textSize=11})
@@ -21013,7 +21208,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local title=label(card,L("Catálogo de armas","Weapon catalog"),19,C.Text,true)
 	local count=label(card,"",11,C.Sub)
 	local knifeButton=Button(card,{text=L("Facas","Knives"),style="tinted",accent=accent,size=UDim2.fromOffset(100,42)})
-	local gunButton=Button(card,{text=L("Revólveres","Guns"),style="ghost",accent=accent,size=UDim2.fromOffset(100,42)})
+	local gunButton=Button(card,{text=L("Armas","Guns"),style="ghost",accent=accent,size=UDim2.fromOffset(100,42)})
 	local search=make("TextBox",{Name="SkinSearch",Text="",PlaceholderText=L("Pesquisar por nome…","Search by name…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=14,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(11),stroke(C.Stroke,1,.15),make("UIPadding",{PaddingLeft=UDim.new(0,12),PaddingRight=UDim.new(0,12)})})
 	local filter=Button(card,{text=L("Raridade: Todas","Rarity: All"),style="ghost",accent=accent,size=UDim2.fromOffset(150,42),textSize=12})
 	local rarityTray=surface(card,"RarityPicker")
@@ -21026,13 +21221,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local source=label(card,L("Catálogo básico disponível","Base catalog available"),11,C.Dim)
 	local reload=Button(card,{text=L("Atualizar","Refresh"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(100,36),textSize=11})
 	local grid=make("Frame",{Name="SkinGrid",BackgroundTransparency=1,Parent=card})
-	local empty=label(grid,L("Nenhuma skin compatível encontrada.","No compatible skins found."),14,C.Sub)
+	local empty=label(grid,L("Nenhuma skin encontrada.","No skins found."),14,C.Sub)
 	empty.TextXAlignment=Enum.TextXAlignment.Center
 	local prev=Button(card,{text="‹",style="ghost",accent=accent,size=UDim2.fromOffset(48,44),textSize=19})
 	local nextBtn=Button(card,{text="›",style="ghost",accent=accent,size=UDim2.fromOffset(48,44),textSize=19})
 	local pages=label(card,"1 / 1",13,C.Sub,true); pages.TextXAlignment=Enum.TextXAlignment.Center
 	local restore=Button(card,{text=L("Restaurar tudo","Restore all"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(100,44)})
-	local note=label(card,L("Apenas aparência local • não altera inventário.","Local appearance only • no inventory changes."),11,C.Dim)
+	local note=label(card,L("Aparência local • áudio e empunhadura dependem do asset. Alguns modelos podem estar indisponíveis.","Local appearance • audio and grip depend on the asset. Some models may be unavailable."),11,C.Dim)
 	local function refreshSelection()
 		for _,kind in ipairs(kinds) do
 			local ui=selection[kind]; local skin=S.catalog[S.selected[kind] or ""]
@@ -21044,8 +21239,18 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function statusFor(n)
 		local msg=not S.enabled and L("Desativado · seleção preservada","Off · selection retained") or n>0 and L("Aparência local ativa","Local appearance active") or L("Aguardando arma compatível…","Waiting for compatible weapon…")
+		if S.enabled then
+			for _,kind in ipairs(kinds) do
+				local skin=S.catalog[S.selected[kind] or ""]
+				if skin then
+					if skin.pending then msg=L("Carregando modelo…","Loading model…"); break
+					elseif skin.attempted and not skin.template then msg=L("Modelo indisponível: ","Model unavailable: ")..skin.name; break
+					elseif skin.template and skin.template.partial then msg=L("Modelo parcial: ","Partial model: ")..skin.name; break end
+				end
+			end
+		end
 		if status.Text~=msg then status.Text=msg end
-		status.TextColor3=S.enabled and n>0 and C.Good or C.Sub
+		status.TextColor3=S.enabled and n>0 and msg==L("Aparência local ativa","Local appearance active") and C.Good or C.Sub
 	end
 	local function setEnabled(on)
 		S.enabled=on
@@ -21120,7 +21325,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for i,tile in ipairs(S.rows) do place(tile,((i-1)%columns)*(tileW+gap),math.floor((i-1)/columns)*(tileH+gap),tileW,tileH) end
 		y=y+gh+12
 		place(prev.inst,pad,y,48,44); place(nextBtn.inst,pad+inner-48,y,48,44); place(pages,pad+52,y,inner-104,44); y=y+52
-		place(restore.inst,pad,y,inner,44); y=y+52; note.TextWrapped=true; place(note,pad,y,inner,40); y=y+48
+		place(restore.inst,pad,y,inner,44); y=y+52; note.TextWrapped=true; place(note,pad,y,inner,58); y=y+66
 		card.Size=UDim2.new(1,0,0,y); panel.Size=UDim2.new(1,-2,0,y)
 	end
 	render=function()
@@ -21133,28 +21338,63 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		table.sort(filtered,function(a,b) local an,bn=a.name:lower(),b.name:lower(); return an==bn and a.key<b.key or an<bn end)
 		local maxPage=math.max(1,math.ceil(#filtered/pageSize)); S.page=math.clamp(S.page,1,maxPage)
 		for i=(S.page-1)*pageSize+1,math.min(S.page*pageSize,#filtered) do S.rows[#S.rows+1]=createTile(filtered[i]) end
-		pages.Text=string.format("%d / %d",S.page,maxPage); count.Text=string.format("%d %s",#filtered,L("skins compatíveis","compatible skins"))
+		pages.Text=string.format("%d / %d",S.page,maxPage); count.Text=string.format("%d %s",#filtered,L("skins no catálogo","skins in catalog"))
 		prev.inst.Active=S.page>1; nextBtn.inst.Active=S.page<maxPage; prev.inst.TextTransparency=S.page>1 and 0 or .5; nextBtn.inst.TextTransparency=S.page<maxPage and 0 or .5
 		knifeButton.SetStyle(S.category=="Knife" and "tinted" or "ghost"); gunButton.SetStyle(S.category=="Gun" and "tinted" or "ghost")
 		filter.SetStyle("ghost",L("Raridade: ","Rarity: ")..(rarity=="All" and L("Todas","All") or rarity)..(rarityOpen and "  ▴" or "  ▾"))
 		for i,b in ipairs(rarityButtons) do b.SetStyle(i==S.rarity and "tinted" or "ghost") end
 		refreshSelection(); layout()
 	end
+	local function mergeLive()
+		local ok,sync=pcall(function()
+			local rs=game:GetService("ReplicatedStorage")
+			return require(rs.Database.Sync)
+		end)
+		if not ok or type(sync)~="table" or type(sync.Weapons)~="table" then return false end
+		for key,meta in pairs(sync.Weapons) do
+			if type(key)=="string" and type(meta)=="table" and (meta.ItemType=="Knife" or meta.ItemType=="Gun") then
+				local skin=S.catalog[key] or {key=key}
+				skin.name=tostring(meta.ItemName or meta.Name or key)
+				skin.kind=meta.ItemType
+				skin.rarity=meta.Chroma==true and "Chroma" or tostring(meta.Rarity or skin.rarity or "Common")
+				skin.itemId=readAssetId(meta.ItemID) or skin.itemId
+				local imageId=readAssetId(meta.Image) or skin.itemId
+				if imageId then skin.image=thumb(imageId) end
+				skin.image=skin.image or ""
+				S.catalog[key]=skin
+			end
+		end
+		return true
+	end
 	local function loadCatalog()
 		if S.loading or S.closed then return end
 		S.loading=true; source.Text=L("Carregando catálogo…","Loading catalog…")
 		G.spawn(function()
+			local live=mergeLive()
+			if S.closed or Destroyed then return end
+			render()
 			local ok,raw=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua") end)
 			if S.closed or Destroyed then return end
 			local parsed
 			if ok then local valid,value=pcall(decodeDump,raw); if valid then parsed=value end end
-			local n=0
 			if parsed then
-				for key,skin in pairs(parsed) do if not S.catalog[key] then S.catalog[key]=skin; n=n+1 end end
+				for key,skin in pairs(parsed) do
+					local existing=S.catalog[key]
+					if existing then
+						for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
+							if skin[field]~=nil then existing[field]=skin[field] end
+						end
+						if not existing.template and not existing.pending then existing.attempted=false end
+					else S.catalog[key]=skin end
+				end
 			end
+			-- Failed asset requests can be retried manually via Refresh.
+			for _,skin in pairs(S.catalog) do if not skin.template and not skin.pending then skin.attempted=false end end
 			S.loading=false; S.loaded=true
-			if n>0 or parsed and next(parsed) then source.Text=L("Catálogo comunitário · modelos simples","Community catalog · simple models")
-			else source.Text=L("Fonte indisponível · catálogo básico","Source unavailable · base catalog") end
+			if live and parsed and next(parsed) then source.Text=L("Catálogo do jogo + modelos comunitários","Live catalog + community models")
+			elseif live then source.Text=L("Catálogo do jogo · modelos sob demanda","Live catalog · on-demand models")
+			elseif parsed and next(parsed) then source.Text=L("Catálogo comunitário","Community catalog")
+			else source.Text=L("Fontes indisponíveis · catálogo básico","Sources unavailable · base catalog") end
 			render()
 		end)
 	end
@@ -21177,7 +21417,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
 		local ok,n=pcall(update); if ok then statusFor(n) end
 	end))
-	Ext.mm2WeaponSkinDestroy=function() S.closed=true; S.enabled=false; restoreAll(); Ext.mm2WeaponSkinDestroy=nil end
+	Ext.mm2WeaponSkinDestroy=function() S.closed=true; S.enabled=false; restoreAll(); for _,skin in pairs(S.catalog) do destroyTemplate(skin.template); skin.template=nil end; Ext.mm2WeaponSkinDestroy=nil end
 	Ext.mm2WeaponSkinOpen=function() if not S.loaded then loadCatalog() end; layout() end
 	render(); statusFor(0)
 end
