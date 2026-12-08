@@ -21974,7 +21974,7 @@ G.onFirstVisit("murder", function()
 
 		-- Fling: uma sessão física por vez; a origem pertence ao avatar que iniciou a sessão.
 		do
-			local fling={active=nil,serial=0,origin=nil,selected=nil,continuous=false,buttons={},pulseOrigin=nil}
+			local fling={active=nil,serial=0,origin=nil,selected=nil,continuous=false,buttons={},pulseOrigin=nil,lastReport=0}
 			local keys={"touchFling","flingMurder","flingSheriff","flingHero","flingAll","flingTarget"}
 			-- Não transferir uma operação física ativa para uma interface reconstruída.
 			for _,key in ipairs(keys) do sheriffState[key]=false end
@@ -21982,7 +21982,7 @@ G.onFirstVisit("murder", function()
 				local char=player and player.Character
 				local hum=char and char:FindFirstChildOfClass("Humanoid")
 				local root=char and char:FindFirstChild("HumanoidRootPart")
-				if char and root and hum and hum.Health>0 and root:IsDescendantOf(Workspace) then return root,char,hum end
+				if char and root and root:IsA("BasePart") and hum and hum.Health>0 and root:IsDescendantOf(Workspace) then return root,char,hum end
 			end
 			local function finite(v)
 				return v.X==v.X and v.Y==v.Y and v.Z==v.Z and math.abs(v.X)<1e6 and math.abs(v.Y)<1e6 and math.abs(v.Z)<1e6
@@ -22012,6 +22012,10 @@ G.onFirstVisit("murder", function()
 					if finite(snap.angular) and snap.angular.Magnitude<=100 then root.AssemblyAngularVelocity=snap.angular end
 				end)
 			end
+			local function report(message,notify)
+				warn("[SillyHub / Fling / "..tostring(fling.active or "idle").."] "..tostring(message))
+				if notify and not Destroyed then pcall(toast,"Fling: "..tostring(message),C.Warn) end
+			end
 			local function stopFling()
 				local key,origin=fling.active,fling.origin
 				fling.serial+=1; fling.active=nil; fling.origin=nil; fling.pulseOrigin=nil
@@ -22023,7 +22027,7 @@ G.onFirstVisit("murder", function()
 			end
 			local function current(serial)
 				local origin=fling.origin
-				return not Destroyed and fling.active~=nil and fling.serial==serial and origin and LocalPlayer.Character==origin.char and liveRoot(LocalPlayer)==origin.root and sheriffState.autoFarm~=true and not farm.busy
+				return not Destroyed and fling.active~=nil and fling.serial==serial and origin and LocalPlayer.Character==origin.char and liveRoot(LocalPlayer)==origin.root and sheriffState.autoFarm~=true and not farm.busy and not Active.antifling
 			end
 			local function matches(plr,key)
 				if key=="flingAll" then return true end
@@ -22043,24 +22047,29 @@ G.onFirstVisit("murder", function()
 				return result
 			end
 			local function pulse(plr,serial,touchOnly)
-				if not current(serial) then return false end
+				if not current(serial) then return false,"sessão interrompida" end
 				local origin=fling.origin
 				local root=origin.root
 				local target=liveRoot(plr)
-				if not target or not safePosition(target.Position) or root.Anchored then return false end
-				if touchOnly and (target.Position-root.Position).Magnitude>5 then return false end
+				if not target then return false,"alvo sem personagem vivo" end
+				if not safePosition(target.Position) then return false,"posição do alvo inválida" end
+				if root.Anchored then return false,"personagem local ancorado" end
+				if touchOnly and (target.Position-root.Position).Magnitude>5 then return false,"alvo fora do alcance" end
 				local before=snapshot(root,origin.char)
-				if not before then return false end
+				if not before then return false,"posição local inválida" end
 				fling.pulseOrigin=before
 				local targetStart=target.Position
 				local started=os.clock()
 				local applied=false
+				local observed=false
 				local ok,err=pcall(function()
 					root.CanCollide=true
 					if before.hum then before.hum.AutoRotate=false; before.hum.PlatformStand=true end
 					repeat
+						RunService.PreSimulation:Wait()
 						if not current(serial) or liveRoot(plr)~=target or not safePosition(target.Position) or not safePosition(root.Position) then break end
-						if (target.Position-targetStart).Magnitude>25 or target.AssemblyLinearVelocity.Magnitude>80 then break end
+						if applied and ((target.Position-targetStart).Magnitude>25 or target.AssemblyLinearVelocity.Magnitude>80) then observed=true; break end
+						root.CanCollide=true
 						local delta=target.Position-root.Position
 						local horizontal=Vector3.new(delta.X,0,delta.Z)
 						local direction=horizontal.Magnitude>0.05 and horizontal.Unit or Vector3.new(1,0,0)
@@ -22073,14 +22082,18 @@ G.onFirstVisit("murder", function()
 						root.AssemblyLinearVelocity=direction*320
 						root.AssemblyAngularVelocity=Vector3.new(0,220,0)
 						applied=true
-						RunService.Heartbeat:Wait()
+						RunService.PostSimulation:Wait()
+						if not current(serial) or liveRoot(plr)~=target then break end
+						if (target.Position-targetStart).Magnitude>25 or target.AssemblyLinearVelocity.Magnitude>80 then observed=true; break end
 					until os.clock()-started>=(touchOnly and 0.15 or 0.65)
 				end)
-				if fling.serial~=serial then return false end
+				if fling.serial~=serial then return false,"sessão cancelada" end
 				fling.pulseOrigin=nil
 				restore(touchOnly and before or origin)
-				if not ok then warn("[SillyHub / Fling] "..tostring(err)) end
-				return ok and applied
+				if not ok then return false,tostring(err) end
+				if not applied then return false,"nenhum passo físico executado" end
+				if not observed then return false,"impulso aplicado localmente; deslocamento do alvo não confirmado" end
+				return true,"deslocamento observado (causa não confirmada)"
 			end
 			local function runFling(key,serial)
 				if key=="touchFling" then
@@ -22088,7 +22101,13 @@ G.onFirstVisit("murder", function()
 						local root=fling.origin.root
 						for _,plr in ipairs(Players:GetPlayers()) do
 							local other=plr~=LocalPlayer and liveRoot(plr)
-							if other and (other.Position-root.Position).Magnitude<=5 then pulse(plr,serial,true); break end
+							if other and (other.Position-root.Position).Magnitude<=5 then
+								local ok,reason=pulse(plr,serial,true)
+								if not ok and current(serial) and os.clock()-fling.lastReport>=3 then
+									fling.lastReport=os.clock(); report(plr.Name..": "..reason,false)
+								end
+								break
+							end
 						end
 						task.wait(0.1)
 					end
@@ -22101,23 +22120,43 @@ G.onFirstVisit("murder", function()
 					while current(serial) do
 						local list=targets(key)
 						if #list==0 then
-							pcall(toast,"Fling: nenhum alvo disponível.",C.Warn)
-							break
+							if key=="flingTarget" and fling.continuous and fling.selected and Players:GetPlayerByUserId(fling.selected) then
+								if os.clock()-fling.lastReport>=3 then fling.lastReport=os.clock(); report("aguardando respawn do alvo",false) end
+								task.wait(0.35)
+							else
+								report(roleMode and "papel indisponível nesta rodada" or "nenhum alvo vivo disponível",true)
+								break
+							end
 						end
+						local observed,attempted=0,0
 						for _,plr in ipairs(list) do
 							if not current(serial) then break end
-							if matches(plr,key) then pulse(plr,serial,false) end
+							if matches(plr,key) then
+								attempted=attempted+1
+								local ok,reason=pulse(plr,serial,false)
+								if ok then observed=observed+1 end
+								if current(serial) and (not fling.continuous or os.clock()-fling.lastReport>=3) then
+									fling.lastReport=os.clock(); report(plr.Name..": "..reason,false)
+								end
+							end
 							task.wait(0.15)
 						end
-						if key~="flingTarget" or not fling.continuous then break end
+						if key~="flingTarget" or not fling.continuous then
+							if current(serial) and attempted>0 and observed==0 then report("deslocamento não confirmado; confira F9",true) end
+							break
+						end
 						task.wait(0.35)
 					end
 				end
-				if fling.serial==serial then stopFling() end
+				if fling.serial==serial then
+					if Active.antifling then report("Anti-fling ativo: operação interrompida",true) end
+					stopFling()
+				end
 			end
 			local function toggleFling(key,v)
 				if not v then if fling.active==key then stopFling() end; return true end
 				if fling.active then pcall(toast,"Desligue o Fling ativo primeiro.",C.Warn); return false end
+				if Active.antifling then report("conflito com Anti-fling em Proteção; nenhuma alteração automática foi feita",true); return false end
 				if sheriffState.autoFarm==true or farm.busy then pcall(toast,"Desligue o Auto Farm primeiro.",C.Warn); return false end
 				if key=="flingTarget" then
 					local player=fling.selected and Players:GetPlayerByUserId(fling.selected)
@@ -22125,8 +22164,9 @@ G.onFirstVisit("murder", function()
 				end
 				local root,char=liveRoot(LocalPlayer)
 				local origin=root and snapshot(root,char)
-				if not origin then pcall(toast,"Personagem indisponível para Fling.",C.Warn); return false end
-				fling.serial+=1; fling.active=key; fling.origin=origin
+				if not origin then report("personagem vivo indisponível; aguarde respawn",true); return false end
+				if root.Anchored then report("personagem local ancorado",true); return false end
+				fling.serial+=1; fling.active=key; fling.origin=origin; fling.lastReport=-math.huge
 				local serial=fling.serial
 				G.defer(function()
 					local ok,err=pcall(runFling,key,serial)
