@@ -20868,6 +20868,7 @@ G.onFirstVisit("murder", function()
 	local panel=make("Frame",{Name="MM2VisualCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
 	local sheriffPanel=make("Frame",{Name="MM2SheriffCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
 	local farmPanel=make("Frame",{Name="MM2FarmCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
+	local flingPanel=make("Frame",{Name="MM2FlingCards",LayoutOrder=1,Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Visible=false,Parent=body})
 	local sheriffToolName = "Gun"
 	local sheriffButton, sheriffButtonStroke, sheriffButtonGlow, sheriffButtonIcon
 	local movementPanels = Ext.buildMovement(body, A, (function()
@@ -20925,7 +20926,7 @@ G.onFirstVisit("murder", function()
 	task.spawn(function()
 		while not Destroyed do
 			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled) or (state.hero and state.hero.enabled)
-			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or espOn then pcall(refreshShotData) end
+			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
 			task.wait(0.75)
 		end
 	end)
@@ -21110,7 +21111,7 @@ G.onFirstVisit("murder", function()
 	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"}},
 		height=G.universalBarH,
 		equalWidth=120,
 		labelStart=44,labeledIconX=22,accent=A,parent=page,
@@ -21124,6 +21125,7 @@ G.onFirstVisit("murder", function()
 			for _, frame in ipairs(movementPanels) do frame.Visible = k == 2 end
 			sheriffPanel.Visible = k == 3
 			farmPanel.Visible = k == 4
+			flingPanel.Visible = k == 5
 			G.MM2Subtab=k
 			body.CanvasPosition = Vector2.zero
 			G.syncRows()
@@ -21515,7 +21517,7 @@ G.onFirstVisit("murder", function()
 			header.Activated:Connect(function() sw.Toggle() end)
 			paint(sheriffState[key]==true)
 			if sheriffState[key]==true then set(true,true) end
-			return card
+			return card,function(v) sheriffState[key]=v==true; sw.Set(v==true,true); paint(v==true) end
 		end
 
 		-- Silent Aim Knife: arremessos de faca vão no jogador vivo mais próximo
@@ -21700,6 +21702,9 @@ G.onFirstVisit("murder", function()
 			task.wait(0.2)
 		end
 		local farmCard=toggleCard(0,farmH,"Auto Farm","Coleta coins em qualquer papel; pausa ao completar a bolsa.","autoFarm",function(v)
+			if v and (sheriffState.touchFling or sheriffState.flingMurder or sheriffState.flingSheriff or sheriffState.flingHero or sheriffState.flingAll or sheriffState.flingTarget) then
+				pcall(toast,"Desligue o Fling ativo primeiro.",C.Warn); return false
+			end
 			stopTween(); stopNoclip(); clearFull()
 			farm.origin,farm.originChar=nil,nil
 			if v then captureOrigin() end
@@ -21731,32 +21736,186 @@ G.onFirstVisit("murder", function()
 			end
 		end)
 
-		-- Touch Fling: arremessa quem você encostar
-		task.spawn(function()
-			while not Destroyed do
-				if sheriffState.touchFling==true and not farm.busy then
-					local char=LocalPlayer.Character
-					local hrp=char and char:FindFirstChild("HumanoidRootPart")
-					if hrp then
-						pcall(function()
-							local vel=hrp.AssemblyLinearVelocity
-							hrp.AssemblyLinearVelocity=vel*10000+Vector3.new(0,10000,0)
-							RunService.RenderStepped:Wait()
-							if hrp.Parent then hrp.AssemblyLinearVelocity=vel end
-							RunService.Stepped:Wait()
-							if hrp.Parent then hrp.AssemblyLinearVelocity=vel+Vector3.new(0,0.1,0) end
-						end)
-					else
+		-- Fling: uma sessão física por vez; a origem pertence ao avatar que iniciou a sessão.
+		do
+			local fling={active=nil,serial=0,origin=nil,selected=nil,continuous=false,buttons={},pulseOrigin=nil}
+			local keys={"touchFling","flingMurder","flingSheriff","flingHero","flingAll","flingTarget"}
+			-- Não transferir uma operação física ativa para uma interface reconstruída.
+			for _,key in ipairs(keys) do sheriffState[key]=false end
+			local function liveRoot(player)
+				local char=player and player.Character
+				local hum=char and char:FindFirstChildOfClass("Humanoid")
+				local root=char and char:FindFirstChild("HumanoidRootPart")
+				if char and root and hum and hum.Health>0 and root:IsDescendantOf(Workspace) then return root,char,hum end
+			end
+			local function finite(v)
+				return v.X==v.X and v.Y==v.Y and v.Z==v.Z and math.abs(v.X)<1e6 and math.abs(v.Y)<1e6 and math.abs(v.Z)<1e6
+			end
+			local function safePosition(v)
+				return finite(v) and v.Y>Workspace.FallenPartsDestroyHeight+20
+			end
+			local function snapshot(root,char)
+				if not safePosition(root.Position) then return nil end
+				return {root=root,char=char,cf=root.CFrame,linear=root.AssemblyLinearVelocity,angular=root.AssemblyAngularVelocity}
+			end
+			local function restore(snap)
+				if not snap or LocalPlayer.Character~=snap.char or not snap.root:IsDescendantOf(Workspace) then return end
+				local root=snap.root
+				pcall(function()
+					root.AssemblyLinearVelocity=Vector3.zero; root.AssemblyAngularVelocity=Vector3.zero
+					root.CFrame=snap.cf
+					if finite(snap.linear) and snap.linear.Magnitude<=100 then root.AssemblyLinearVelocity=snap.linear end
+					if finite(snap.angular) and snap.angular.Magnitude<=100 then root.AssemblyAngularVelocity=snap.angular end
+				end)
+			end
+			local function stopFling()
+				local key,origin=fling.active,fling.origin
+				fling.serial+=1; fling.active=nil; fling.origin=nil; fling.pulseOrigin=nil
+				restore(origin)
+				if key then
+					if fling.buttons[key] then fling.buttons[key](false) else sheriffState[key]=false end
+					if not Destroyed and scheduleSave then scheduleSave() end
+				end
+			end
+			local function current(serial)
+				local origin=fling.origin
+				return not Destroyed and fling.active~=nil and fling.serial==serial and origin and LocalPlayer.Character==origin.char and liveRoot(LocalPlayer)==origin.root and sheriffState.autoFarm~=true and not farm.busy
+			end
+			local function matches(plr,key)
+				local info=shotUtil.data[plr.Name]
+				if info and (info.Dead==true or info.Killed==true) then return false end
+				if key=="flingMurder" then return (info and info.Role=="Murderer") or hasToolNamed(plr,"Knife") end
+				if key=="flingSheriff" then return info and info.Role=="Sheriff" end
+				if key=="flingHero" then return info and info.Role=="Hero" end
+				if key=="flingTarget" then return plr.UserId==fling.selected end
+				return key=="flingAll"
+			end
+			local function targets(key)
+				local result={}
+				for _,plr in ipairs(Players:GetPlayers()) do
+					if plr~=LocalPlayer and liveRoot(plr) and matches(plr,key) then result[#result+1]=plr end
+				end
+				return result
+			end
+			local function pulse(plr,serial,touchOnly)
+				if not current(serial) then return end
+				local origin=fling.origin
+				local root=origin.root
+				local target=liveRoot(plr)
+				if not target or not safePosition(target.Position) then return end
+				if touchOnly and (target.Position-root.Position).Magnitude>4 then return end
+				local before=snapshot(root,origin.char)
+				if not before then return end
+				fling.pulseOrigin=before
+				local ok=pcall(function()
+					if not touchOnly then
+						root.CFrame=target.CFrame*CFrame.new(0,0,1.5)
+					end
+					local delta=target.Position-root.Position
+					local horizontal=Vector3.new(delta.X,0,delta.Z)
+					local direction=horizontal.Magnitude>0.05 and horizontal.Unit or Vector3.new(1,0,0)
+					root.AssemblyLinearVelocity=direction*240
+					root.AssemblyAngularVelocity=Vector3.new(0,180,0)
+				end)
+				if ok then RunService.Heartbeat:Wait() end
+				if fling.serial~=serial then return end
+				fling.pulseOrigin=nil
+				restore(touchOnly and before or origin)
+			end
+			local function runFling(key,serial)
+				if key=="touchFling" then
+					while current(serial) do
+						local root=fling.origin.root
+						for _,plr in ipairs(Players:GetPlayers()) do
+							local other=plr~=LocalPlayer and liveRoot(plr)
+							if other and (other.Position-root.Position).Magnitude<=4 then pulse(plr,serial,true); break end
+						end
 						task.wait(0.1)
 					end
 				else
-					task.wait(0.1)
+					local roleMode=key=="flingMurder" or key=="flingSheriff" or key=="flingHero"
+					if roleMode then
+						local t0=os.clock()
+						while current(serial) and #targets(key)==0 and os.clock()-t0<2 do task.wait(0.1) end
+					end
+					while current(serial) do
+						local list=targets(key)
+						if #list==0 then break end
+						for _,plr in ipairs(list) do
+							if not current(serial) then break end
+							if matches(plr,key) then pulse(plr,serial,false) end
+							task.wait(0.15)
+						end
+						if key~="flingTarget" or not fling.continuous then break end
+						task.wait(0.35)
+					end
 				end
+				if fling.serial==serial then stopFling() end
 			end
-		end)
-		toggleCard(3*(cardH+gap)+shootExtra,cardH,"Touch Fling","Arremessa quem você encostar.","touchFling")
-
-		sheriffPanel.Size=UDim2.new(1,-2,0,3*(cardH+gap)+cardH+shootExtra)
+			local function toggleFling(key,v)
+				if not v then if fling.active==key then stopFling() end; return true end
+				if fling.active then pcall(toast,"Desligue o Fling ativo primeiro.",C.Warn); return false end
+				if sheriffState.autoFarm==true or farm.busy then pcall(toast,"Desligue o Auto Farm primeiro.",C.Warn); return false end
+				if key=="flingTarget" then
+					local player=fling.selected and Players:GetPlayerByUserId(fling.selected)
+					if not player or player==LocalPlayer then pcall(toast,"Selecione um jogador.",C.Warn); return false end
+				end
+				local root,char=liveRoot(LocalPlayer)
+				local origin=root and snapshot(root,char)
+				if not origin then pcall(toast,"Personagem indisponível para Fling.",C.Warn); return false end
+				fling.serial+=1; fling.active=key; fling.origin=origin
+				local serial=fling.serial
+				G.defer(function()
+					local ok,err=pcall(runFling,key,serial)
+					if not ok then if fling.serial==serial then stopFling() end; warn("[SillyHub / Fling] "..tostring(err)) end
+				end)
+				return true
+			end
+			local specs={{"touchFling","Touch Fling","Arremessa ao encostar; retorna ao desligar."},{"flingMurder","Fling Murder","Uma tentativa contra o Murder."},{"flingSheriff","Fling Sheriff","Uma tentativa contra o Sheriff."},{"flingHero","Fling Hero","Uma tentativa contra o Hero."},{"flingAll","Fling All","Uma tentativa por jogador."},{"flingTarget","Fling Target","Escolha um jogador e o modo abaixo."}}
+			for i,spec in ipairs(specs) do
+				local key=spec[1]
+				local _,set=toggleCard((i-1)*(cardH+gap),cardH,spec[2],spec[3],key,function(v) return toggleFling(key,v) end,flingPanel)
+				fling.buttons[key]=set
+			end
+			local selectH=touch and 236 or 218
+			local selectCard=Ext.card(flingPanel,7,selectH)
+			selectCard.Name="MM2FlingTargetSelection"
+			selectCard.Position=UDim2.fromOffset(0,#specs*(cardH+gap))
+			local selectedLabel=text({Text="Jogador: nenhum",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(14,8),Size=UDim2.new(1,-28,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=selectCard})
+			local roster=make("ScrollingFrame",{Name="PlayerList",Position=UDim2.fromOffset(14,38),Size=UDim2.new(1,-28,0,selectH-86),BackgroundColor3=C.Surface2,BorderSizePixel=0,ScrollBarThickness=4,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Parent=selectCard},{corner(10),list(Enum.FillDirection.Vertical,4)})
+			local rosterButtons={}
+			local function paintRoster()
+				for id,button in pairs(rosterButtons) do button.BackgroundColor3=id==fling.selected and C.Surface:Lerp(A,0.25) or C.Surface end
+				local player=fling.selected and Players:GetPlayerByUserId(fling.selected)
+				selectedLabel.Text=player and ("Jogador: "..player.Name) or "Jogador: nenhum"
+			end
+			local function refreshRoster(leaving)
+				for _,button in pairs(rosterButtons) do button:Destroy() end
+				table.clear(rosterButtons)
+				local rosterPlayers=Players:GetPlayers()
+				table.sort(rosterPlayers,function(a,b) return a.Name:lower()<b.Name:lower() end)
+				for i,player in ipairs(rosterPlayers) do
+					if player~=LocalPlayer and player~=leaving then
+						local id=player.UserId
+						local button=make("TextButton",{Text=player.DisplayName.." (@"..player.Name..")",Font=F.Semi,TextSize=12,TextColor3=C.Text,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface,BorderSizePixel=0,AutoButtonColor=false,LayoutOrder=i,Size=UDim2.new(1,-6,0,30),Parent=roster},{corner(8)})
+						rosterButtons[id]=button
+						button.Activated:Connect(function() if fling.active=="flingTarget" then stopFling() end; fling.selected=id; paintRoster() end)
+					end
+				end
+				paintRoster()
+			end
+			Segmented(selectCard,{items={"Uma vez","Contínuo"},index=1,accent=A,size=UDim2.new(1,-28,0,touch and 34 or 30),position=UDim2.fromOffset(14,selectH-(touch and 42 or 38)),onChange=function(i) fling.continuous=i==2 end})
+			track(Players.PlayerAdded:Connect(function() refreshRoster() end))
+			track(Players.PlayerRemoving:Connect(function(player)
+				if fling.selected==player.UserId then if fling.active=="flingTarget" then stopFling() end; fling.selected=nil end
+				refreshRoster(player)
+			end))
+			track(LocalPlayer.CharacterRemoving:Connect(function() if fling.active then stopFling() end end))
+			Ext.mm2FlingDestroy=function() stopFling(); Ext.mm2FlingDestroy=nil end
+			refreshRoster()
+			flingPanel.Size=UDim2.new(1,-2,0,#specs*(cardH+gap)+selectH)
+		end
+		sheriffPanel.Size=UDim2.new(1,-2,0,3*cardH+2*gap+shootExtra)
 	end
 
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
@@ -21764,6 +21923,7 @@ G.onFirstVisit("murder", function()
 	local MURDER_TOOL, SHERIFF_TOOL, DROPPED_GUN = "Knife", "Gun", "GunDrop"
 	local espFolder = Instance.new("Folder")
 	G.releaseAuxiliary = function(clean)
+		if Ext.mm2FlingDestroy then clean(Ext.mm2FlingDestroy) end
 		if Ext.mm2FarmDestroy then clean(Ext.mm2FarmDestroy) end
 		if Ext.mm2Destroy then clean(Ext.mm2Destroy) end
 		clean(espFolder.Destroy, espFolder)
