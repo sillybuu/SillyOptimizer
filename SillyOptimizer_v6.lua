@@ -4184,7 +4184,7 @@ Ext.run(function()
 		{ "Azul", rgb(0, 120, 255) }, { "Roxo", rgb(156, 50, 255) },
 	}
 	Ext.HL_COLORS, Ext.HL_ALPHA, Ext.HL_VIVID = HL_COLORS, HL_ALPHA, VIVID_COLORS
-	Ext.MM2_COLORS = {rgb(255,25,48),rgb(255,102,0),rgb(255,206,0),rgb(0,220,65),rgb(0,222,238),rgb(22,78,255),rgb(153,28,255),rgb(255,48,180),rgb(255,255,255)}
+	Ext.MM2_COLORS = {rgb(239,68,68),rgb(255,102,0),rgb(234,179,8),rgb(34,197,94),rgb(0,222,238),rgb(59,130,246),rgb(168,85,247),rgb(255,48,180),rgb(255,255,255)}
 	-- Observação de NPCs somente durante o uso, sem varredura por frame.
 	function Ext.isNpcModel(model)
 		if not model or not model:IsA("Model") or not model:IsDescendantOf(Workspace) then return false end
@@ -18451,7 +18451,7 @@ G.savePending = false
 function G.mm2Preferences(source)
 	local out={}
 	if type(source)~="table" then return out end
-	for _,key in ipairs({"murder","sheriff","survivors","gun","coin"}) do
+	for _,key in ipairs({"murder","sheriff","survivors","hero","gun","coin"}) do
 		local cfg=source[key]
 		if type(cfg)=="table" then
 			local item={enabled=false,fillEnabled=false,outlineEnabled=false}
@@ -20840,7 +20840,8 @@ G.onFirstVisit("murder", function()
 		{key="murder", title="ESP Murder", color=1, opacity=85},
 		{key="sheriff", title="ESP Sheriff", color=6, opacity=75},
 		{key="survivors", title="ESP Survivors", color=4, opacity=80},
-		{key="gun", title="ESP Gun", color=7, opacity=90},
+		{key="hero", title="ESP Hero", color=7, opacity=75},
+		{key="gun", title="ESP Gun", color=3, opacity=90},
 		{key="coin", title="ESP Coin", color=9, opacity=85},
 	}
 	local saved = Ext.mm2Visual
@@ -20908,7 +20909,7 @@ G.onFirstVisit("murder", function()
 	end
 	task.spawn(function()
 		while not Destroyed do
-			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled)
+			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled) or (state.hero and state.hero.enabled)
 			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or espOn then pcall(refreshShotData) end
 			task.wait(0.75)
 		end
@@ -21593,7 +21594,7 @@ G.onFirstVisit("murder", function()
 	end
 
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
-	local ROLE_KEY = {Murder = "murder", Sheriff = "sheriff", Survivor = "survivors"}
+	local ROLE_KEY = {Murder = "murder", Sheriff = "sheriff", Survivor = "survivors", Hero = "hero"}
 	local MURDER_TOOL, SHERIFF_TOOL, DROPPED_GUN = "Knife", "Gun", "GunDrop"
 	local espFolder = Instance.new("Folder")
 	G.releaseAuxiliary = function(clean)
@@ -21633,12 +21634,14 @@ G.onFirstVisit("murder", function()
 			end
 		end
 		if hasTool(char,MURDER_TOOL,npc) or hasTool(bp,MURDER_TOOL,npc) then return "Murder" end
+		local info=e.player and shotUtil.data[e.player.Name]
+		-- Hero usa a mesma Gun do Sheriff; o papel explícito tem prioridade nesse caso.
+		if info and info.Role=="Hero" and not (info.Dead==true or info.Killed==true) then return "Hero" end
 		if hasTool(char,SHERIFF_TOOL,npc) or hasTool(bp,SHERIFF_TOOL,npc) then return "Sheriff" end
 		-- Papel já atribuído pelo servidor (GetPlayerData), antes de os itens chegarem.
-		local info=e.player and shotUtil.data[e.player.Name]
 		if info and not (info.Dead==true or info.Killed==true) then
 			if info.Role=="Murderer" then return "Murder" end
-			if info.Role=="Sheriff" or info.Role=="Hero" then return "Sheriff" end
+			if info.Role=="Sheriff" then return "Sheriff" end
 		end
 		return "Survivor"
 	end
@@ -21904,7 +21907,7 @@ G.onFirstVisit("murder", function()
 	end
 	local function applyAll()
 		if not running then return end
-		local roles = state.murder.enabled or state.sheriff.enabled or state.survivors.enabled
+		local roles = state.murder.enabled or state.sheriff.enabled or state.survivors.enabled or state.hero.enabled
 		if roles and not rosterAdded then
 			rosterAdded = Players.PlayerAdded:Connect(addPlayer)
 			rosterRemoving = Players.PlayerRemoving:Connect(removePlayer)
