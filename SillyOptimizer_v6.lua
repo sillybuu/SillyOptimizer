@@ -21455,14 +21455,15 @@ G.onFirstVisit("murder", function()
 		return function() order += 1; return order end
 	end)(), G.TI.murder)
 	for _, frame in ipairs(movementPanels) do frame.Visible = false end
-	-- Silent aim: o tiro vai direto ao Murder via remote da Gun, sem mexer na câmera.
-	-- Fonte: Madmax828244/MK-MM2 (GitHub, 2026): Gun.KnifeLocal.CreateBeam.RemoteFunction:InvokeServer(1, pos, "AH2"),
-	-- com fallback para o primeiro RemoteFunction dentro da Gun. Não testado em jogo por mim.
-	-- FILL: se o MM2 trocar o token/args, capture um tiro manual (hookmetamethod __namecall em InvokeServer) e atualize SHOOT_TOKEN.
-	local SHOOT_TOKEN = "AH2"
+	-- MM2 server version 1468: Gun.Shoot (RemoteEvent), confirmado pelo diagnóstico do usuário.
+	-- Contrato CFrame, CFrame: referência comunitária Lunaris (03/12/2026), ainda não validado nesta sessão.
+	-- https://scriptnokey.com/script/murder-mystery-2-keyless-script-lunaris/
+	local SHOOT_TOKEN = "AH2" -- apenas builds antigas
 	local SHOOT_COOLDOWN = 0.8
 	local shootBusy = false
 	local function getGunRemote(gun)
+		local event=gun:FindFirstChild("Shoot")
+		if event and event:IsA("RemoteEvent") then return event end
 		local kl=gun:FindFirstChild("KnifeLocal")
 		local cb=kl and kl:FindFirstChild("CreateBeam")
 		local rf=cb and cb:FindFirstChild("RemoteFunction")
@@ -21590,8 +21591,19 @@ G.onFirstVisit("murder", function()
 			if pos.X~=pos.X or pos.Y~=pos.Y or pos.Z~=pos.Z then return end
 			local head=char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 			if not head or (pos-head.Position).Magnitude<0.5 then return end
+			if not tool.Enabled then shootReport("Gun indisponível."); return end
 			if not hasLineOfSight(head.Position,pos,mchar,char) then shootReport("sem linha de visão até o Murder."); return end
-			local ok,result=pcall(function() return remote:InvokeServer(1,pos,SHOOT_TOKEN) end)
+			local ok,result=pcall(function()
+				if remote:IsA("RemoteEvent") then
+					local playerRoot=char:FindFirstChild("HumanoidRootPart")
+					if not playerRoot then error("HumanoidRootPart indisponível") end
+					local attachment=playerRoot:FindFirstChild("GunRaycastAttachment")
+					local origin=attachment and attachment:IsA("Attachment") and attachment.WorldCFrame or playerRoot.CFrame
+					remote:FireServer(origin,CFrame.new(pos))
+					return nil -- RemoteEvent não confirma acerto no servidor.
+				end
+				return remote:InvokeServer(1,pos,SHOOT_TOKEN)
+			end)
 			if not ok then shootReport("falha em "..remote.Name..": "..tostring(result))
 			elseif result==false then shootReport("servidor recusou o disparo.") end
 		end)
@@ -21925,7 +21937,8 @@ G.onFirstVisit("murder", function()
 					if scheduleSave then scheduleSave() end
 					return
 				end
-				if processed or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then return end
+				-- A bind explícita pode chegar como processada; menu e digitação continuam protegidos.
+				if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then return end
 				if sheriffState.shootMurder==true and sheriffState.shootBind and input.KeyCode.Name==sheriffState.shootBind and sheriffState.shootBind~=Prefs.keybind then
 					if G.isOpen then shootReport("feche o menu para disparar."); return end
 					equipSheriffGun()
@@ -21935,7 +21948,7 @@ G.onFirstVisit("murder", function()
 		end
 	end
 
-	-- Silent Aim (tiros manuais): redireciona o InvokeServer do tiro da Gun para o Murder, em PC e mobile.
+	-- Silent Aim (tiros manuais): preserva a chamada original e ajusta somente o destino do tiro da Gun.
 	-- Hook único por sessão (getgenv), reaproveitado em reinícios do script; depende de hookmetamethod/getnamecallmethod.
 	local silentGenv = _G
 	local getEnv=asFn(getgenv,"getgenv")
@@ -21946,6 +21959,11 @@ G.onFirstVisit("murder", function()
 	local function isGunShotRemote(inst)
 		local parent=inst.Parent
 		if not parent then return false end
+		if inst:IsA("RemoteEvent") then
+			return inst.Name=="Shoot" and parent:IsA("Tool") and parent.Name==sheriffToolName and parent.Parent==LocalPlayer.Character
+		end
+		local tool=inst:FindFirstAncestorOfClass("Tool")
+		if not (tool and tool.Name==sheriffToolName and tool.Parent==LocalPlayer.Character) then return false end
 		if inst.Name=="RemoteFunction" and parent.Name=="CreateBeam" then return true end
 		if inst.Name=="ShootGun" then
 			local p=parent
@@ -21965,9 +21983,10 @@ G.onFirstVisit("murder", function()
 		if caller then local ok,own=pcall(caller); if ok and own then return nil end end
 		local st=silentHook
 		local getRoot
-		if kind=="gun" and st.enabled and inst:IsA("RemoteFunction") and isGunShotRemote(inst) then
+		if st.enabled and isGunShotRemote(inst) and ((kind=="gun" and inst:IsA("RemoteFunction")) or ((kind=="event" or kind=="knife") and inst:IsA("RemoteEvent"))) then
+			kind="gun"
 			getRoot=st.getRoot
-		elseif kind=="knife" and st.knifeEnabled and inst:IsA("RemoteEvent") and (inst.Name=="Throw" or inst.Name=="KnifeThrown") then
+		elseif (kind=="knife" or kind=="event") and st.knifeEnabled and inst:IsA("RemoteEvent") and (inst.Name=="Throw" or inst.Name=="KnifeThrown") then
 			local tool=inst:FindFirstAncestorOfClass("Tool")
 			if tool and tool.Name=="Knife" and tool.Parent==LocalPlayer.Character then getRoot=st.getKnifeRoot end
 		end
@@ -21975,15 +21994,18 @@ G.onFirstVisit("murder", function()
 		local ok,root=pcall(getRoot)
 		if not (ok and root and root.Parent) then return nil end
 		local args=table.pack(...)
-		if typeof(args[2])=="Vector3" then
+		if kind=="gun" and inst:IsA("RemoteEvent") then
+			if typeof(args[1])~="CFrame" or typeof(args[2])~="CFrame" then return nil end
+			args[2]=CFrame.new(root.Position)*args[2].Rotation
+		elseif typeof(args[2])=="Vector3" then
 			args[2]=root.Position
-		elseif kind=="knife" and typeof(args[1])=="CFrame" and typeof(args[2])=="CFrame" then
+		elseif (kind=="knife" or kind=="event") and typeof(args[1])=="CFrame" and typeof(args[2])=="CFrame" then
 			args[2]=CFrame.new(root.Position)*args[2].Rotation
 		else return nil end
 		return args
 	end
 	local function installSilentHook(kind)
-		if silentHook.installed or (silentHook.direct and silentHook.direct[kind]) then return true end
+		if silentHook.installed or (silentHook.direct and (silentHook.direct.event or silentHook.direct.knife)) then return true end
 		local hm=asFn(hookmetamethod,"hookmetamethod")
 		local hf=asFn(hookfunction,"hookfunction") or asFn(replaceclosure,"replaceclosure")
 		local gm=asFn(getrawmetatable,"getrawmetatable")
@@ -22012,10 +22034,26 @@ G.onFirstVisit("murder", function()
 			end
 			return callback
 		end
+		-- Na build atual Gun e Knife usam FireServer. Um hook direto compartilhado
+		-- evita interceptar __namecall inteiro quando o executor oferece hookfunction.
+		local function installEventHook()
+			if not hf then return false end
+			local oldRef={}
+			local probe=Instance.new("RemoteEvent")
+			local method=probe.FireServer
+			local ok,prev=pcall(function() return hf(method,replacement(oldRef,function() return "event" end)) end)
+			probe:Destroy()
+			if ok and type(prev)=="function" then
+				oldRef.fn=prev; silentHook.direct=silentHook.direct or {}; silentHook.direct.event=true
+				silentHook.method="hookfunction FireServer"; return true
+			end
+			record("hookfunction FireServer",prev); return false
+		end
+		if kind=="gun" and installEventHook() then return true end
 		if getMethod and not (silentHook.direct and next(silentHook.direct)) then
 			local function methodFor()
 				local method=getMethod()
-				return method=="InvokeServer" and "gun" or method=="FireServer" and "knife" or nil
+				return method=="InvokeServer" and "gun" or method=="FireServer" and "event" or nil
 			end
 			local function attempt(name,installer)
 				local oldRef={}
@@ -22047,18 +22085,7 @@ G.onFirstVisit("murder", function()
 				record("raw metatable",err)
 			end
 		end
-		if hf then
-			local oldRef={}
-			local probe=Instance.new(kind=="gun" and "RemoteFunction" or "RemoteEvent")
-			local method=kind=="gun" and probe.InvokeServer or probe.FireServer
-			local ok,prev=pcall(function() return hf(method,replacement(oldRef,function() return kind end)) end)
-			probe:Destroy()
-			if ok and type(prev)=="function" then
-				oldRef.fn=prev; silentHook.direct=silentHook.direct or {}; silentHook.direct[kind]=true
-				silentHook.method="hookfunction "..kind; return true
-			end
-			record("hookfunction "..kind,prev)
-		end
+		if kind~="gun" and installEventHook() then return true end
 		silentHook.lastError="hookmetamethod="..tostring(hm~=nil)..", hookfunction="..tostring(hf~=nil)..", getrawmetatable="..tostring(gm~=nil)..", getnamecallmethod="..tostring(getMethod~=nil)..", setreadonly="..tostring(readonly~=nil).."; "..table.concat(failures," | ")
 		warn("[SillyHub / Silent Aim] "..silentHook.lastError)
 		return false
