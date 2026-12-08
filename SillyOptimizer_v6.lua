@@ -21287,20 +21287,21 @@ G.onFirstVisit("murder", function()
 		local baseH=touch and 96 or 84
 		local card,edge=Ext.card(sheriffPanel,1,baseH+shootExtra)
 		card.Name="MM2SheriffShootMurder"
-		local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+		local header=make("TextButton",{Name="MM2GridHeader",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
 			Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,baseH-8),Parent=card},{corner(14)})
 		Ext.avatarFeedback(header,A,true)
 		local iconSize=touch and 38 or 34
-		local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((baseH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+		local tile=make("Frame",{Name="MM2GridIcon",Position=UDim2.fromOffset(10,math.floor((baseH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 		local loaded=Ext.icon(tile,"mm2_shoot_murder_approved",touch and 27 or 25,A) or Ext.icon(tile,"target",touch and 27 or 25,A)
 		if not loaded then
 			local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
 			for _,part in ipairs(fg) do part.BackgroundColor3=A end
 		end
 		local tx=iconSize+20
-		text({Text="Shoot Murder",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-		text({Text=touch and "Mostra um botão móvel para equipar a Gun no mobile." or "Ativa o disparo pela tecla configurada.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Name="MM2GridTitle",Text="Shoot Murder",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Name="MM2GridDescription",Text=touch and "Mostra um botão móvel para equipar a Gun no mobile." or "Ativa o disparo pela tecla configurada.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 		local sw=Switch(header,A,sheriffState.shootMurder==true,true)
+		sw.frame.Name="MM2GridControl"
 		sw.frame.Position=UDim2.new(1,-10,0.5,0)
 		local lastOn
 		local function paint(on)
@@ -21493,20 +21494,21 @@ G.onFirstVisit("murder", function()
 		local card,edge=Ext.card(sheriffPanel,2,cardH)
 		card.Name="MM2SheriffSilentAim"
 		card.Position=UDim2.fromOffset(0,cardH+10+shootExtra)
-		local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+		local header=make("TextButton",{Name="MM2GridHeader",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
 			Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,1,-8),Parent=card},{corner(14)})
 		Ext.avatarFeedback(header,A,true)
 		local iconSize=touch and 38 or 34
-		local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((card.Size.Y.Offset-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+		local tile=make("Frame",{Name="MM2GridIcon",Position=UDim2.fromOffset(10,math.floor((card.Size.Y.Offset-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 		local loaded=Ext.icon(tile,"mm2_silent_aim_approved",touch and 27 or 25,A) or Ext.icon(tile,"target",touch and 27 or 25,A)
 		if not loaded then
 			local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
 			for _,part in ipairs(fg) do part.BackgroundColor3=A end
 		end
 		local tx=iconSize+20
-		text({Text="Silent Aim",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-		text({Text="Qualquer tiro com a Gun equipada vai no Murder (PC e mobile).",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Name="MM2GridTitle",Text="Silent Aim",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+		text({Name="MM2GridDescription",Text="Qualquer tiro com a Gun equipada vai no Murder (PC e mobile).",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 		local sw=Switch(header,A,sheriffState.silentAim==true,true)
+		sw.frame.Name="MM2GridControl"
 		sw.frame.Position=UDim2.new(1,-10,0.5,0)
 		local lastOn
 		local function paint(on)
@@ -21570,7 +21572,7 @@ G.onFirstVisit("murder", function()
 		local function farmSliderTitle(parent,key,label)
 			local size=18
 			farmIconAt(parent,key,size,A,UDim2.fromOffset(0,1))
-			text({Text=label,Font=F.Bold,TextSize=13,TextColor3=C.Sub,Position=UDim2.fromOffset(size+6,0),Size=UDim2.new(1,-size-6,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=parent})
+			text({Name="MM2GridSliderTitle",Text=label,Font=F.Bold,TextSize=13,TextColor3=C.Sub,Position=UDim2.fromOffset(size+6,0),Size=UDim2.new(1,-size-6,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=parent})
 		end
 
 		local function toggleCard(y,height,title,desc,key,onChange,parent)
@@ -21578,20 +21580,21 @@ G.onFirstVisit("murder", function()
 			local card,edge=Ext.card(parent or sheriffPanel,order,height)
 			card.Name="MM2Sheriff"..key
 			card.Position=UDim2.fromOffset(0,y)
-			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
+			local header=make("TextButton",{Name="MM2GridHeader",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,
 				Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,cardH-8),Parent=card},{corner(14)})
 			Ext.avatarFeedback(header,A,true)
 			local iconSize=touch and 38 or 34
-			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((cardH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+			local tile=make("Frame",{Name="MM2GridIcon",Position=UDim2.fromOffset(10,math.floor((cardH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			local loaded=(parent==farmPanel and farmIcon(tile,key,touch and 27 or 25,A)) or (key=="silentKnife" and Ext.icon(tile,"mm2_silent_knife_approved",touch and 27 or 25,A)) or Ext.icon(tile,"target",touch and 27 or 25,A)
 			if not loaded then
 				local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
 				for _,part in ipairs(fg) do part.BackgroundColor3=A end
 			end
 			local tx=iconSize+20
-			text({Text=title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			text({Text=desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			text({Name="MM2GridTitle",Text=title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			text({Name="MM2GridDescription",Text=desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 			local sw=Switch(header,A,sheriffState[key]==true,true)
+			sw.frame.Name="MM2GridControl"
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
 			local lastOn
 			local function paint(on)
@@ -22109,7 +22112,7 @@ G.onFirstVisit("murder", function()
 			farm.paintStats(true)
 		end,farmPanel)
 		farm.setToggle=farmSetToggle
-		local sliderHolder=make("Frame",{Position=UDim2.fromOffset(12,cardH-2),Size=UDim2.new(1,-24,0,sliderH),BackgroundTransparency=1,Parent=farmCard})
+		local sliderHolder=make("Frame",{Name="MM2GridSlider",Position=UDim2.fromOffset(12,cardH-2),Size=UDim2.new(1,-24,0,sliderH),BackgroundTransparency=1,Parent=farmCard})
 		Ext.slider(sliderHolder,{label="",min=10,max=16,step=1,value=sheriffState.farmSpeed,scroller=body,visibilityRoot=farmPanel,onChange=function(v)
 			sheriffState.farmSpeed=clampSpeed(v)
 			if sheriffState.autoFarm and farm.motion and not farm.motion.returning then farm.stopMotion() end
@@ -22121,13 +22124,14 @@ G.onFirstVisit("murder", function()
 		finishCard.Name="MM2FarmCompletion"
 		finishCard.Position=UDim2.fromOffset(0,farmH+gap)
 		farmIconAt(finishCard,"farmReset",24,A,UDim2.fromOffset(14,7))
-		text({Text="Ao completar a bolsa",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(44,7),Size=UDim2.new(1,-58,0,24),Parent=finishCard})
-		text({Text="Nada: retorna à posição inicial.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(44,30),Size=UDim2.new(1,-58,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=finishCard})
-		Segmented(finishCard,{items={"Reset","Nada"},index=sheriffState.farmReset==true and 1 or 2,accent=A,
+		text({Name="MM2GridTitle",Text="Ao completar a bolsa",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(44,7),Size=UDim2.new(1,-58,0,24),Parent=finishCard})
+		text({Name="MM2GridDescription",Text="Nada: retorna à posição inicial.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(44,30),Size=UDim2.new(1,-58,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=finishCard})
+		local finishSelector=Segmented(finishCard,{items={"Reset","Nada"},index=sheriffState.farmReset==true and 1 or 2,accent=A,
 			size=UDim2.new(1,-28,0,touch and 34 or 30),position=UDim2.fromOffset(14,finishH-(touch and 42 or 38)),onChange=function(i)
 				sheriffState.farmReset=i==1
 				if scheduleSave then scheduleSave() end
 			end})
+		finishSelector.frame.Name="MM2GridCompletionSelector"
 		do
 			local y=farmH+gap+finishH+gap
 			local function addLimit(key,label,maxValue,step)
@@ -22135,7 +22139,7 @@ G.onFirstVisit("murder", function()
 				local card=Ext.card(farmPanel,order+1,h); order+=1
 				card.Name="MM2Farm"..key
 				card.Position=UDim2.fromOffset(0,y)
-				local holder=make("Frame",{Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,sliderH),BackgroundTransparency=1,Parent=card})
+				local holder=make("Frame",{Name="MM2GridSlider",Position=UDim2.fromOffset(14,10),Size=UDim2.new(1,-28,0,sliderH),BackgroundTransparency=1,Parent=card})
 				Ext.slider(holder,{label="",min=0,max=maxValue,step=step,value=sheriffState[key],scroller=body,visibilityRoot=farmPanel,onChange=function(v)
 					sheriffState[key]=v
 					if farm.stats.lastClock then farm.clock(os.clock()) end
@@ -22191,8 +22195,8 @@ G.onFirstVisit("murder", function()
 				local h=farm.statsOpen and openH or closedH
 				header.Text=farm.statsOpen and "Stats  −" or "Stats  +"
 				statsBody.Visible=farm.statsOpen
-				statsCard.Size=UDim2.new(1,0,0,h)
-				farmPanel.Size=UDim2.new(1,-2,0,y+h)
+				statsCard.Size=UDim2.new(statsCard.Size.X.Scale,statsCard.Size.X.Offset,0,h)
+				if G.layoutMM2FarmCards then G.layoutMM2FarmCards() end
 				farm.paintStats(true)
 			end)
 			farmPanel.Size=UDim2.new(1,-2,0,y+closedH)
@@ -22655,23 +22659,254 @@ G.onFirstVisit("murder", function()
 			local card=Ext.card(sheriffPanel,4,cardH)
 			card.Name="MM2SheriffGetGun"
 			card.Position=UDim2.fromOffset(0,3*(cardH+gap)+shootExtra)
-			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,cardH-8),Parent=card},{corner(14)})
+			local header=make("TextButton",{Name="MM2GridHeader",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,cardH-8),Parent=card},{corner(14)})
 			Ext.avatarFeedback(header,A,true)
 			local iconSize=touch and 38 or 34
-			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((cardH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
+			local tile=make("Frame",{Name="MM2GridIcon",Position=UDim2.fromOffset(10,math.floor((cardH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			if not Ext.icon(tile,"target",touch and 27 or 25,A) then
 				local _,fg=Ext.drawIcon(tile,"revolver",touch and 27 or 25)
 				for _,part in ipairs(fg) do part.BackgroundColor3=A end
 			end
 			local tx=iconSize+20
-			text({Text="Get Gun",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-76,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			text({Text="Vai até a Gun dropada, pega e volta.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-76,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local action=make("Frame",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.fromOffset(58,28),BackgroundColor3=A,BorderSizePixel=0,Parent=header},{corner(9)})
+			text({Name="MM2GridTitle",Text="Get Gun",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-76,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			text({Name="MM2GridDescription",Text="Vai até a Gun dropada, pega e volta.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-76,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			local action=make("Frame",{Name="MM2GridControl",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.fromOffset(58,28),BackgroundColor3=A,BorderSizePixel=0,Parent=header},{corner(9)})
 			text({Text="Pegar",Font=F.Bold,TextSize=11,TextColor3=C.Ink,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=action})
 			track(header.Activated:Connect(function() attempt(true) end))
 			toggleCard(4*(cardH+gap)+shootExtra,cardH,"Auto Get Gun","Pega a Gun dropada sozinho e volta ao lugar.","autoGetGun",setAuto)
 		end
 		sheriffPanel.Size=UDim2.new(1,-2,0,5*cardH+4*gap+shootExtra)
+
+		-- Redesign exclusivamente visual: mesmos cards, icones, callbacks e controles.
+		do
+			local inset=4
+			local minimumSlider=touch and 320 or 300
+			local function usableWidth(p)
+				return math.floor(p.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)+0.5)-2*inset
+			end
+			local function place(c,x,y,w,h)
+				c.Position=UDim2.fromOffset(inset+x,inset+y)
+				c.Size=UDim2.fromOffset(w,h)
+			end
+			local function panelHeight(p,y)
+				local h=math.max(1,y+2*inset)
+				if p.Size.Y.Offset~=h then p.Size=UDim2.new(1,-2,0,h) end
+			end
+			local function cardHeader(c,w)
+				local header=c:FindFirstChild("MM2GridHeader")
+				local title=header.MM2GridTitle
+				local desc=header.MM2GridDescription
+				local tile=header.MM2GridIcon
+				local control=header.MM2GridControl
+				local iconSize=tile.Size.X.Offset
+				local controlW=control.Size.X.Offset
+				local stacked=w<330
+				local x=iconSize+20
+				local top=touch and 12 or 10
+				local titleH=stacked and 38 or 24
+				local bodyY=top+math.max(iconSize,titleH)+5
+				local bodyH=stacked and (w<210 and 58 or 44) or 34
+				local h=math.max(cardH,bodyY+bodyH+12)
+				header.Size=UDim2.new(1,-8,0,h-8)
+				tile.Position=UDim2.fromOffset(10,top)
+				control.Position=UDim2.new(1,-10,0,top+iconSize/2)
+				title.Position=UDim2.fromOffset(x,top)
+				title.Size=UDim2.new(1,-x-controlW-18,0,titleH)
+				title.TextWrapped=true
+				title.TextTruncate=Enum.TextTruncate.None
+				desc.Position=UDim2.fromOffset(stacked and 10 or x,bodyY)
+				desc.Size=UDim2.new(1,-(stacked and 20 or (x+12)),0,bodyH)
+				desc.TextWrapped=true
+				desc.TextTruncate=Enum.TextTruncate.None
+				desc.TextYAlignment=Enum.TextYAlignment.Top
+				return h
+			end
+			local function equalRow(items,y,width,heightFor)
+				local count=#items
+				local cell=math.floor((width-gap*(count-1))/count)
+				local maxH=0
+				for i,c in ipairs(items) do
+					local w=i==count and width-(i-1)*(cell+gap) or cell
+					maxH=math.max(maxH,heightFor(c,w))
+				end
+				for i,c in ipairs(items) do
+					local x=(i-1)*(cell+gap)
+					place(c,x,y,i==count and width-x or cell,maxH)
+					local header=c:FindFirstChild("MM2GridHeader")
+					if header and not c:FindFirstChild("ShootMurderBind") and not c:FindFirstChild("MM2GridSlider") then
+						header.Size=UDim2.new(1,-8,0,maxH-8)
+					end
+				end
+				return y+maxH+gap
+			end
+			local sheriffCards={sheriffPanel.MM2SheriffShootMurder,sheriffPanel.MM2SheriffSilentAim,sheriffPanel.MM2SheriffsilentKnife,sheriffPanel.MM2SheriffGetGun,sheriffPanel.MM2SheriffautoGetGun}
+			local lastSheriff
+			local function sheriffLayout()
+				if Destroyed then return end
+				local w=usableWidth(sheriffPanel)
+				if w<=0 or w==lastSheriff then return end
+				lastSheriff=w
+				local function height(c,cw)
+					local h=cardHeader(c,cw)
+					local bind=c:FindFirstChild("ShootMurderBind")
+					if bind then
+						bind.Position=UDim2.fromOffset(14,h-2)
+						bind.TextWrapped=true
+						bind.Size=UDim2.new(1,-28,0,36)
+						h+=44
+					end
+					return h
+				end
+				local y=0
+				local cols=w>=490 and 2 or 1
+				for i=1,#sheriffCards,cols do
+					local row={sheriffCards[i]}
+					if cols==2 and sheriffCards[i+1] then row[2]=sheriffCards[i+1] end
+					y=equalRow(row,y,w,height)
+				end
+				panelHeight(sheriffPanel,y-gap)
+			end
+			local auto=farmPanel.MM2SheriffautoFarm
+			local completion=farmPanel.MM2FarmCompletion
+			local goal=farmPanel.MM2FarmfarmGoal
+			local time=farmPanel.MM2FarmfarmTime
+			local autoStop=farmPanel.MM2SherifffarmAutoStop
+			local death=farmPanel.MM2SherifffarmStopDeath
+			local respawn=farmPanel.MM2SherifffarmPauseRespawn
+			local human=farmPanel.MM2SherifffarmHumanize
+			local emergency=farmPanel.MM2FarmEmergencyStop
+			local stats=farmPanel.MM2FarmStats
+			local lastFarmWidth,lastStatsHeight
+			local function sliderGeometry(c,w,y)
+				local holder=c.MM2GridSlider
+				local title=holder.MM2GridSliderTitle
+				local inner=holder:FindFirstChildWhichIsA("Frame")
+				-- Ext.slider constructs its holder first; find it by its numeric field if needed.
+				if not inner or not inner:FindFirstChildWhichIsA("TextBox") then
+					for _,child in ipairs(holder:GetChildren()) do
+						if child:IsA("Frame") and child:FindFirstChildWhichIsA("TextBox") then inner=child; break end
+					end
+				end
+				local padding=c==auto and 12 or 14
+				local innerWidth=w-2*padding
+				local titleExtra=innerWidth<280 and 16 or 0
+				title.TextWrapped=true; title.TextTruncate=Enum.TextTruncate.None
+				title.Size=UDim2.new(1,-24,0,20+titleExtra)
+				local compact=innerWidth<(touch and 270 or 245)
+				local extra=compact and (touch and 50 or 40) or 0
+				holder.Position=UDim2.fromOffset(padding,y)
+				holder.Size=UDim2.new(1,-2*padding,0,sliderH+titleExtra+extra)
+				if inner then
+					inner.Position=UDim2.fromOffset(0,titleExtra)
+					inner.Size=UDim2.new(1,0,0,sliderH+extra)
+					local bs=touch and 44 or 34
+					local cy=touch and 25 or 22
+					local controls=62+bs*2+18
+					local controlY=cy+(compact and extra or 0)
+					for _,child in ipairs(inner:GetChildren()) do
+						if child:IsA("TextBox") then
+							child.Position=UDim2.new(1,-(bs*2+12),0,controlY)
+						elseif child:IsA("TextButton") then
+							if child.Text=="−" then child.Position=UDim2.new(1,-(bs+6),0,controlY)
+							elseif child.Text=="+" then child.Position=UDim2.new(1,0,0,controlY)
+							elseif child.Text=="" then child.Size=UDim2.new(1,compact and 0 or -controls,0,bs-1) end
+						elseif child:IsA("TextLabel") and child.Text~="" and child.Position.X.Scale==1 then
+							child.Position=UDim2.new(1,compact and -42 or -controls-42,0,cy+bs-7)
+						end
+					end
+				end
+				return y+sliderH+titleExtra+extra+8
+			end
+			local function farmLayout()
+				if Destroyed then return end
+				local w=usableWidth(farmPanel)
+				local statsH=stats.Size.Y.Offset
+				if w<=0 or (w==lastFarmWidth and statsH==lastStatsHeight) then return end
+				lastFarmWidth,lastStatsHeight=w,statsH
+				local y=0
+				local function autoHeight(c,cw) return sliderGeometry(c,cw,cardHeader(c,cw)-2) end
+				local function finishHeight(c,cw)
+					local title=c.MM2GridTitle; local desc=c.MM2GridDescription
+					title.TextWrapped=true; title.TextTruncate=Enum.TextTruncate.None
+					title.Size=UDim2.new(1,-58,0,32)
+					desc.Position=UDim2.fromOffset(14,43)
+					desc.Size=UDim2.new(1,-28,0,30)
+					desc.TextWrapped=true; desc.TextTruncate=Enum.TextTruncate.None
+					return touch and 122 or 114
+				end
+				local function finishAt(x,cw,h)
+					place(completion,x,y,cw,h)
+					completion.MM2GridCompletionSelector.Position=UDim2.new(0,14,1,-(touch and 42 or 38))
+				end
+				if w>=minimumSlider+250+gap then
+					local left=math.max(minimumSlider,math.floor(w*0.60)); left=math.min(left,w-250-gap)
+					local right=w-left-gap
+					local h=math.max(autoHeight(auto,left),finishHeight(completion,right))
+					place(auto,0,y,left,h); finishAt(left+gap,right,h); y+=h+gap
+				else
+					local h=autoHeight(auto,w); place(auto,0,y,w,h); y+=h+gap
+					h=finishHeight(completion,w); finishAt(0,w,h); y+=h+gap
+				end
+				local function limitHeight(c,cw) return sliderGeometry(c,cw,10) end
+				local function mixedHeight(c,cw) if c==goal or c==time then return limitHeight(c,cw) end; return cardHeader(c,cw) end
+				local minCol=touch and 265 or 250
+				local cols=w>=3*minCol+2*gap and 3 or (w>=2*minCol+gap and 2 or 1)
+				if cols==3 then
+					y=equalRow({goal,time,autoStop},y,w,mixedHeight)
+					y=equalRow({death,respawn,human},y,w,cardHeader)
+				elseif cols==2 then
+					y=equalRow({goal,time},y,w,limitHeight)
+					y=equalRow({autoStop,death},y,w,cardHeader)
+					y=equalRow({respawn,human},y,w,cardHeader)
+				else
+					for _,c in ipairs({goal,time,autoStop,death,respawn,human}) do y=equalRow({c},y,w,mixedHeight) end
+				end
+				local eh=touch and 56 or 48
+				if w>=600 then
+					local left=math.floor((w-gap)*0.38)
+					place(emergency,0,y,left,eh)
+					place(stats,left+gap,y,w-left-gap,statsH)
+					y+=math.max(eh,statsH)
+				else
+					place(emergency,0,y,w,eh); y+=eh+gap
+					place(stats,0,y,w,statsH); y+=statsH
+				end
+				panelHeight(farmPanel,y)
+			end
+			G.layoutMM2FarmCards=farmLayout
+			local flingCards={flingPanel.MM2SherifftouchFling,flingPanel.MM2SheriffflingMurder,flingPanel.MM2SheriffflingSheriff,flingPanel.MM2SheriffflingHero,flingPanel.MM2SheriffflingAll,flingPanel.MM2SheriffflingTarget}
+			local lastFling
+			local function flingLayout()
+				if Destroyed then return end
+				local w=usableWidth(flingPanel)
+				if w<=0 or w==lastFling then return end
+				lastFling=w
+				local cols=w>=(touch and 770 or 710) and 3 or (w>=480 and 2 or 1)
+				local y=0
+				for i=1,#flingCards,cols do
+					local row={}
+					for j=i,math.min(i+cols-1,#flingCards) do row[#row+1]=flingCards[j] end
+					y=equalRow(row,y,w,cardHeader)
+				end
+				local selection=flingPanel.MM2FlingTargetSelection
+				local roster=selection.PlayerList
+				local selectH=touch and 252 or 228
+				place(selection,0,y,w,selectH)
+				roster.Size=UDim2.new(1,-28,0,selectH-86)
+				-- The existing mode control stays anchored to the bottom of the selection card.
+				for _,child in ipairs(selection:GetChildren()) do
+					if child:IsA("Frame") and child:FindFirstChildWhichIsA("TextButton") then
+						child.Position=UDim2.new(0,14,1,-(touch and 42 or 38))
+					end
+				end
+				panelHeight(flingPanel,y+selectH)
+			end
+			track(sheriffPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(sheriffLayout))
+			track(farmPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(farmLayout))
+			track(flingPanel:GetPropertyChangedSignal("AbsoluteSize"):Connect(flingLayout))
+			track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(function() sheriffLayout(); farmLayout(); flingLayout() end))
+			sheriffLayout(); farmLayout(); flingLayout()
+		end
 	end
 
 	-- Lógica do ESP (do Silly_MM2) ligada aos cartões acima: cada cartão liga/desliga o seu próprio papel
