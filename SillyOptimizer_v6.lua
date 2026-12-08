@@ -18479,7 +18479,7 @@ function G.mm2ShootBind(value)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,buttonPos=nil}
+	local out={shootMurder=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
 	if type(source)~="table" then return out end
 	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,16) end
 	out.farmReset=source.farmReset==true
@@ -18488,6 +18488,7 @@ function G.mm2SheriffPreferences(source)
 	out.farmAutoStop=source.farmAutoStop~=false
 	out.farmStopDeath=source.farmStopDeath==true
 	out.farmPauseRespawn=source.farmPauseRespawn==true
+	out.farmHumanize=source.farmHumanize~=false
 	out.shootBind=G.mm2ShootBind(source.shootBind)
 	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
 	local x=pos and tonumber(pos.x) or nil
@@ -18541,6 +18542,7 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			farmAutoStop = Ext.mm2Sheriff.farmAutoStop == true,
 			farmStopDeath = Ext.mm2Sheriff.farmStopDeath == true,
 			farmPauseRespawn = Ext.mm2Sheriff.farmPauseRespawn == true,
+			farmHumanize = Ext.mm2Sheriff.farmHumanize ~= false,
 			buttonPos = type(Ext.mm2Sheriff.buttonPos)=="table" and {x=Ext.mm2Sheriff.buttonPos.x,y=Ext.mm2Sheriff.buttonPos.y} or nil,
 		} or nil,
 		audioPreferences = Audio.capturePreferences(),
@@ -21652,6 +21654,7 @@ G.onFirstVisit("murder", function()
 		sheriffState.farmAutoStop=sheriffState.farmAutoStop~=false
 		sheriffState.farmStopDeath=sheriffState.farmStopDeath==true
 		sheriffState.farmPauseRespawn=sheriffState.farmPauseRespawn==true
+		sheriffState.farmHumanize=sheriffState.farmHumanize~=false
 		local farm={visited=setmetatable({},{__mode="k"}),bagFull=false,container=nil,lastSearch=-math.huge,lastContainer=nil,
 			tween=nil,busy=false,noclip=false,origin=nil,originChar=nil,collision=setmetatable({},{__mode="k"}),
 			serial=0,connections={},stats={coins=0,seconds=0,lastPaint=-math.huge,estimated=false},bag={capacity=40,progress=0,confirmed=0,estimated=0}}
@@ -21796,7 +21799,10 @@ G.onFirstVisit("murder", function()
 			end
 			farm.anchoredWarned=false
 			farm.stopMotion()
-			local duration=math.max((pos.Position-root.Position).Magnitude/clampSpeed(sheriffState.farmSpeed),0.15)
+			local speed=clampSpeed(sheriffState.farmSpeed)
+			-- Anti-detecção: velocidade varia a cada trecho e nunca passa do limite escolhido.
+			if sheriffState.farmHumanize then speed=speed*(math.random(82,100)/100) end
+			local duration=math.max((pos.Position-root.Position).Magnitude/speed,0.15)
 			root.AssemblyLinearVelocity=Vector3.zero
 			root.AssemblyAngularVelocity=Vector3.zero
 			if not returning then farm.enableNoclip(char) end
@@ -21956,6 +21962,18 @@ G.onFirstVisit("murder", function()
 			end
 			return char,hum,root
 		end
+		-- Anti-detecção: hesitação curta entre coins e uma pausa maior de tempos em tempos.
+		function farm.humanPause(now)
+			if not sheriffState.farmHumanize then farm.nextAt=nil return end
+			farm.pickCount=(farm.pickCount or 0)+1
+			farm.breakAt=farm.breakAt or math.random(7,14)
+			if farm.pickCount>=farm.breakAt then
+				farm.pickCount=0; farm.breakAt=math.random(7,14)
+				farm.nextAt=now+math.random(60,180)/100
+			else
+				farm.nextAt=now+math.random(5,35)/100
+			end
+		end
 		function farm.updateMotion(now)
 			local m=farm.motion
 			if not m then return false end
@@ -21978,6 +21996,7 @@ G.onFirstVisit("murder", function()
 					end
 				end
 				farm.visited[m.coin]=now+2
+				farm.humanPause(now)
 				if farm.motion==m then farm.stopMotion() end
 				farm.checkLimits()
 				return false
@@ -21986,6 +22005,7 @@ G.onFirstVisit("murder", function()
 				-- Dá um intervalo curto para a replicação da coleta; não conta o tween como moeda.
 				if m.reached and now<(m.settleUntil or (now+0.25)) then m.settleUntil=m.settleUntil or now+0.25; return true end
 				farm.visited[m.coin]=now+2
+				farm.humanPause(now)
 				farm.stopMotion(); return false
 			end
 			return true
@@ -22019,8 +22039,10 @@ G.onFirstVisit("murder", function()
 			if farm.updateMotion(now) or not sheriffState.autoFarm then return end
 			if farm.bagFull or (farm.blockedContainer and container==farm.blockedContainer) then return end
 			if not container or not container:IsDescendantOf(Workspace) then return end
+			if sheriffState.farmHumanize and farm.nextAt and now<farm.nextAt then return end
 			if farm.originChar~=char then farm.originChar=char; farm.origin=root.CFrame end
 			local nearest,part,dist
+			local second,secondPart,secondDist
 			for _,coin in ipairs(container:GetChildren()) do
 				local visited=farm.visited[coin]
 				if type(visited)=="number" and now>=visited then farm.visited[coin]=nil; visited=nil end
@@ -22028,9 +22050,16 @@ G.onFirstVisit("murder", function()
 					local candidate=farm.coinPart(coin)
 					if candidate then
 						local d=(candidate.Position-root.Position).Magnitude
-						if not dist or d<dist then nearest,part,dist=coin,candidate,d end
+						if not dist or d<dist then
+							second,secondPart,secondDist=nearest,part,dist
+							nearest,part,dist=coin,candidate,d
+						elseif not secondDist or d<secondDist then second,secondPart,secondDist=coin,candidate,d end
 					end
 				end
+			end
+			-- Anti-detecção: às vezes pega a segunda coin mais próxima (se estiver perto), para não ser sempre o mesmo padrão.
+			if sheriffState.farmHumanize and second and secondPart and secondDist-dist<20 and math.random()<0.25 then
+				nearest,part=second,secondPart
 			end
 			if part then farm.beginMotion(char,root,CFrame.new(part.Position),nearest,now,false) end
 		end
@@ -22040,6 +22069,7 @@ G.onFirstVisit("murder", function()
 			farm.serial=farm.serial+1
 			local serial=farm.serial
 			farm.runCoins=farm.stats.coins; farm.runSeconds=farm.stats.seconds; farm.stats.lastClock=os.clock()
+			farm.nextAt=os.clock()+math.random(30,120)/100; farm.pickCount=0; farm.breakAt=nil
 			farm.lastSearch=-math.huge; farm.lastGuiSearch=-math.huge; farm.lastGuiPoll=-math.huge; farm.lastRemoteSearch=-math.huge
 			farm.deadChar=nil; farm.removing=nil; farm.resetWarned=nil; farm.anchoredWarned=false
 			-- Retém o bloqueio da bolsa cheia ao desligar/religar; não conta moedas manuais do intervalo.
@@ -22126,6 +22156,9 @@ G.onFirstVisit("murder", function()
 			end,farmPanel); y=y+cardH+gap
 			toggleCard(y,cardH,"Pause on Respawn","Aguarda 3 s após o avatar estar pronto.","farmPauseRespawn",function(v)
 				sheriffState.farmPauseRespawn=v; farm.resumeAt=nil
+			end,farmPanel); y=y+cardH+gap
+			toggleCard(y,cardH,"Anti-Detecção","Varia velocidade, rota e pausas como um jogador.","farmHumanize",function(v)
+				sheriffState.farmHumanize=v; farm.nextAt=nil
 			end,farmPanel); y=y+cardH+gap
 			local emergencyH=touch and 56 or 48
 			local emergency=Ext.card(farmPanel,order+1,emergencyH); order+=1
@@ -22461,7 +22494,7 @@ G.onFirstVisit("murder", function()
 			refreshRoster()
 			flingPanel.Size=UDim2.new(1,-2,0,#specs*(cardH+gap)+selectH)
 		end
-		-- Sheriff · coleta sem alterar CFrame, Position ou movimento do personagem.
+		-- Sheriff · Get Gun: vai até a GunDrop, toca em repetição (até 3 s) e volta à posição original (método do MK-MM2).
 		do
 			local pickup={touch=asFn(firetouchinterest,"firetouchinterest"),active=false,conns={},drops={},tries={},busy=false}
 			local scheduleAuto
@@ -22502,7 +22535,6 @@ G.onFirstVisit("murder", function()
 			end
 			local function ready()
 				if Destroyed then return nil,"Sessão encerrada." end
-				if not pickup.touch then return nil,"Get Gun: executor sem firetouchinterest." end
 				local char=LocalPlayer.Character
 				local hum=char and char:FindFirstChildOfClass("Humanoid")
 				local root=char and char:FindFirstChild("HumanoidRootPart")
@@ -22525,32 +22557,57 @@ G.onFirstVisit("murder", function()
 				end
 				return best,bestPart
 			end
+			local function physicalBusy()
+				return sheriffState.autoFarm==true or sheriffState.touchFling==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or sheriffState.flingAll==true or sheriffState.flingTarget==true
+			end
 			local function attempt(manual)
 				if Destroyed or (not manual and not pickup.active) then return end
-				if pickup.busy then if manual then toast("Aguardando confirmação da coleta.",C.Sub) end; return end
+				if pickup.busy then if manual then toast("Coleta em andamento.",C.Sub) end; return end
 				local root,reason,char=ready()
-				if not root then if manual then toast(reason,C.Warn) end; return end
+				if not root then
+					if manual then toast(reason,C.Warn) elseif pickup.active then scheduleAuto(2) end
+					return
+				end
+				if physicalBusy() then
+					if manual then toast("Desligue o Auto Farm e o Fling antes de pegar a Gun.",C.Warn) elseif pickup.active then scheduleAuto(2) end
+					return
+				end
 				local drops=pickup.drops
 				if manual then drops={}; scanDrops(drops) end
-				local drop,part=choose(root,drops,not manual)
+				local drop,part=choose(root,drops,false)
 				if not part then if manual then toast("Nenhuma Gun derrubada disponível.",C.Warn) end; return end
-				if pickup.active then pickup.tries[drop]=(pickup.tries[drop] or 0)+1 end
 				pickup.busy=true
-				-- O executor pode simular o contato; o servidor continua decidindo a coleta.
-				-- Begin/end no mesmo callback: nenhum contato fica aberto por um task.wait.
-				local okBegin,errBegin=pcall(pickup.touch,root,part,0)
-				local okEnd,errEnd=pcall(pickup.touch,root,part,1)
-				if not (okBegin and okEnd) then
-					warn("[SillyHub / Get Gun] "..tostring(not okBegin and errBegin or errEnd))
-				end
-				pickup.confirmManual=manual
-				pickup.confirm=G.delay(0.9,function()
-					pickup.confirm=nil; pickup.confirmManual=nil; pickup.busy=false
+				G.spawn(function()
+					local origin=root.CFrame
+					local got=false
+					local deadline=os.clock()+3
+					pcall(function()
+						while os.clock()<deadline and not Destroyed do
+							local hum=char:FindFirstChildOfClass("Humanoid")
+							if LocalPlayer.Character~=char or not root.Parent or not (hum and hum.Health>0) then break end
+							if hasToolNamed(LocalPlayer,"Gun") then got=true; break end
+							if not (part.Parent and isDrop(drop)) then break end
+							if physicalBusy() or (not manual and not pickup.active) then break end
+							root.CFrame=part.CFrame
+							root.AssemblyLinearVelocity=Vector3.zero
+							if pickup.touch then
+								pcall(pickup.touch,root,part,0)
+								pcall(pickup.touch,root,part,1)
+							end
+							task.wait(0.1)
+						end
+						if not got then got=hasToolNamed(LocalPlayer,"Gun") end
+					end)
+					if root.Parent and LocalPlayer.Character==char then
+						root.CFrame=origin
+						root.AssemblyLinearVelocity=Vector3.zero
+						root.AssemblyAngularVelocity=Vector3.zero
+					end
+					pickup.busy=false
 					if Destroyed then return end
-					local got=LocalPlayer.Character==char and hasToolNamed(LocalPlayer,"Gun")
-					if got and (manual or pickup.active) then toast("Gun recebida.",C.Good)
-					elseif manual then toast((okBegin and okEnd) and "Coleta não confirmada pelo servidor." or "Falha ao simular contato; veja F9.",C.Warn) end
-					if pickup.active and not got then scheduleAuto(0.65) end
+					if got then toast("Gun recebida.",C.Good)
+					elseif manual then toast("Não consegui pegar a Gun; veja se ela ainda está no mapa.",C.Warn) end
+					if pickup.active and not got then scheduleAuto(1.5) end
 				end)
 			end
 			scheduleAuto=function(delay)
@@ -22571,7 +22628,6 @@ G.onFirstVisit("murder", function()
 			end
 			local function setAuto(on)
 				if not on then stopAuto(); return true end
-				if not pickup.touch then toast("Auto Get Gun: executor sem firetouchinterest.",C.Warn); return false end
 				if pickup.active then return true end
 				pickup.active=true
 				local function watch(signal,fn) table.insert(pickup.conns,track(signal:Connect(fn))) end
@@ -22609,11 +22665,11 @@ G.onFirstVisit("murder", function()
 			end
 			local tx=iconSize+20
 			text({Text="Get Gun",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-76,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			text({Text="Tenta pegar a Gun sem mover o personagem.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-76,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			text({Text="Vai até a Gun dropada, pega e volta.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 33 or 30),Size=UDim2.new(1,-tx-76,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 			local action=make("Frame",{AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.fromOffset(58,28),BackgroundColor3=A,BorderSizePixel=0,Parent=header},{corner(9)})
 			text({Text="Pegar",Font=F.Bold,TextSize=11,TextColor3=C.Ink,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=action})
 			track(header.Activated:Connect(function() attempt(true) end))
-			toggleCard(4*(cardH+gap)+shootExtra,cardH,"Auto Get Gun","Tenta pegar a Gun automaticamente, sem mover.","autoGetGun",setAuto)
+			toggleCard(4*(cardH+gap)+shootExtra,cardH,"Auto Get Gun","Pega a Gun dropada sozinho e volta ao lugar.","autoGetGun",setAuto)
 		end
 		sheriffPanel.Size=UDim2.new(1,-2,0,5*cardH+4*gap+shootExtra)
 	end
