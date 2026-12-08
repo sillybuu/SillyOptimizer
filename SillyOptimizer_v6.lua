@@ -21774,7 +21774,7 @@ G.onFirstVisit("murder", function()
 			for conn in pairs(farm.connections) do farm.disconnect(conn) end
 			farm.remote,farm.remoteConn,farm.deathConn,farm.humConn=nil,nil,nil,nil
 			farm.origin,farm.originChar=nil,nil
-			farm.respawning,farm.resumeAt,farm.removing=nil,nil,nil
+			farm.respawning,farm.resumeAt,farm.removing,farm.resetting=nil,nil,nil,nil
 			farm.gui,farm.guiRoot,farm.guiLabels,farm.fullIcon=nil,nil,nil,nil
 			farm.deadChar=nil; farm.container=nil
 			if not Destroyed then
@@ -21795,6 +21795,29 @@ G.onFirstVisit("murder", function()
 			end
 			return false
 		end
+		function farm.faceCFrame(from,to)
+			local flat=Vector3.new(to.X-from.X,0,to.Z-from.Z)
+			if flat.Magnitude<0.1 then return CFrame.new(to) end
+			return CFrame.lookAt(to,to+flat.Unit)
+		end
+		-- Executa o trecho atual do trajeto; ao concluir, encadeia o próximo (só o último marca finished/reached).
+		function farm.playLeg(motion)
+			local leg=motion.legs[motion.leg]
+			local tw=TweenService:Create(motion.root,TweenInfo.new(leg.duration,Enum.EasingStyle.Linear),{CFrame=leg.cf})
+			local oldConn=farm.tweenConn
+			farm.tween=tw
+			farm.tweenConn=tw.Completed:Connect(function(playback)
+				if farm.motion~=motion then return end
+				if playback==Enum.PlaybackState.Completed and motion.leg<#motion.legs and motion.root.Parent then
+					motion.leg+=1
+					farm.playLeg(motion)
+				else
+					motion.finished=true; motion.reached=playback==Enum.PlaybackState.Completed
+				end
+			end)
+			if oldConn then oldConn:Disconnect() end
+			tw:Play()
+		end
 		function farm.beginMotion(char,root,pos,coin,now,returning)
 			if root.Anchored then
 				if not farm.anchoredWarned then farm.anchoredWarned=true; pcall(toast,"Farm: avatar ancorado; aguardando movimento.",C.Warn) end
@@ -21802,20 +21825,41 @@ G.onFirstVisit("murder", function()
 			end
 			farm.anchoredWarned=false
 			farm.stopMotion()
-			local speed=clampSpeed(sheriffState.farmSpeed)
-			-- Anti-detecção: velocidade varia a cada trecho e nunca passa do limite escolhido.
-			if sheriffState.farmHumanize then speed=speed*(math.random(82,100)/100) end
-			local duration=math.max((pos.Position-root.Position).Magnitude/speed,0.15)
+			local human=sheriffState.farmHumanize==true
+			if human and not farm.profile then farm.newProfile() end
+			local profile=human and farm.profile or nil
+			local base=clampSpeed(sheriffState.farmSpeed)
+			local from=root.Position
+			local dest=pos.Position
+			local points={}
+			if human and not returning then
+				-- Ponto final com pequeno desvio dentro da moeda e, em trechos longos, uma curva com um ponto intermediário.
+				dest=dest+Vector3.new(math.random(-40,40)/100,0,math.random(-40,40)/100)
+				local delta=dest-from
+				local flat=Vector3.new(delta.X,0,delta.Z)
+				if flat.Magnitude>14 and math.random()<profile.detour then
+					local side=Vector3.new(-flat.Z,0,flat.X).Unit
+					local bend=(math.random(15,45)/10)*(math.random()<0.5 and -1 or 1)
+					points[1]=from+delta*(math.random(35,65)/100)+side*bend
+				end
+			end
+			points[#points+1]=dest
+			local legs,total,prev={},0,from
+			for i,point in ipairs(points) do
+				local cf=(returning and i==#points) and pos or farm.faceCFrame(prev,point)
+				-- Velocidade por trecho: nunca passa do valor do slider (fatores <= 1).
+				local speed=base
+				if profile then speed=speed*profile.speed*(math.random(82,100)/100) end
+				local duration=math.max((point-prev).Magnitude/speed,0.15)
+				legs[i]={cf=cf,duration=duration}
+				total+=duration; prev=point
+			end
 			root.AssemblyLinearVelocity=Vector3.zero
 			root.AssemblyAngularVelocity=Vector3.zero
-			if not returning then farm.enableNoclip(char) end
-			local tw=TweenService:Create(root,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=pos})
-			local motion={char=char,root=root,coin=coin,dest=pos.Position,started=now,deadline=now+duration+1,returning=returning,confirmedAtStart=farm.bag.confirmed}
-			farm.tween=tw; farm.motion=motion; farm.busy=true
-			farm.tweenConn=tw.Completed:Connect(function(playback)
-				if farm.motion==motion then motion.finished=true; motion.reached=playback==Enum.PlaybackState.Completed end
-			end)
-			tw:Play()
+			farm.enableNoclip(char) -- também no retorno à origem
+			local motion={char=char,root=root,coin=coin,dest=dest,started=now,deadline=now+total+1,returning=returning,confirmedAtStart=farm.bag.confirmed,legs=legs,leg=1}
+			farm.motion=motion; farm.busy=true
+			farm.playLeg(motion)
 			return true
 		end
 		function farm.onBagFull(estimated)
@@ -21825,7 +21869,7 @@ G.onFirstVisit("murder", function()
 			local char,hum,root=farm.live()
 			if not char then return end
 			if sheriffState.farmReset then
-				farm.resetAt=os.clock(); farm.resetWarned=false
+				farm.resetAt=os.clock(); farm.resetWarned=false; farm.resetting=true
 				if estimated then pcall(toast,"Farm: bolsa cheia estimada; Reset solicitado.",C.Warn) end
 				pcall(function() hum.Health=0 end)
 				pcall(function() char:BreakJoints() end)
@@ -21937,7 +21981,7 @@ G.onFirstVisit("murder", function()
 			farm.blockedContainer=farm.container or farm.lastContainer or farm.blockedContainer
 			farm.blockedEmpty=false
 			farm.stopMotion()
-			if sheriffState.farmStopDeath then farm.stop("Farm: personagem morreu.") end
+			if sheriffState.farmStopDeath and not farm.resetting then farm.stop("Farm: personagem morreu.") end
 		end
 		function farm.bindDeath(char)
 			farm.disconnect(farm.deathConn); farm.deathConn=nil
@@ -21966,15 +22010,22 @@ G.onFirstVisit("murder", function()
 			return char,hum,root
 		end
 		-- Anti-detecção: hesitação curta entre coins e uma pausa maior de tempos em tempos.
+		-- Perfil novo a cada sessão (ao ligar o Farm ou o Anti-Detecção): ritmo, pausas e desvios deixam de ser constantes.
+		function farm.newProfile()
+			farm.profile={speed=math.random(90,100)/100,pause=math.random(80,140)/100,detour=math.random(20,40)/100,second=math.random(15,35)/100}
+		end
 		function farm.humanPause(now)
-			if not sheriffState.farmHumanize then farm.nextAt=nil return end
+			if not sheriffState.farmHumanize then farm.nextAt=nil; return end
+			if not farm.profile then farm.newProfile() end
+			local scale=farm.profile.pause
 			farm.pickCount=(farm.pickCount or 0)+1
 			farm.breakAt=farm.breakAt or math.random(7,14)
 			if farm.pickCount>=farm.breakAt then
 				farm.pickCount=0; farm.breakAt=math.random(7,14)
-				farm.nextAt=now+math.random(60,180)/100
+				farm.nextAt=now+(math.random(60,200)/100)*scale
 			else
-				farm.nextAt=now+math.random(5,35)/100
+				-- Distribuição enviesada: maioria das pausas curta, poucas hesitações maiores.
+				farm.nextAt=now+(0.05+(math.random()^2)*0.5)*scale
 			end
 		end
 		function farm.updateMotion(now)
@@ -22061,7 +22112,7 @@ G.onFirstVisit("murder", function()
 				end
 			end
 			-- Anti-detecção: às vezes pega a segunda coin mais próxima (se estiver perto), para não ser sempre o mesmo padrão.
-			if sheriffState.farmHumanize and second and secondPart and secondDist-dist<20 and math.random()<0.25 then
+			if sheriffState.farmHumanize and second and secondPart and secondDist-dist<20 and math.random()<(farm.profile and farm.profile.second or 0.25) then
 				nearest,part=second,secondPart
 			end
 			if part then farm.beginMotion(char,root,CFrame.new(part.Position),nearest,now,false) end
@@ -22072,9 +22123,9 @@ G.onFirstVisit("murder", function()
 			farm.serial=farm.serial+1
 			local serial=farm.serial
 			farm.runCoins=farm.stats.coins; farm.runSeconds=farm.stats.seconds; farm.stats.lastClock=os.clock()
-			farm.nextAt=os.clock()+math.random(30,120)/100; farm.pickCount=0; farm.breakAt=nil
+			farm.nextAt=os.clock()+math.random(30,120)/100; farm.pickCount=0; farm.breakAt=nil; farm.newProfile()
 			farm.lastSearch=-math.huge; farm.lastGuiSearch=-math.huge; farm.lastGuiPoll=-math.huge; farm.lastRemoteSearch=-math.huge
-			farm.deadChar=nil; farm.removing=nil; farm.resetWarned=nil; farm.anchoredWarned=false
+			farm.deadChar=nil; farm.removing=nil; farm.resetWarned=nil; farm.anchoredWarned=false; farm.resetting=false
 			-- Retém o bloqueio da bolsa cheia ao desligar/religar; não conta moedas manuais do intervalo.
 			farm.bag={capacity=farm.bag.capacity,progress=0,confirmed=0,estimated=0}
 			if not farm.bagFull and not farm.blockedContainer then table.clear(farm.visited) end
@@ -22087,7 +22138,7 @@ G.onFirstVisit("murder", function()
 				end)
 				farm.connect(LocalPlayer.CharacterAdded,function(char)
 					farm.stopMotion(); farm.origin,farm.originChar=nil,nil
-					farm.removing=nil; farm.deadChar=nil; farm.respawning=true; farm.resumeAt=nil
+					farm.removing=nil; farm.deadChar=nil; farm.respawning=true; farm.resumeAt=nil; farm.resetting=false
 					farm.bindDeath(char)
 				end)
 				farm.bindDeath(LocalPlayer.Character)
@@ -22096,7 +22147,7 @@ G.onFirstVisit("murder", function()
 					if not ok then
 						warn("[SillyHub / Farm] "..tostring(err)); farm.stop("Farm: erro de execução; consulte F9."); break
 					end
-					task.wait(0.1)
+					task.wait(sheriffState.farmHumanize and math.random(8,14)/100 or 0.1)
 				end
 				if farm.serial==serial then farm.worker=nil end
 			end)
@@ -22161,8 +22212,8 @@ G.onFirstVisit("murder", function()
 			toggleCard(y,cardH,"Pause on Respawn","Aguarda 3 s após o avatar estar pronto.","farmPauseRespawn",function(v)
 				sheriffState.farmPauseRespawn=v; farm.resumeAt=nil
 			end,farmPanel); y=y+cardH+gap
-			toggleCard(y,cardH,"Anti-Detecção","Varia velocidade, rota e pausas como um jogador.","farmHumanize",function(v)
-				sheriffState.farmHumanize=v; farm.nextAt=nil
+			toggleCard(y,cardH,"Anti-Detecção","Varia ritmo, trajeto e pausas a cada sessão.","farmHumanize",function(v)
+				sheriffState.farmHumanize=v; farm.nextAt=nil; if v then farm.newProfile() end
 			end,farmPanel); y=y+cardH+gap
 			local emergencyH=touch and 56 or 48
 			local emergency=Ext.card(farmPanel,order+1,emergencyH); order+=1
