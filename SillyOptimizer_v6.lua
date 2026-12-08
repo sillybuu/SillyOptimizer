@@ -22352,6 +22352,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local tools=surface(card,"SettingsDrawer")
 	local source=label(tools,L("Catálogo local · build 1468","Local catalog · build 1468"),11,C.Sub)
 	local reload=btn(tools,"Refresh",L("Atualizar catálogo","Refresh catalog"),function() loadCatalog() end)
+	local inventoryButton=btn(tools,"LocalInventory",L("Adicionar 171 skins","Add 171 skins"),function() if S.inventoryToggle then S.inventoryToggle() end end)
 	local densityNames={L("Compacta","Compact"),L("Média","Medium"),L("Grande","Large")}
 	local density=btn(tools,"Density","",function() UI.density=UI.density%3+1; layout(); saveSoon() end)
 	local presetSlot=btn(tools,"PresetSlot","",function() UI.slot=UI.slot%3+1; refreshSelection() end)
@@ -22397,7 +22398,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	-- Two image workers, stale-token cancellation, and a bounded cache of resolved URLs.
 	local function stopImage(img) UI.tokens[img]=nil end
 	local function imageValid(job)
-		return not S.closed and not Destroyed and UI.tokens[job.img]==job.token and job.img.Parent and job.img:IsDescendantOf(card) and S.catalog[job.skin.key]==job.skin
+		return not S.closed and not Destroyed and UI.tokens[job.img]==job.token and job.img.Parent and (job.img:IsDescendantOf(card) or (S.inventoryImage and S.inventoryImage(job.img))) and S.catalog[job.skin.key]==job.skin
 	end
 	local function cacheImage(key,uri)
 		if UI.imageCache[key]==nil then UI.imageOrder[#UI.imageOrder+1]=key end
@@ -22650,7 +22651,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local filterH=math.ceil(#rarities/rarityCols)*(bh+gap)+bh+18
 		if filterMenu then filterH=filterH+math.ceil((filterMenu=="year" and #years or #events)/rarityCols)*(bh+gap) end
 		local settingsCols=inner<440 and 2 or 4
-		local settingsH=22+math.ceil(6/settingsCols)*(bh+gap)+14
+		local settingsH=22+math.ceil(7/settingsCols)*(bh+gap)+14
 		if drawer=="filters" then y=y+filterH+gap elseif drawer=="settings" then y=y+settingsH+gap end
 		local detailH=wide and 0 or bh+labelH*2+13
 		local gridH=math.max(130,detailH,h-y-p)
@@ -22705,7 +22706,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			y=y+g.filterH+gap
 		elseif UI.settings then
 			place(tools,p,y,inner,g.settingsH); place(source,8,4,inner-16,20)
-			local items={density,reload,presetSlot,presetSave,presetLoad,presetClear}; local sw=math.floor((inner-12-(g.settingsCols-1)*gap)/g.settingsCols)
+			local items={inventoryButton,density,reload,presetSlot,presetSave,presetLoad,presetClear}; local sw=math.floor((inner-12-(g.settingsCols-1)*gap)/g.settingsCols)
 			for i,b in ipairs(items) do place(b,6+(i-1)%g.settingsCols*(sw+gap),26+math.floor((i-1)/g.settingsCols)*(bh+gap),sw,bh) end
 			y=y+g.settingsH+gap
 		end
@@ -22904,6 +22905,130 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(panel.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(requestLayout))
+	-- Local cosmetic inventory: separate from owned MM2 items; no inventory remotes or entitlement writes.
+	do
+		local inv={enabled=false,views={},elapsed=0}
+		local PAGE=18
+		local function detach(view)
+			for _,c in ipairs(view.connections) do pcall(function() c:Disconnect() end) end
+			for _,tile in ipairs(view.tiles) do stopImage(tile.image) end
+			pcall(function() view.root:Destroy() end)
+			pcall(function() view.entry:Destroy() end)
+		end
+		local function clearViews()
+			for host,view in pairs(inv.views) do detach(view); inv.views[host]=nil end
+		end
+		local function findPath(root,...)
+			for i=1,select('#',...) do if not root then return end; local key=select(i,...); root=root:FindFirstChild(key) end
+			return root
+		end
+		local function makeView(host)
+			local view={host=host,tiles={},connections={},page=1,category='All',query='',revision=-1,focus=nil}
+			local function bind(signal,fn) view.connections[#view.connections+1]=signal:Connect(fn) end
+			local function pos(o,xs,x,ys,y,ws,w,hs,h)
+				o.Position=UDim2.new(xs,x,ys,y); o.Size=UDim2.new(ws,w,hs,h)
+			end
+			local function top(o,z) o.ZIndex=z or 10; return o end
+			local root=top(surface(host,'SillyLocalCosmetics',C.Bg),9); root.Size=UDim2.fromScale(1,1); root.Active=true; root.Visible=false; root.ClipsDescendants=true; view.root=root
+			local entry=top(btn(host,'SillyCosmeticsEntry',L('Skins locais','Local skins'),function() root.Visible=not root.Visible; if root.Visible then view.revision=-1 end; S.inventorySync() end))
+			pos(entry,1,-134,1,-39,0,128,0,34); view.entry=entry
+			local title=top(label(root,L('ATELIER · cosméticas locais','ATELIER · local cosmetics'),14,C.Text,true)); pos(title,0,8,0,4,1,-56,0,28)
+			local close=top(btn(root,'Close','×',function() root.Visible=false; entry.Visible=true end)); pos(close,1,-42,0,4,0,36,0,28)
+			local searchBox=top(make('TextBox',{Name='Search',Text='',PlaceholderText=L('Pesquisar…','Search…'),TextColor3=C.Text,PlaceholderColor3=C.Sub,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=root},{corner(6)}))
+			pos(searchBox,0,8,0,36,1,-16,0,32)
+			local cat=top(btn(root,'Category',L('Todas','All'),function() view.category=view.category=='All' and 'Knife' or view.category=='Knife' and 'Gun' or 'All'; view.page=1; view.revision=-1; S.inventorySync() end)); pos(cat,0,8,0,72,.5,-12,0,30)
+			local reset=top(btn(root,'Restore',L('Restaurar','Restore'),function()
+				table.clear(S.selected); table.clear(S.requested); table.clear(S.failures); restoreAll(); setEnabled(false); render(false); S.inventorySync()
+			end)); pos(reset,.5,4,0,72,.5,-12,0,30)
+			local list=top(make('ScrollingFrame',{Name='LocalCatalogue',BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ScrollingDirection=Enum.ScrollingDirection.Y,CanvasSize=UDim2.new(),ScrollBarThickness=10,ScrollBarImageColor3=accent,Active=true,Parent=root})); pos(list,0,8,0,106,1,-16,1,-176)
+			local note=top(label(root,'',11,C.Sub,true)); pos(note,0,8,1,-67,1,-16,0,28)
+			local prev=top(btn(root,'Previous','‹',function() view.page=math.max(1,view.page-1); view.revision=-1; S.inventorySync() end)); pos(prev,0,8,1,-34,0,44,0,28)
+			local pager=top(label(root,'',12,C.Sub)); pos(pager,0,56,1,-34,1,-112,0,28)
+			local nextButton=top(btn(root,'Next','›',function() view.page=math.min(view.pages or 1,view.page+1); view.revision=-1; S.inventorySync() end)); pos(nextButton,1,-52,1,-34,0,44,0,28)
+			for i=1,PAGE do
+				local t={}; t.button=top(btn(list,'Skin'..i,'',function()
+					local skin=t.key and S.catalog[t.key]; if not skin then return end
+					view.focus=skin.key
+					if S.requested[skin.kind] and S.requested[skin.kind].key==skin.key then return end
+					if S.selected[skin.kind]~=skin.key then queueSelection(skin) end
+					setEnabled(true); render(false); S.inventorySync()
+				end)); t.button.ClipsDescendants=true
+				t.image=top(make('ImageLabel',{Name='Thumbnail',BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Parent=t.button})); pos(t.image,0,4,0,4,1,-8,1,-41)
+				t.fallback=top(label(t.button,L('Sem imagem','No image'),10,C.Sub)); pos(t.fallback,0,2,0,4,1,-4,1,-41)
+				t.name=top(label(t.button,'',12,C.Text,true)); pos(t.name,0,3,1,-36,1,-6,0,18)
+				t.state=top(label(t.button,'',10,C.Sub)); pos(t.state,0,3,1,-18,1,-6,0,16)
+				view.tiles[i]=t
+			end
+			bind(searchBox:GetPropertyChangedSignal('Text'),function() view.query=searchBox.Text:sub(1,120):lower(); view.page=1; view.revision=-1; S.inventorySync() end)
+			bind(root:GetPropertyChangedSignal('AbsoluteSize'),function() view.revision=-1 end)
+			view.refresh=function()
+				entry.Visible=not root.Visible
+				if not root.Visible then return end
+				if view.revision~=S.revision then
+					local items={}; for _,skin in pairs(S.catalog) do
+						if allowed[skin.key] and (view.category=='All' or view.category==skin.kind) and (view.query=='' or skin.name:lower():find(view.query,1,true) or skin.key:lower():find(view.query,1,true)) then items[#items+1]=skin end
+					end
+					table.sort(items,function(a,b) if a.name==b.name then return a.key<b.key end; return a.name<b.name end)
+					view.pages=math.max(1,math.ceil(#items/PAGE)); view.page=math.clamp(view.page,1,view.pages)
+					local width=math.max(120,root.AbsoluteSize.X); local cols=math.clamp(math.floor(width/106),2,5); local rowHeight=112
+					for i,t in ipairs(view.tiles) do
+						local skin=items[(view.page-1)*PAGE+i]; local key=skin and skin.key
+						t.button.Visible=key~=nil; t.key=key; stopImage(t.image)
+						if skin then
+							pos(t.button,((i-1)%cols)/cols,3,0,math.floor((i-1)/cols)*rowHeight+3,1/cols,-12,0,rowHeight-6)
+							t.name.Text=skin.name; t.name.TextColor3=rarityColors[skin.rarity] or C.Text
+							queueImage(t.image,t.fallback,skin)
+						end
+					end
+					list.CanvasSize=UDim2.fromOffset(0,math.ceil(math.min(PAGE,math.max(0,#items-(view.page-1)*PAGE))/cols)*rowHeight)
+					list.CanvasPosition=Vector2.zero; cat.Text=view.category=='All' and L('Todas','All') or view.category=='Knife' and L('Facas','Knives') or L('Armas','Guns')
+					pager.Text=string.format('%d / %d · %d',view.page,view.pages,#items); view.revision=S.revision
+				end
+				for _,t in ipairs(view.tiles) do
+					local skin=t.key and S.catalog[t.key]
+					if skin then
+						local active=S.enabled and S.selected[skin.kind]==skin.key
+						local req=S.requested[skin.kind]; local pending=req and req.key==skin.key
+						local failed=S.failures[skin.kind]; failed=failed and failed.key==skin.key
+						local applied=active and S.applied and S.applied[skin.key]
+						local state=applied and L('Aplicada','Applied') or pending and L('Carregando…','Loading…') or failed and L('Não aplicada','Not applied') or active and L('Selecionada','Selected') or (skin.MeshId or skin.root or skin.template or capturedHeld[skin.key]) and L('Modelo conhecido','Known model') or L('Buscar modelo','Find model')
+						t.state.Text=state; t.state.TextColor3=failed and C.Warn or applied and accent or C.Sub
+						if t.painted~=active then paint(t.button,active); t.painted=active end
+					end
+				end
+				local focus=view.focus and S.catalog[view.focus]; local msg=L('Visual local · sem posse real','Local appearance · not owned')
+				if focus then
+					local fail=S.failures[focus.kind]; local req=S.requested[focus.kind]
+					if fail and fail.key==focus.key then msg=L('Falhou · anterior mantida','Failed · previous retained')
+					elseif req and req.key==focus.key then msg=L('Preparando modelo…','Preparing model…')
+					elseif S.applied and S.applied[focus.key] then msg=L('Aplicada localmente: ','Applied locally: ')..focus.name end
+				end
+				note.Text=msg
+			end
+			return view
+		end
+		S.inventorySync=function()
+			if S.closed or Destroyed or not inv.enabled then return end
+			local pg=LocalPlayer:FindFirstChild('PlayerGui'); local gameGui=findPath(pg,'MainGUI','Game'); local found={}
+			for _,name in ipairs({'Inventory','Inventory2'}) do
+				local host=findPath(gameGui,name,'Main','Weapons')
+				if host and host:IsA('GuiObject') then found[host]=true; if not inv.views[host] then inv.views[host]=makeView(host) end end
+			end
+			for host,view in pairs(inv.views) do if not found[host] or not view.root.Parent then detach(view); inv.views[host]=nil else view.refresh() end end
+		end
+		S.inventoryImage=function(img) for _,view in pairs(inv.views) do if img:IsDescendantOf(view.root) then return true end end; return false end
+		S.inventoryToggle=function()
+			inv.enabled=not inv.enabled; S.inventoryEnabled=inv.enabled
+			if inv.enabled then S.inventorySync(); if not S.loaded then loadCatalog() end; if S.warmAssets then S.warmAssets() end
+			else clearViews() end
+			inventoryButton.Text=inv.enabled and L('Remover skins locais','Remove local skins') or L('Adicionar 171 skins','Add 171 skins')
+		end
+		S.inventoryTick=function(dt)
+			if not inv.enabled then return end; inv.elapsed=inv.elapsed+dt; if inv.elapsed<.5 then return end; inv.elapsed=0
+			local ok,err=pcall(S.inventorySync); if not ok and S.inventoryError~=tostring(err) then S.inventoryError=tostring(err); warn('[SillyHub / Atelier] Local inventory: '..S.inventoryError) end
+		end
+		S.inventoryDestroy=function() inv.enabled=false; clearViews(); S.inventoryEnabled=false end
+	end
 	local accumulator=0
 	track(LocalPlayer.CharacterRemoving:Connect(function()
 		restoreAll(); accumulator=0
@@ -22912,12 +23037,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if not S.closed and S.enabled then accumulator=.35 end
 	end))
 	track(RunService.Heartbeat:Connect(function(dt)
-		if not S.enabled or S.closed or Destroyed then return end
+		if S.closed or Destroyed then return end
+		if S.inventoryTick then S.inventoryTick(dt) end
+		if not S.enabled then return end
 		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
 		runUpdate()
 	end))
 	Ext.mm2WeaponSkinDestroy=function()
-		saveNow(); S.closed=true; S.enabled=false; if S.renderBinding then pcall(function() RunService:UnbindFromRenderStep(S.renderBinding) end); S.renderBinding=nil end; restoreAll()
+		saveNow(); S.closed=true; S.enabled=false; if S.inventoryDestroy then S.inventoryDestroy() end; if S.renderBinding then pcall(function() RunService:UnbindFromRenderStep(S.renderBinding) end); S.renderBinding=nil end; restoreAll()
 		for _,skin in pairs(S.catalog) do releaseSkinTemplates(skin) end
 		table.clear(UI.jobs); table.clear(UI.tokens); table.clear(UI.imageCache); table.clear(S.cached)
 		Ext.mm2WeaponSkinDestroy=nil; Ext.mm2WeaponSkinOpen=nil
