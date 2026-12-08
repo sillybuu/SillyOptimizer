@@ -22169,7 +22169,7 @@ G.onFirstVisit("murder", function()
 
 		-- Fling: uma sessão física por vez; a origem pertence ao avatar que iniciou a sessão.
 		do
-			local fling={active=nil,serial=0,origin=nil,selected=nil,continuous=false,buttons={},pulseOrigin=nil,lastReport=0}
+			local fling={active=nil,serial=0,origin=nil,selected=nil,continuous=false,buttons={},pulseOrigin=nil,lastReport=0,fpdh=nil,flinging=false}
 			local keys={"touchFling","flingMurder","flingSheriff","flingHero","flingAll","flingTarget"}
 			-- Não transferir uma operação física ativa para uma interface reconstruída.
 			for _,key in ipairs(keys) do sheriffState[key]=false end
@@ -22211,10 +22211,42 @@ G.onFirstVisit("murder", function()
 				warn("[SillyHub / Fling / "..tostring(fling.active or "idle").."] "..tostring(message))
 				if notify and not Destroyed then pcall(toast,"Fling: "..tostring(message),C.Warn) end
 			end
+			local function voidGuard(on)
+				pcall(function()
+					if on then
+						if fling.fpdh==nil then fling.fpdh=Workspace.FallenPartsDestroyHeight end
+						Workspace.FallenPartsDestroyHeight=0/0
+					elseif fling.fpdh~=nil then
+						Workspace.FallenPartsDestroyHeight=fling.fpdh; fling.fpdh=nil
+					end
+				end)
+			end
+			-- Volta ao ponto de origem zerando toda a física até assentar (como o retorno do SkidFling).
+			local function settle(snap)
+				if not snap or LocalPlayer.Character~=snap.char or not snap.root.Parent then return end
+				pcall(function()
+					for i=1,60 do
+						if not snap.root.Parent or LocalPlayer.Character~=snap.char then break end
+						RunService.Heartbeat:Wait()
+						for _,part in ipairs(snap.char:GetDescendants()) do
+							if part:IsA("BasePart") then part.AssemblyLinearVelocity=Vector3.zero; part.AssemblyAngularVelocity=Vector3.zero end
+						end
+						snap.root.CFrame=snap.cf
+						if snap.hum and snap.hum.Parent==snap.char then snap.hum:ChangeState(Enum.HumanoidStateType.GettingUp) end
+						if i>=6 and (snap.root.Position-snap.cf.Position).Magnitude<5 then break end
+					end
+				end)
+				restore(snap)
+			end
 			local function stopFling()
 				local key,origin=fling.active,fling.origin
 				fling.serial+=1; fling.active=nil; fling.origin=nil; fling.pulseOrigin=nil
-				restore(origin)
+				if key=="touchFling" then
+					if origin and origin.root and origin.root.Parent then pcall(function() origin.root.AssemblyLinearVelocity=Vector3.zero; origin.root.AssemblyAngularVelocity=Vector3.zero end) end
+				elseif not fling.flinging then
+					restore(origin)
+				end
+				if not fling.flinging then voidGuard(false) end
 				if key then
 					if fling.buttons[key] then fling.buttons[key](false) else sheriffState[key]=false end
 					if not Destroyed and scheduleSave then scheduleSave() end
@@ -22224,14 +22256,22 @@ G.onFirstVisit("murder", function()
 				local origin=fling.origin
 				return not Destroyed and fling.active~=nil and fling.serial==serial and origin and LocalPlayer.Character==origin.char and liveRoot(LocalPlayer)==origin.root and sheriffState.autoFarm~=true and not farm.busy and not Active.antifling
 			end
+			local function roleOfPlayer(plr)
+				local info=shotUtil.data[plr.Name]
+				if info and (info.Dead==true or info.Killed==true) then return "Dead" end
+				if hasToolNamed(plr,"Knife") then return "Murderer" end
+				local r=info and info.Role
+				if r=="Murderer" or r=="Sheriff" or r=="Hero" or r=="Innocent" then return r end
+				if hasToolNamed(plr,"Gun") then return "Sheriff" end
+				return "Innocent"
+			end
 			local function matches(plr,key)
 				if key=="flingAll" then return true end
 				if key=="flingTarget" then return plr.UserId==fling.selected end
-				local info=shotUtil.data[plr.Name]
-				if info and (info.Dead==true or info.Killed==true) then return false end
-				if key=="flingMurder" then return (info and info.Role=="Murderer") or hasToolNamed(plr,"Knife") end
-				if key=="flingSheriff" then return info and info.Role=="Sheriff" end
-				if key=="flingHero" then return info and info.Role=="Hero" end
+				local role=roleOfPlayer(plr)
+				if key=="flingMurder" then return role=="Murderer" end
+				if key=="flingSheriff" then return role=="Sheriff" end
+				if key=="flingHero" then return role=="Hero" end
 				return false
 			end
 			local function targets(key)
@@ -22241,74 +22281,82 @@ G.onFirstVisit("murder", function()
 				end
 				return result
 			end
-			local function pulse(plr,serial,touchOnly)
+			-- Fling de um alvo: densidade infinita + BodyAngularVelocity enorme + CFrame colado no alvo com velocidade extrema a cada Heartbeat.
+			local function flingOne(plr,serial)
 				if not current(serial) then return false,"sessão interrompida" end
 				local origin=fling.origin
-				local root=origin.root
-				local target=liveRoot(plr)
-				if not target then return false,"alvo sem personagem vivo" end
-				if not safePosition(target.Position) then return false,"posição do alvo inválida" end
+				local root,char,hum=liveRoot(LocalPlayer)
+				if not (root and root==origin.root and hum) then return false,"personagem local indisponível" end
 				if root.Anchored then return false,"personagem local ancorado" end
-				if touchOnly and (target.Position-root.Position).Magnitude>5 then return false,"alvo fora do alcance" end
-				local before=snapshot(root,origin.char)
-				if not before then return false,"posição local inválida" end
-				fling.pulseOrigin=before
-				local targetStart=target.Position
+				local target,tchar,thum=liveRoot(plr)
+				if not target then return false,"alvo sem personagem vivo" end
+				local startPos=target.Position
 				local started=os.clock()
-				local applied=false
-				local observed=false
-				local ok,err=pcall(function()
-					root.CanCollide=true
-					if before.hum then before.hum.AutoRotate=false; before.hum.PlatformStand=true end
-					repeat
-						RunService.PreSimulation:Wait()
-						if not current(serial) or liveRoot(plr)~=target or not safePosition(target.Position) or not safePosition(root.Position) then break end
-						if applied and ((target.Position-targetStart).Magnitude>25 or target.AssemblyLinearVelocity.Magnitude>80) then observed=true; break end
-						root.CanCollide=true
-						local delta=target.Position-root.Position
-						local horizontal=Vector3.new(delta.X,0,delta.Z)
-						local direction=horizontal.Magnitude>0.05 and horizontal.Unit or Vector3.new(1,0,0)
-						if not touchOnly then
-							local angle=(os.clock()-started)*16
-							local offset=Vector3.new(math.cos(angle),0,math.sin(angle))*1.4
-							root.CFrame=CFrame.lookAt(target.Position+offset,target.Position)
-							direction=-offset.Unit
-						elseif delta.Magnitude>7 then break end
-						root.AssemblyLinearVelocity=direction*320
-						root.AssemblyAngularVelocity=Vector3.new(0,220,0)
-						applied=true
-						RunService.PostSimulation:Wait()
-						if not current(serial) or liveRoot(plr)~=target then break end
-						if (target.Position-targetStart).Magnitude>25 or target.AssemblyLinearVelocity.Magnitude>80 then observed=true; break end
-					until os.clock()-started>=(touchOnly and 0.15 or 0.65)
+				local moved=false
+				fling.flinging=true
+				voidGuard(true)
+				local oldProps={}
+				for _,part in ipairs(char:GetDescendants()) do
+					if part:IsA("BasePart") then
+						oldProps[part]=part.CustomPhysicalProperties
+						pcall(function() part.CustomPhysicalProperties=PhysicalProperties.new(math.huge,0.3,0.5) end)
+					end
+				end
+				local oldPlatform=hum.PlatformStand
+				local cam=Workspace.CurrentCamera
+				pcall(function() hum.PlatformStand=true end)
+				pcall(function() if cam and thum then cam.CameraSubject=thum end end)
+				local bav=Instance.new("BodyAngularVelocity")
+				bav.Name="SillyHubFling"
+				bav.MaxTorque=Vector3.new(1e9,1e9,1e9)
+				bav.P=1e9
+				bav.AngularVelocity=Vector3.new(0,90000,0)
+				bav.Parent=root
+				local done=false
+				local conn=RunService.Heartbeat:Connect(function()
+					local tr=liveRoot(plr)
+					if not current(serial) or not tr or not root.Parent then done=true return end
+					local off=Vector3.new(math.random(-10,10)/10,0,math.random(-10,10)/10)
+					root.CFrame=CFrame.new(tr.Position+off)
+					root.AssemblyLinearVelocity=Vector3.new(900000,900000,900000)
+					local t=os.clock()-started
+					if t>0.4 and (tr.Position-startPos).Magnitude>150 then moved=true; done=true end
+					if t>3.5 then done=true end
 				end)
+				while not done and not Destroyed do task.wait() end
+				conn:Disconnect()
+				pcall(function() bav:Destroy() end)
+				for part,props in pairs(oldProps) do
+					if part and part.Parent then pcall(function() part.CustomPhysicalProperties=props end) end
+				end
+				pcall(function() hum.PlatformStand=oldPlatform end)
+				pcall(function() if cam then cam.CameraSubject=hum end end)
+				if fling.serial==serial or fling.active==nil then settle(origin) end
+				fling.flinging=false
+				if fling.active==nil then voidGuard(false) end
 				if fling.serial~=serial then return false,"sessão cancelada" end
-				fling.pulseOrigin=nil
-				restore(touchOnly and before or origin)
-				if not ok then return false,tostring(err) end
-				if not applied then return false,"nenhum passo físico executado" end
-				if not observed then return false,"impulso aplicado localmente; deslocamento do alvo não confirmado" end
-				return true,"deslocamento observado (causa não confirmada)"
+				if moved then return true,"alvo arremessado" end
+				return false,"alvo não saiu do lugar em 3,5 s"
 			end
 			local function runFling(key,serial)
 				if key=="touchFling" then
+					-- Touch fling clássico: pico de velocidade entre Heartbeat e Stepped, sem sair do lugar.
+					local movel=0.1
 					while current(serial) do
+						RunService.Heartbeat:Wait()
+						if not current(serial) then break end
 						local root=fling.origin.root
-						for _,plr in ipairs(Players:GetPlayers()) do
-							local other=plr~=LocalPlayer and liveRoot(plr)
-							if other and (other.Position-root.Position).Magnitude<=5 then
-								local ok,reason=pulse(plr,serial,true)
-								if not ok and current(serial) and os.clock()-fling.lastReport>=3 then
-									fling.lastReport=os.clock(); report(plr.Name..": "..reason,false)
-								end
-								break
-							end
-						end
-						task.wait(0.1)
+						local vel=root.AssemblyLinearVelocity
+						root.AssemblyLinearVelocity=vel*10000+Vector3.new(0,10000,0)
+						RunService.RenderStepped:Wait()
+						if root.Parent then root.AssemblyLinearVelocity=vel end
+						RunService.Stepped:Wait()
+						if root.Parent then root.AssemblyLinearVelocity=vel+Vector3.new(0,movel,0); movel=-movel end
 					end
 				else
 					local roleMode=key=="flingMurder" or key=="flingSheriff" or key=="flingHero"
 					if roleMode then
+						pcall(refreshShotData)
 						local t0=os.clock()
 						while current(serial) and #targets(key)==0 and os.clock()-t0<2 do task.wait(0.1) end
 					end
@@ -22323,13 +22371,13 @@ G.onFirstVisit("murder", function()
 								break
 							end
 						end
-						local observed,attempted=0,0
+						local moved,attempted=0,0
 						for _,plr in ipairs(list) do
 							if not current(serial) then break end
 							if matches(plr,key) then
 								attempted=attempted+1
-								local ok,reason=pulse(plr,serial,false)
-								if ok then observed=observed+1 end
+								local ok,reason=flingOne(plr,serial)
+								if ok then moved=moved+1 end
 								if current(serial) and (not fling.continuous or os.clock()-fling.lastReport>=3) then
 									fling.lastReport=os.clock(); report(plr.Name..": "..reason,false)
 								end
@@ -22337,7 +22385,7 @@ G.onFirstVisit("murder", function()
 							task.wait(0.15)
 						end
 						if key~="flingTarget" or not fling.continuous then
-							if current(serial) and attempted>0 and observed==0 then report("deslocamento não confirmado; confira F9",true) end
+							if current(serial) and attempted>0 and moved==0 then report("ninguém foi arremessado; confira F9",true) end
 							break
 						end
 						task.wait(0.35)
@@ -22365,7 +22413,7 @@ G.onFirstVisit("murder", function()
 				local serial=fling.serial
 				G.defer(function()
 					local ok,err=pcall(runFling,key,serial)
-					if not ok then if fling.serial==serial then stopFling() end; warn("[SillyHub / Fling] "..tostring(err)) end
+					if not ok then fling.flinging=false; if fling.serial==serial then stopFling() end; voidGuard(false); warn("[SillyHub / Fling] "..tostring(err)) end
 				end)
 				return true
 			end
@@ -22409,7 +22457,7 @@ G.onFirstVisit("murder", function()
 				refreshRoster(player)
 			end))
 			track(LocalPlayer.CharacterRemoving:Connect(function() if fling.active then stopFling() end end))
-			Ext.mm2FlingDestroy=function() stopFling(); Ext.mm2FlingDestroy=nil end
+			Ext.mm2FlingDestroy=function() fling.flinging=false; stopFling(); voidGuard(false); Ext.mm2FlingDestroy=nil end
 			refreshRoster()
 			flingPanel.Size=UDim2.new(1,-2,0,#specs*(cardH+gap)+selectH)
 		end
