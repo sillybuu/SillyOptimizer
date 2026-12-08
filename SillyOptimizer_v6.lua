@@ -22418,54 +22418,91 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function requestTemplate(skin)
 		skin.usedAt=os.clock()
-		if skin.pending or (skin.displayTemplate and skin.heldTemplate and (skin.displayTemplate.bodySlot or skin.displayTemplate.source=="native" or not skin.displayTemplate.complex and not skin.displayTemplate.grip)) then return end
-		if S.closed or Destroyed then return end
+		if skin.pending or S.closed or Destroyed then return end
+		if skin.displayTemplate and skin.heldTemplate and (skin.displayTemplate.bodySlot or skin.displayTemplate.source=="native" or not skin.displayTemplate.complex and not skin.displayTemplate.grip) then return end
 		local now=os.clock()
 		if skin.nextRetry and now<skin.nextRetry and skin.templateRevision==S.modelRevision then return end
-		skin.pending=true; skin.templateRevision=S.modelRevision
 		local rev=S.modelRevision
-		G.spawn(function()
-			local d,h,t,a,da
-			local ok,err=pcall(function()
-				d,h=observeNative(skin,not skin.displayTemplate or not skin.displayTemplate.bodySlot,not skin.heldTemplate or skin.heldTemplate.eventPreview)
-				if not skin.heldTemplate and not h and capturedHeld[skin.key] then h=fromDump(skin,capturedHeld[skin.key]) end
-				if not skin.displayTemplate and not d and (skin.root or not capturedHeld[skin.key]) then t=fromDump(skin) end
-				if not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge) then
-					skin.assetTried=true; skin.assetRevision=rev; skin.nextAssetRetry=os.clock()+45
-					if not d and skin.displayId and (not skin.displayTemplate or skin.displayTemplate.source~="native" and not skin.displayTemplate.explicitDisplay) then da=fromAsset(skin,true) end
-					if not (skin.displayTemplate or d or t or da) or not (skin.heldTemplate or h) then a=fromAsset(skin) end
-				end
+		skin.pending=true; skin.templateRevision=rev
+		local function current() return not S.closed and not Destroyed and S.catalog[skin.key]==skin and S.modelRevision==rev end
+		local function note(stage,err)
+			local msg=stage..": "..tostring(err)
+			if skin.lastError~=msg then skin.lastError=msg; warn("[SillyHub / Atelier] "..skin.key.." "..msg) end
+		end
+		local function prepare(stage,fn,verifiedLegacy)
+			local ok,t=pcall(fn)
+			if not ok then note(stage,t); return nil end
+			if not t then return nil end
+			if not current() then destroyTemplate(t); return nil end
+			local ready,accepted=pcall(function()
+				-- The original, previously tested legacy meshes need no remote model request.
+				if verifiedLegacy then t.ready=true; return true end
+				return templateReady(t)
 			end)
-			local function validate(candidate)
-				if candidate and (S.closed or Destroyed or S.modelRevision~=rev or not templateReady(candidate)) then destroyTemplate(candidate); return nil end
-				return candidate
+			if not ready or not accepted or not current() then
+				destroyTemplate(t); if not ready then note(stage,accepted) elseif not accepted then note(stage,"asset preload failed") end; return nil
 			end
-			d=validate(d); h=validate(h); t=validate(t); a=validate(a); da=validate(da)
-			if S.closed or Destroyed or S.catalog[skin.key]~=skin or S.modelRevision~=rev then
-				destroyTemplate(d); destroyTemplate(h); destroyTemplate(t); destroyTemplate(a); destroyTemplate(da); skin.pending=false; return
-			end
-			local held=h or skin.heldTemplate or (a and a.grip and a)
-			if held and held.parts[1] and not skin.MeshId then
-				local p=held.parts[1].obj; local mesh=p:IsA("MeshPart") and p or p:FindFirstChildOfClass("SpecialMesh")
+			return t
+		end
+		local function publish(d,h)
+			if not current() then destroyTemplate(d); if h~=d then destroyTemplate(h) end; return end
+			local oldD,oldH=skin.displayTemplate,skin.heldTemplate
+			local newD=d or oldD or h or oldH; local newH=h or oldH
+			skin.displayTemplate=newD; skin.heldTemplate=newH; skin.template=newD or newH
+			if newD~=oldD or newH~=oldH then skin.previewVersion=(skin.previewVersion or 0)+1 end
+			if newH and newH.parts[1] and not skin.MeshId then
+				local p=newH.parts[1].obj; local mesh=p:IsA("MeshPart") and p or p:FindFirstChildOfClass("SpecialMesh")
 				if mesh then skin.MeshId=mesh.MeshId; skin.TextureId=mesh:IsA("MeshPart") and mesh.TextureID or mesh.TextureId end
 			end
-			local display=d or da or skin.displayTemplate or t or (a and (a.displayModel or not a.grip) and a) or held
-			local oldDisplay,oldHeld=skin.displayTemplate,skin.heldTemplate
-			skin.displayTemplate=display; skin.heldTemplate=held; skin.template=display or held
-			if oldDisplay~=display or oldHeld~=held then skin.previewVersion=(skin.previewVersion or 0)+1 end
-			-- Each candidate is disposed at most once; the chosen templates remain owned.
-			local seen={}
-			for _,candidate in pairs({d,h,t,a,da,oldDisplay,oldHeld}) do
-				if candidate~=display and candidate~=held and not seen[candidate] then seen[candidate]=true; destroyTemplate(candidate) end
-			end
-			skin.pending=false; skin.attempted=true; skin.nextRetry=os.clock()+(skin.template and 12 or 6)
-			if not ok then warn("[SillyHub / Weapon Atelier] "..skin.key..": "..tostring(err)) end
+			-- Old templates are no longer needed: existing replicas have their own cloned parts.
+			if oldD and oldD~=newD and oldD~=newH then destroyTemplate(oldD) end
+			if oldH and oldH~=oldD and oldH~=newD and oldH~=newH then destroyTemplate(oldH) end
 			if skin.template then S.cached[skin]=true end
+		end
+		local function verifiedLegacy()
+			local mesh,tex=readAssetId(skin.MeshId),readAssetId(skin.TextureId)
+			return skin.key=="Icewing" and mesh=="3183449780" and tex=="2279588369" or skin.key=="Luger" and mesh=="95356090" and tex=="126534866"
+		end
+		-- Synchronous, non-yielding route for the two tested SpecialMesh seeds.
+		if not skin.displayTemplate and not skin.root and verifiedLegacy() then
+			local t=prepare("legacy",function() return fromDump(skin) end,true)
+			if t then publish(t,nil) end
+		end
+		G.spawn(function()
+			local ok,err=pcall(function()
+				if not current() then return end
+				-- Build local candidates before asking Roblox for additional assets.
+				local h,d
+				if not skin.heldTemplate and capturedHeld[skin.key] then h=prepare("capture",function() return fromDump(skin,capturedHeld[skin.key]) end) end
+				if not skin.displayTemplate and (skin.root or not capturedHeld[skin.key]) then d=prepare("local model",function() return fromDump(skin) end,not skin.root and verifiedLegacy()) end
+				if d or h then publish(d,h) end
+				if not current() then return end
+				-- A valid local template already applies; do not block it on native or asset discovery.
+				local nativeOk,nd,nh=pcall(observeNative,skin,not skin.displayTemplate or not skin.displayTemplate.bodySlot,not skin.heldTemplate or skin.heldTemplate.eventPreview)
+				if nativeOk then
+					if current() then if nd or nh then publish(nd,nh) end else destroyTemplate(nd); if nh~=nd then destroyTemplate(nh) end end
+				else note("native model",nd) end
+				if not current() then return end
+				if (not skin.displayTemplate or not skin.heldTemplate and skin.displayTemplate.complex) and (not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge)) then
+					skin.assetTried=true; skin.assetRevision=rev; skin.nextAssetRetry=os.clock()+45
+					if skin.displayId and (not skin.displayTemplate or not skin.displayTemplate.explicitDisplay and skin.displayTemplate.source~="native") then
+						local t=prepare("display asset",function() return fromAsset(skin,true) end); if t then publish(t,nil) end
+					end
+					if current() and (not skin.displayTemplate or not skin.heldTemplate) then
+						local t=prepare("item asset",function() return fromAsset(skin) end)
+						if t then if t.grip then publish(nil,t) else publish(t,nil) end end
+					end
+				end
+			end)
+			skin.pending=false
+			if not current() then return end
+			skin.attempted=true; skin.nextRetry=os.clock()+(skin.template and 12 or 6)
+			if not ok then note("loader",err) end
 			pruneTemplates()
 		end)
 	end
 	local function restoreReplica(snap)
-		for _,p in ipairs(snap.parts) do p.obj:Destroy() end
+		for _,p in ipairs(snap.parts) do pcall(function() p.obj:Destroy() end) end
 		for obj,base in pairs(snap.hidden) do pcall(function() if obj.Parent and obj.LocalTransparencyModifier==1 then obj.LocalTransparencyModifier=base end end) end
 		for obj,state in pairs(snap.sounds) do pcall(function() if obj.Parent and obj.SoundId==state.applied then obj.SoundId=state.base end end) end
 		for obj,base in pairs(snap.effects or {}) do pcall(function() if obj.Parent and obj.Enabled==false then obj.Enabled=base end end) end
@@ -22473,6 +22510,12 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function restoreAll()
 		for _,snap in pairs(S.original) do restoreReplica(snap) end
 		table.clear(S.original)
+	end
+	local function restoreKind(kind)
+		for anchor,snap in pairs(S.original) do
+			local skin=S.catalog[snap.key]
+			if snap.kind==kind or skin and skin.kind==kind then restoreReplica(snap); S.original[anchor]=nil end
+		end
 	end
 	local function nativeMesh(part)
 		return part:IsA("MeshPart") and part or part:FindFirstChildOfClass("SpecialMesh")
@@ -22593,8 +22636,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 	end
 	local function newReplica(anchor,target)
-		local snap={key=target.skin.key,template=target.template,parts={},hidden={},sounds={},effects={},anchor=anchor,tool=target.tool,grip=target.grip,offset=target.offset,slot=target.slot,approximate=target.approximate}
-		local ok=pcall(function()
+		local snap={key=target.skin.key,kind=target.skin.kind,template=target.template,parts={},hidden={},sounds={},effects={},anchor=anchor,tool=target.tool,grip=target.grip,offset=target.offset,slot=target.slot,approximate=target.approximate}
+		local ok,err=pcall(function()
 			local hasVisible=false
 			for _,entry in ipairs(target.template.parts) do if entry.obj.Transparency<1 then hasVisible=true end end
 			if not hasVisible then error("no visible geometry") end
@@ -22616,7 +22659,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				end
 			end
 		end)
-		if not ok then restoreReplica(snap); return end
+		if not ok then
+			restoreReplica(snap); local msg=tostring(err); if target.skin.replicaError~=msg then target.skin.replicaError=msg; warn("[SillyHub / Atelier] Replica "..target.skin.key..": "..msg) end; return
+		end
+		target.skin.replicaError=nil
 		return snap
 	end
 	local function update()
@@ -22805,7 +22851,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function btn(parent,name,value,fn)
 		local b=make("TextButton",{Name=name,Text=value,TextColor3=C.Text,Font=F.Bold,TextSize=12,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,BorderSizePixel=0,AutoButtonColor=true,Parent=parent},{corner(7),stroke(C.Stroke,1,.4)})
-		if fn then b.Activated:Connect(fn) end
+		if fn then b.Activated:Connect(function(...)
+			local ok,err=pcall(fn,...); if not ok then warn("[SillyHub / Atelier] Button "..name..": "..tostring(err)) end
+		end) end
 		return b
 	end
 	local function paint(b,selected,value)
@@ -22856,11 +22904,11 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for i=#UI.recent,1,-1 do if UI.recent[i]==k then table.remove(UI.recent,i) end end
 		table.insert(UI.recent,1,k); if #UI.recent>32 then table.remove(UI.recent) end
 	end
-	local render,layout,refreshSelection,refreshTiles,statusFor,setEnabled,loadCatalog
+	local render,layout,refreshSelection,refreshTiles,statusFor,setEnabled,loadCatalog,runUpdate
 	local geometry
 	local heading=label(card,"ATELIER  /  COLLECTION",18,C.Text,true)
 	local toggle=btn(card,"Power",L("OFF","OFF"),function() setEnabled(not S.enabled) end)
-	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); setEnabled(false); render(false) end)
+	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); restoreAll(); setEnabled(false); print("[SillyHub / Atelier] Restored all"); render(false) end)
 	local settings=btn(card,"Settings","⋯",function() UI.settings=not UI.settings; UI.filters=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
 	local search=make("TextBox",{Name="SkinSearch",Text=S.query,PlaceholderText=L("Pesquisar skins…","Search skins…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(8),stroke(C.Stroke,1,.35),pad(10,0,10,0)})
 	local filter=btn(card,"Filters",L("Filtros","Filters"),function() UI.filters=not UI.filters; UI.settings=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
@@ -22911,21 +22959,23 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local detailMeta=label(inspector,"",11,C.Sub)
 	local equip=btn(inspector,"Equip",L("Equipar","Equip"),function()
 		local skin=S.catalog[UI.focus or ""]; if not skin then return end
-		S.selected[skin.kind]=skin.key; remember(skin.key); UI.inspectOpen=false; setEnabled(true); render(false)
+		if S.selected[skin.kind]~=skin.key then restoreKind(skin.kind) end
+		S.selected[skin.kind]=skin.key; remember(skin.key); UI.inspectOpen=false
+		print("[SillyHub / Atelier] Equip "..skin.key); setEnabled(true); render(false)
 	end)
 	local favorite=btn(inspector,"Favorite","♡",function()
 		if not validKey(UI.focus) then return end
 		UI.favorites[UI.focus]=not UI.favorites[UI.focus] or nil; render(false)
 	end)
 	local closeDetail=btn(inspector,"CloseDetail","×",function() UI.inspectOpen=false; layout() end)
-	inspector.ZIndex=4; inspector.Active=true
+	inspector.ZIndex=4; inspector.Active=false
 	local equipped=surface(card,"EquippedStrip")
 	local selection={}
 	for _,kind in ipairs(kinds) do
 		local frame=make("Frame",{Name=kind,BackgroundTransparency=1,Parent=equipped})
 		local title=label(frame,kind=="Knife" and L("FACA","KNIFE") or L("ARMA","GUN"),10,accent,true)
 		local name=label(frame,L("Original","Original"),12,C.Text,true)
-		local reset=btn(frame,"Reset","↺",function() S.selected[kind]=nil; statusFor(update()); pruneTemplates(); render(false) end)
+		local reset=btn(frame,"Reset","↺",function() S.selected[kind]=nil; restoreKind(kind); if not next(S.selected) then setEnabled(false) else runUpdate() end; pruneTemplates(); render(false) end)
 		selection[kind]={frame=frame,title=title,name=name,reset=reset}
 	end
 	-- Two image workers, stale-token cancellation, and a bounded cache of resolved URLs.
@@ -23037,7 +23087,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local meta=skin and UI.meta[skin.key] or nil
 		detailMeta.Text=meta and table.concat({meta.year or "",meta.event and (eventLabels[meta.event] or meta.event) or ""},"  "):gsub("^%s+",""):gsub("%s+$","") or ""
 		local active=skin and S.selected[skin.kind]==skin.key
-		equip.Active=skin~=nil; equip.AutoButtonColor=skin~=nil; paint(equip,skin~=nil,active and (S.enabled and L("Equipada","Equipped") or L("Reativar","Enable")) or L("Equipar","Equip"))
+		equip.Active=skin~=nil; equip.AutoButtonColor=skin~=nil; paint(equip,skin~=nil,active and (S.enabled and L("Selecionada","Selected") or L("Reativar","Enable")) or L("Equipar","Equip"))
 		favorite.Active=skin~=nil; paint(favorite,skin and UI.favorites[skin.key],skin and UI.favorites[skin.key] and "♥" or "♡")
 		for _,kind in ipairs(kinds) do local a=selection[kind]; local s=S.catalog[S.selected[kind] or ""]; a.name.Text=s and s.name or L("Original","Original"); a.name.TextColor3=s and (rarityColors[s.rarity] or C.Text) or C.Sub; a.reset.Active=s~=nil; a.reset.TextTransparency=s and 0 or .5 end
 		paint(toggle,S.enabled,S.enabled and "ON" or "OFF")
@@ -23049,7 +23099,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			for _,kind in ipairs(kinds) do
 				local skin=S.catalog[S.selected[kind] or ""]
 				if skin then
-					if skin.pending then msg=L("Carregando modelo…","Loading model…"); break
+					if skin.replicaError then msg=L("Falha na aplicação: ","Apply failed: ")..skin.name; break
+					elseif skin.pending and not skin.template then msg=L("Carregando modelo…","Loading model…"); break
 					elseif skin.attempted and not skin.template then msg=L("Modelo indisponível: ","Model unavailable: ")..skin.name; break
 					elseif skin.template and not skin.heldTemplate and skin.template.complex then msg=L("Encaixe aproximado: ","Approximate fit: ")..skin.name; break
 					elseif skin.template and skin.template.partial then msg=L("Modelo parcial: ","Partial model: ")..skin.name; break end
@@ -23062,10 +23113,19 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if status.Text~=msg then status.Text=msg end
 		status.TextColor3=S.enabled and n>0 and msg==L("Aparência local ativa","Local appearance active") and C.Good or C.Sub
 	end
+	runUpdate=function()
+		local ok,n=pcall(update)
+		if not ok then
+			local msg=tostring(n); if S.updateError~=msg then S.updateError=msg; warn("[SillyHub / Atelier] Update: "..msg) end
+			status.Text=L("Falha de aplicação · veja F9","Apply error · see F9"); status.TextColor3=C.Warn
+			return 0
+		end
+		S.updateError=nil; statusFor(n); return n
+	end
 	setEnabled=function(on)
 		S.enabled=on
 		if not on then restoreAll() end
-		statusFor(update()); pruneTemplates(); refreshSelection()
+		refreshSelection(); runUpdate(); pruneTemplates()
 	end
 	local rank={Unique=1,Chroma=2,Ancient=3,Godly=4,Vintage=5,Legendary=6,Rare=7,Uncommon=8,Common=9}
 	local function filterList()
@@ -23169,6 +23229,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local rows=math.ceil(#UI.list/g.cols); g.canvasH=math.max(g.gridH,rows*(g.tileH+gap)-gap)
 		scroll.CanvasSize=UDim2.new(0,0,g.canvasH/g.gridH,0)
 		inspector.Visible=g.wide or (UI.inspectOpen and UI.focus~=nil); closeDetail.Visible=not g.wide
+		scroll.ScrollingEnabled=g.wide or not inspector.Visible
 		if g.wide then
 			place(inspector,p+g.gridW+gap,y,g.side,g.gridH)
 			local ih=math.max(24,g.gridH-(bh+76)); local imageH=math.min(ih,math.floor(g.side*.85))
@@ -23301,7 +23362,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	track(RunService.Heartbeat:Connect(function(dt)
 		if not S.enabled or S.closed or Destroyed then return end
 		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
-		local ok,n=pcall(update); if ok then statusFor(n) end
+		runUpdate()
 	end))
 	Ext.mm2WeaponSkinDestroy=function()
 		saveNow(); S.closed=true; S.enabled=false; restoreAll()
