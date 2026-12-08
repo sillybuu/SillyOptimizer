@@ -20865,7 +20865,9 @@ Ext.mm2Sheriff = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.da
 	or G.mm2SheriffPreferences(G.SaveData and G.SaveData.mm2Sheriff)
 -- MM2 skin studio: independent cosmetic controller and lazy-loaded catalogue.
 function Ext.buildMM2SkinStudio(panel, accent)
-	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, original={}, catalog={}, rows={}, cached={}, revision=0, modelRevision=0, loaded=false, loading=false, closed=false}
+	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, requested={}, failures={}, original={}, catalog={}, rows={}, cached={}, revision=0, modelRevision=0, loaded=false, loading=false, closed=false}
+	-- Exact inventory whitelist: 171 unique icons matched to Database.Sync.Weapons.
+	local allowed={["AmericaSword"]=true,["Amerilaser"]=true,["AuroraGun"]=true,["AuroraKnife"]=true,["BattleAxe"]=true,["BattleAxe2"]=true,["Bauble"]=true,["BaubleChroma"]=true,["BaubleKnife"]=true,["BaubleKnifeChroma"]=true,["Bioblade"]=true,["Blaster"]=true,["BlizzardChroma"]=true,["Bloom"]=true,["Blossom_G"]=true,["BlueSeer"]=true,["Boneblade"]=true,["BonebladeChroma"]=true,["Candleflame"]=true,["CandleflameChroma"]=true,["Candy"]=true,["Celestial"]=true,["Chill"]=true,["ChromaDarkbringer"]=true,["ChromaLightbringer"]=true,["Clockwork"]=true,["Constellation"]=true,["ConstellationChroma"]=true,["Cookieblade"]=true,["Darkbringer"]=true,["Darkshot"]=true,["Darksword"]=true,["Deathshard"]=true,["DeathshardChroma"]=true,["Eggblade"]=true,["ElderwoodGun"]=true,["ElderwoodKnife"]=true,["ElderwoodKnifeChroma"]=true,["ElderwoodScythe"]=true,["Eternal"]=true,["Eternal2"]=true,["Eternal3"]=true,["Eternal4"]=true,["EternalCane"]=true,["Fang"]=true,["FangChroma"]=true,["Flames"]=true,["Flora"]=true,["FlowerwoodGun"]=true,["FlowerwoodKnife"]=true,["Frostbite"]=true,["Frostsaber"]=true,["Gemstone"]=true,["GemstoneChroma"]=true,["Ghostblade"]=true,["GingerLuger"]=true,["Gingerblade"]=true,["GingerbladeChroma"]=true,["Gingermint_G"]=true,["Gingermint_K"]=true,["Gingermint_KChroma"]=true,["Gingerscope"]=true,["GreenLuger"]=true,["Hallow"]=true,["Hallowgun"]=true,["HallowsBlade"]=true,["Hallowscythe"]=true,["Handsaw"]=true,["Harvester"]=true,["HeartWand"]=true,["HeartWandChroma"]=true,["Heartblade"]=true,["Heat"]=true,["HeatChroma"]=true,["IceDragon"]=true,["IceShard"]=true,["Icebeam"]=true,["Iceblaster"]=true,["Icebreaker"]=true,["Iceflake"]=true,["Icepiercer"]=true,["Icewing"]=true,["Jinglegun"]=true,["Laser"]=true,["LaserChroma"]=true,["Lightbringer"]=true,["Logchopper"]=true,["Luger"]=true,["LugerChroma"]=true,["Lugercane"]=true,["Makeshift"]=true,["Minty"]=true,["Nebula"]=true,["Nightblade"]=true,["NikKnife"]=true,["Ocean_G"]=true,["OrangeSeer"]=true,["Pearl_G"]=true,["Pearl_K"]=true,["Peppermint"]=true,["Phantom2022"]=true,["Pixel"]=true,["Plasmabeam"]=true,["Plasmablade"]=true,["Prismatic"]=true,["Pumpking"]=true,["PurpleSeer"]=true,["Rainbow_G"]=true,["Rainbow_K"]=true,["Raygun"]=true,["RaygunChroma"]=true,["RedLuger"]=true,["RedSeer"]=true,["Sakura_K"]=true,["Saw"]=true,["SawChroma"]=true,["Scythe"]=true,["SeerChroma"]=true,["Shark"]=true,["SharkChroma"]=true,["Slasher"]=true,["SlasherChroma"]=true,["SnowDagger"]=true,["SnowDaggerChroma"]=true,["Snowcannon"]=true,["SnowcannonChroma"]=true,["Snowflake"]=true,["SnowstormChroma"]=true,["Spectre2022"]=true,["Spider"]=true,["Sugar"]=true,["SunsetGun"]=true,["SunsetGunChroma"]=true,["SunsetKnife"]=true,["SunsetKnifeChroma"]=true,["Sweet"]=true,["SweetChroma"]=true,["SwirlyAxe"]=true,["SwirlyBlade"]=true,["SwirlyGun"]=true,["SwirlyGunChroma"]=true,["TheSeer"]=true,["Tides"]=true,["TidesChroma"]=true,["TravelerAxe"]=true,["TravelerGun"]=true,["TravelerGunChroma"]=true,["TreatChroma"]=true,["TreeGun2023"]=true,["TreeGun2023Chroma"]=true,["TreeKnife2023"]=true,["TreeKnife2023Chroma"]=true,["Turkey2023"]=true,["UFOKnife"]=true,["UFOKnifeChroma"]=true,["VampireAxe"]=true,["VampireGun"]=true,["VampireGunChroma"]=true,["VampiresEdge"]=true,["Virtual"]=true,["Watergun"]=true,["WatergunChroma"]=true,["Waves_K"]=true,["WintersEdge"]=true,["WraithGun"]=true,["WraithKnife"]=true,["XenoGun"]=true,["XenoKnife"]=true,["Xmas"]=true,["YellowSeer"]=true,["ZombieBat"]=true}
 	local pt=Prefs.lang~="en"
 	local function L(a,b) return pt and a or b end
 	local kinds={"Knife","Gun"}
@@ -20900,7 +20902,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		record("Elf_G_2023","Elf","Gun","Common","15635569893","79401392","15349698419",v(1.6,1.6,1.6)),
 		record("Pea","Pea","Gun","Common","238545971","79401392","162911948",v(1.5,1.5,1.5)),
 	}
-	for _,skin in ipairs(seed) do if premium[skin.rarity] then S.catalog[skin.key]=skin end end
+	for _,skin in ipairs(seed) do if allowed[skin.key] then S.catalog[skin.key]=skin end end
 	-- Lutosys/opensrc/mm2meshes.lua hierarchical Model, not stale Display records.
 	local function crossbow(key,id,mesh,tex,size,color,material,attach)
 		S.catalog[key]={key=key,name=key,sourceName=key,kind="Gun",rarity="Ancient",itemId=id,image=thumb(id),MeshId=asset(mesh),TextureId=asset(tex),root={class="MeshPart",name="GunDisplay",props={MeshId=asset(mesh),TextureID=asset(tex),Size=size,Color=color,Material=material,Transparency=0,Reflectance=0}},children={{class="Attachment",name="CustomAttachment",props={RelCF=attach}},{class="Beam",name="CustomBeam",props={}}}}
@@ -20936,1030 +20938,177 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	-- Build 1468 snapshot: extracted from the supplied DeepAssets JSON, not a mesh ID list.
 	local snapshot={
-		{key="2015",name="2015",kind="Knife",rarity="Common",itemId="199026945",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=199026945"},
-		{key="8bit",name="8bit",kind="Knife",rarity="Common",itemId="198438554",image="http://www.roblox.com/asset/?id=198453482"},
-		{key="Abduction_K_2025",name="Abduction",kind="Knife",rarity="Uncommon",itemId="107510647616718",image="rbxthumb://type=Asset&w=150&h=150&id=107510647616718"},
-		{key="Abstract",name="Abstract",kind="Knife",rarity="Rare",itemId="365569428",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365569428"},
-		{key="Ace",name="Ace",kind="Gun",rarity="Rare",itemId="238546577",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546577"},
-		{key="Adurite",name="Adurite",kind="Knife",rarity="Uncommon",itemId="196749885",image="http://www.roblox.com/asset/?id=192492943"},
-		{key="AduriteGun",name="Adurite",kind="Gun",rarity="Uncommon",itemId="196752289",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=175668921"},
-		{key="Aid",name="Juice",kind="Gun",rarity="Common",itemId="203807397",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203807397"},
-		{key="Alex",name="Alex",kind="Knife",rarity="Common",itemId="546159020",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=546159020"},
-		{key="Aliens_G_2021",name="Aliens",kind="Gun",rarity="Common",itemId="7800250906",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800250906"},
-		{key="AmericaGun",name="America",kind="Gun",rarity="Classic",itemId="196751752",image="http://www.roblox.com/asset/?id=164676043"},
 		{key="AmericaSword",name="Old Glory",kind="Knife",rarity="Godly",itemId="473570051",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=446047742",angles=v(-1.570796327,2.268928028,1.570796327),positionOffset=v(-0.1,0,0.55)},
 		{key="Amerilaser",name="Amerilaser",kind="Gun",rarity="Godly",itemId="446050753",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=446050753",angles=v(-2.181661565,0,0)},
-		{key="Apoc_G_2022",name="Apocalypse",kind="Gun",rarity="Common",itemId="11255501940",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255501940"},
-		{key="Apoc_K_2022",name="Apocalypse",kind="Knife",rarity="Common",itemId="11254172968",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254172968"},
-		{key="Aqua",name="Aqua",kind="Knife",rarity="Common",itemId="315501208",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501208"},
-		{key="Aquarium_G_2025",name="Aquarium",kind="Gun",rarity="Legendary",itemId="129460052425837",image="rbxthumb://type=Asset&w=150&h=150&id=129460052425837"},
-		{key="Aquarium_K_2025",name="Aquarium",kind="Knife",rarity="Legendary",itemId="80900354672590",image="rbxthumb://type=Asset&w=150&h=150&id=80900354672590"},
-		{key="Arctic_G_2022",name="Arctic",kind="Gun",rarity="Legendary",itemId="11834443783",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834443783"},
-		{key="Arctic_K_2022",name="Arctic",kind="Knife",rarity="Legendary",itemId="11834401547",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834401547"},
-		{key="Asteroid",name="Asteroid",kind="Gun",rarity="Common",itemId="476599365",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=476599365"},
 		{key="AuroraGun",name="Borealis",kind="Gun",rarity="Godly",itemId="108635848059846",image="rbxthumb://type=Asset&w=150&h=150&id=108635848059846"},
 		{key="AuroraKnife",name="Australis",kind="Knife",rarity="Godly",itemId="101343256002049",image="rbxthumb://type=Asset&w=150&h=150&id=101343256002049"},
-		{key="Aurora_G_2019",name="Aurora",kind="Gun",rarity="Rare",itemId="4534875165",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534875165"},
-		{key="Aurora_G_2021",name="Aurora",kind="Gun",rarity="Legendary",itemId="8304766165",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304766165"},
-		{key="Aurora_K_2019",name="Aurora",kind="Knife",rarity="Rare",itemId="4534860689",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534860689"},
-		{key="Aurora_K_2021",name="Aurora",kind="Knife",rarity="Legendary",itemId="8304750877",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304750877"},
-		{key="Bacon",name="Bacon",kind="Gun",rarity="Rare",itemId="238546467",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546467"},
-		{key="Bats",name="Bats",kind="Knife",rarity="Rare",itemId="531873625",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873625"},
-		{key="BatsG",name="Bats",kind="Gun",rarity="Common",itemId="2513741174",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513741174"},
-		{key="BatsK",name="Bats",kind="Knife",rarity="Common",itemId="2513732731",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513732731"},
-		{key="Bats_G_2024",name="Bats",kind="Gun",rarity="Common",itemId="71258273720666",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=71258273720666"},
-		{key="Bats_K_2020",name="Bats",kind="Knife",rarity="Common",itemId="5930729222",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5930729222"},
-		{key="Bats_K_2024",name="Bats",kind="Knife",rarity="Common",itemId="104747488009018",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=104747488009018"},
-		{key="Bats_K_2025",name="Cats",kind="Knife",rarity="Common",itemId="140366567839959",image="rbxthumb://type=Asset&w=150&h=150&id=140366567839959"},
-		{key="Bats_K_2026",name="Bats",kind="Knife",rarity="Uncommon",itemId="97796748868270",image="rbxthumb://type=Asset&w=150&h=150&id=97796748868270"},
 		{key="BattleAxe",name="BattleAxe",kind="Knife",rarity="Godly",itemId="1133237368",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133237368"},
 		{key="BattleAxe2",name="BattleAxe II",kind="Knife",rarity="Godly",itemId="2513535503",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513535503"},
-		{key="Batwing",name="Glitch1",kind="Knife",rarity="Common",itemId="196751515",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=196751515"},
 		{key="Bauble",name="Bauble",kind="Gun",rarity="Godly",itemId="84481559639371",image="rbxthumb://type=Asset&w=150&h=150&id=84481559639371"},
 		{key="BaubleChroma",name="Bauble",kind="Gun",rarity="Godly",itemId="84481559639371",image="rbxthumb://type=Asset&w=150&h=150&id=137938731902685",chroma=true},
 		{key="BaubleKnife",name="Ornament",kind="Knife",rarity="Godly",itemId="111092946728824",image="rbxthumb://type=Asset&w=150&h=150&id=111092946728824"},
 		{key="BaubleKnifeChroma",name="Ornament",kind="Knife",rarity="Godly",itemId="111092946728824",image="rbxassetid://74528014775455",chroma=true},
-		{key="Beach_K_2023",name="Beach",kind="Knife",rarity="Legendary",itemId="13944135892",image="rbxassetid://13944136198"},
-		{key="Beachy",name="Beachy",kind="Knife",rarity="Godly",itemId="120888453565511",image="rbxthumb://type=Asset&w=150&h=150&id=120888453565511"},
-		{key="BeachyChroma",name="Beachy",kind="Knife",rarity="Godly",itemId="120888453565511",image="rbxassetid://111734394956319",chroma=true},
-		{key="Bells_K_2023",name="Bells",kind="Knife",rarity="Common",itemId="15635570486",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635570486"},
-		{key="BigKill",name="Big Kill",kind="Gun",rarity="Common",itemId="196752330",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=162669041"},
-		{key="Bio_K_2023",name="Bio",kind="Knife",rarity="Rare",itemId="12965298174",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965298174"},
 		{key="Bioblade",name="Bioblade",kind="Knife",rarity="Godly",itemId="4751539262",image="http://www.roblox.com/asset/?id=4751540097",positionOffset=v(-0.1,-0.2,0.6)},
-		{key="Biogun",name="Biogun",kind="Gun",rarity="Uncommon",itemId="4659627458",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659627458"},
-		{key="Bit",name="Bit",kind="Gun",rarity="Common",itemId="238549030",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238549030"},
 		{key="Blaster",name="Blaster",kind="Gun",rarity="Godly",itemId="386277381",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=386277381",angles=v(4.01425728,0,0)},
-		{key="Bleached",name="Bleached",kind="Knife",rarity="Common",itemId="315500879",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315500879"},
-		{key="Bleed",name="Rupture",kind="Gun",rarity="Legendary",itemId="315100702",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315100702"},
-		{key="Blizzard",name="Blizzard",kind="Gun",rarity="Godly",itemId="88928894807422",image="rbxthumb://type=Asset&w=150&h=150&id=88928894807422"},
 		{key="BlizzardChroma",name="Blizzard",kind="Gun",rarity="Godly",itemId="88928894807422",image="rbxassetid://139495852635932",chroma=true},
-		{key="BloodKnife",name="Blood",kind="Knife",rarity="Classic",itemId="473573464",image="http://www.roblox.com/asset/?id=144307188"},
 		{key="Bloom",name="Bloom",kind="Knife",rarity="Godly",itemId="128553215441980",image="rbxassetid://132419834610569"},
-		{key="Blossom",name="Blossom",kind="Knife",rarity="Common",itemId="363150561",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=363150561"},
 		{key="Blossom_G",name="Blossom",kind="Gun",rarity="Godly",itemId="12339377105",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339377105"},
-		{key="Blossom_K_2026",name="Blossom",kind="Knife",rarity="Uncommon",itemId="110160120309916",image="rbxthumb://type=Asset&w=150&h=150&id=110160120309916"},
-		{key="BlueCamo_K_2022",name="Survivor Camo",kind="Knife",rarity="Common",itemId="11254146743",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254146743"},
-		{key="BlueCandy",name="Blue Candy",kind="Knife",rarity="Unique",itemId="1489495701",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1489495701"},
-		{key="BlueHarvester",name="Blue Harvester",kind="Gun",rarity="Unique",itemId="8194219645",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8194219645",angles=v(0.6108652382,3.141592654,1.570796327)},
 		{key="BlueSeer",name="Blue Seer",kind="Knife",rarity="Godly",itemId="3184125087",image="rbxassetid://3184139996"},
-		{key="BlueSugar",name="Blue Sugar",kind="Gun",rarity="Unique",itemId="3215262120",image="rbxassetid://3215355152",angles=v(4.188790205,0,3.141592654)},
-		{key="BlueVampiresEdge",name="Blue Vamp's Edge",kind="Knife",rarity="Unique",itemId="6084854835",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12253491988"},
-		{key="Bluesteel",name="Bluesteel",kind="Knife",rarity="Uncommon",itemId="196750197",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=159947939"},
-		{key="BluesteelGun",name="Bluesteel",kind="Gun",rarity="Uncommon",itemId="196752379",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=162668203"},
-		{key="Bombs_G_2026",name="Bombs",kind="Gun",rarity="Common",itemId="87044885626913",image="rbxthumb://type=Asset&w=150&h=150&id=87044885626913"},
 		{key="Boneblade",name="Boneblade",kind="Knife",rarity="Godly",itemId="2513505477",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513505477"},
 		{key="BonebladeChroma",name="Boneblade",kind="Knife",rarity="Godly",itemId="2513598419",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513597845",chroma=true},
-		{key="Bones",name="Bones",kind="Knife",rarity="Common",itemId="531873816",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873816"},
-		{key="Bones2019",name="Bones",kind="Gun",rarity="Uncommon",itemId="4210926347",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210926347"},
-		{key="Bones_K_2020",name="Bones",kind="Knife",rarity="Rare",itemId="5872492951",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5872492951"},
-		{key="Bones_K_2022",name="Boney",kind="Knife",rarity="Common",itemId="11254152435",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254152435"},
-		{key="Bones_K_2024",name="Bones",kind="Knife",rarity="Uncommon",itemId="76461209737867",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=76461209737867"},
-		{key="Borders",name="Borders",kind="Knife",rarity="Common",itemId="198434881",image="http://www.roblox.com/asset/?id=198453499"},
-		{key="Brains",name="Brains",kind="Knife",rarity="Common",itemId="531873956",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873956"},
-		{key="Brains2019",name="Brains",kind="Knife",rarity="Uncommon",itemId="4210929184",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210929184"},
-		{key="Brains_G_2022",name="Brains",kind="Gun",rarity="Uncommon",itemId="11284145298",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11284145298"},
-		{key="Bramble_G_2026",name="Bramble",kind="Gun",rarity="Common",itemId="100301080549948",image="rbxthumb://type=Asset&w=150&h=150&id=100301080549948"},
-		{key="Branches",name="Branches",kind="Knife",rarity="Uncommon",itemId="4210943691",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210943691"},
-		{key="Brew_K_2026",name="Brew",kind="Knife",rarity="Uncommon",itemId="122819917596476",image="rbxthumb://type=Asset&w=150&h=150&id=122819917596476"},
-		{key="Broken_K_2023",name="Broken",kind="Knife",rarity="Legendary",itemId="12339323856",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339323856"},
-		{key="BronzeCandy",name="Bronze Candy",kind="Knife",rarity="Unique",itemId="1520189487",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1520189487"},
-		{key="BronzeHallow",name="Bronze Hallow",kind="Knife",rarity="Unique",itemId="2511342846",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2511342846"},
-		{key="BronzeHarvester",name="Bronze Harvester",kind="Gun",rarity="Unique",itemId="8194221072",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8194221072",angles=v(0.6108652382,3.141592654,1.570796327)},
-		{key="BronzeIceblaster",name="Bronze Iceblaster",kind="Gun",rarity="Unique",itemId="6404167442",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404167442"},
-		{key="BronzeIcebreaker",name="Bronze Icebreaker",kind="Knife",rarity="Unique",itemId="6404127119",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404127119"},
-		{key="BronzeSugar",name="Bronze Sugar",kind="Gun",rarity="Unique",itemId="3215261913",image="rbxassetid://3215355397",angles=v(4.188790205,0,3.141592654)},
-		{key="BronzeVampiresEdge",name="Bronze Vamp's Edge",kind="Knife",rarity="Unique",itemId="6084842077",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12253493272"},
-		{key="Brush",name="Brush",kind="Knife",rarity="Uncommon",itemId="365568602",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365568602"},
-		{key="Bubbles_K_2026",name="Bubbles",kind="Knife",rarity="Legendary",itemId="138388933477235",image="rbxthumb://type=Asset&w=150&h=150&id=138388933477235"},
-		{key="Bullets_K_2026",name="Bullets",kind="Knife",rarity="Common",itemId="135993253228227",image="rbxthumb://type=Asset&w=150&h=150&id=135993253228227"},
-		{key="Bunnies_K_2025",name="Bunnies",kind="Knife",rarity="Legendary",itemId="90549252812333",image="rbxthumb://type=Asset&w=150&h=150&id=90549252812333"},
-		{key="Bunny",name="Bunny",kind="Knife",rarity="Common",itemId="387874365",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=387874365"},
-		{key="Butterflies_G_2025",name="Butterflies",kind="Gun",rarity="Rare",itemId="135662872427976",image="rbxthumb://type=Asset&w=150&h=150&id=135662872427976"},
-		{key="Camo",name="Camo",kind="Gun",rarity="Uncommon",itemId="196752456",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=160024789"},
-		{key="CamoKnife",name="Camo",kind="Knife",rarity="Uncommon",itemId="3183606225",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183606225"},
-		{key="Candied_G_2022",name="Candied",kind="Gun",rarity="Common",itemId="11834435627",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834435627"},
-		{key="Candied_K_2022",name="Candied",kind="Knife",rarity="Common",itemId="11834384755",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834384755"},
-		{key="Candle_K_2020",name="Candle",kind="Knife",rarity="Common",itemId="5872491708",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5872491708"},
 		{key="Candleflame",name="Candleflame",kind="Knife",rarity="Godly",itemId="7805833970",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7805833970"},
 		{key="CandleflameChroma",name="Candleflame",kind="Knife",rarity="Godly",itemId="7806121918",image="http://www.roblox.com/asset/?id=7806149582",chroma=true},
-		{key="Candleflame_G_2024",name="Candleflame",kind="Gun",rarity="Rare",itemId="90595111293037",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=90595111293037"},
-		{key="Candles_K_2024",name="Candles",kind="Knife",rarity="Common",itemId="133654810681274",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=133654810681274"},
 		{key="Candy",name="Candy",kind="Knife",rarity="Godly",itemId="332021011",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332021011"},
-		{key="CandyCorn",name="CandyCorn",kind="Knife",rarity="Common",itemId="1133337797",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133337797"},
-		{key="CandyCorn2019",name="Candy Corn",kind="Knife",rarity="Common",itemId="4210934082",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210934082"},
-		{key="CandyCorn_G_2020",name="Candy Corn",kind="Gun",rarity="Common",itemId="5866454590",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866454590"},
-		{key="CandyCorn_G_2022",name="Candy Corn",kind="Gun",rarity="Common",itemId="11255558166",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255558166"},
-		{key="CandyCorn_G_2024",name="Candy Corn",kind="Gun",rarity="Common",itemId="117473869340749",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=117473869340749"},
-		{key="CandyCorn_G_2025",name="Candy Corn",kind="Gun",rarity="Common",itemId="129781304866793",image="rbxthumb://type=Asset&w=150&h=150&id=129781304866793"},
-		{key="CandyCorn_G_2026",name="CandyCorn",kind="Gun",rarity="Common",itemId="129860191945341",image="rbxthumb://type=Asset&w=150&h=150&id=129860191945341"},
-		{key="CandyCorn_K_2020",name="Candy Corn",kind="Knife",rarity="Common",itemId="5866435364",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866435364"},
-		{key="CandyCorn_K_2022",name="Candy Corn",kind="Knife",rarity="Common",itemId="11254057417",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254057417"},
-		{key="CandyCorn_K_2024",name="Candy Corn",kind="Knife",rarity="Common",itemId="115093067149752",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=115093067149752"},
-		{key="CandyCorn_K_2025",name="Candy Corn",kind="Knife",rarity="Common",itemId="86405207895194",image="rbxthumb://type=Asset&w=150&h=150&id=86405207895194"},
-		{key="CandyCorn_K_2026",name="Candy Corn",kind="Knife",rarity="Common",itemId="76239234099948",image="rbxthumb://type=Asset&w=150&h=150&id=76239234099948"},
-		{key="CandySwirl_G_2019",name="Candy Swirl",kind="Gun",rarity="Rare",itemId="4534874602",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534874602"},
-		{key="CandySwirl_K_2019",name="Candy Swirl",kind="Knife",rarity="Rare",itemId="4534860226",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534860226"},
-		{key="Cane",name="Cane",kind="Knife",rarity="Rare",itemId="331140746",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331140746"},
-		{key="CaneGun",name="Cane",kind="Gun",rarity="Rare",itemId="332497187",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497187"},
-		{key="Cane_G_2018",name="Cane",kind="Gun",rarity="Rare",itemId="2669785546",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669785546"},
-		{key="Cane_G_2021",name="Cane",kind="Gun",rarity="Common",itemId="8304768700",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304768700"},
-		{key="Cane_K_2018",name="Cane",kind="Knife",rarity="Rare",itemId="2669638508",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669638508"},
-		{key="Cane_K_2021",name="Cane",kind="Knife",rarity="Common",itemId="8304750295",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304750295"},
-		{key="Canes_G_2023",name="Canes",kind="Gun",rarity="Uncommon",itemId="15635558982",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635558982"},
-		{key="Canes_K_2023",name="Canes",kind="Knife",rarity="Uncommon",itemId="15635574962",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635574962"},
-		{key="Cardboard",name="Cardboard",kind="Knife",rarity="Common",itemId="235366729",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366729"},
-		{key="Carrot",name="Carrot",kind="Knife",rarity="Common",itemId="387874071",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=387874071"},
-		{key="Carrot_G_2024",name="Carrot",kind="Gun",rarity="Uncommon",itemId="16960082652",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16960082652"},
-		{key="Carrot_K_2023",name="Carrot",kind="Knife",rarity="Uncommon",itemId="12965307410",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965307410"},
-		{key="Carrot_K_2024",name="Carrot",kind="Knife",rarity="Uncommon",itemId="16959771850",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16959771850"},
-		{key="Carrots_K_2025",name="Carrots",kind="Knife",rarity="Common",itemId="76914260444878",image="rbxthumb://type=Asset&w=150&h=150&id=76914260444878"},
-		{key="Carved_G_2020",name="Carved",kind="Gun",rarity="Common",itemId="5866457985",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866457985"},
-		{key="Carved_K_2020",name="Carved",kind="Knife",rarity="Common",itemId="5866436906",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866436906"},
-		{key="Cat_G_2021",name="Cat",kind="Gun",rarity="Common",itemId="7800253444",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800253444"},
-		{key="Catseye_G_2026",name="Catseye",kind="Gun",rarity="Rare",itemId="76987905535653",image="rbxthumb://type=Asset&w=150&h=150&id=76987905535653"},
-		{key="Catseye_K_2026",name="Catseye",kind="Knife",rarity="Rare",itemId="139022213069738",image="rbxthumb://type=Asset&w=150&h=150&id=139022213069738"},
-		{key="Caution",name="Caution",kind="Gun",rarity="Uncommon",itemId="238546422",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546422"},
-		{key="Cavern_G_2019",name="Cavern",kind="Gun",rarity="Legendary",itemId="4534875511",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534875511"},
-		{key="Cavern_K_2019",name="Cavern",kind="Knife",rarity="Legendary",itemId="4534861110",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534861110"},
 		{key="Celestial",name="Celestial",kind="Knife",rarity="Ancient",itemId="136673966529736",image="rbxthumb://type=Asset&w=150&h=150&id=136673966529736"},
-		{key="Celestial_Bronze",name="Bronze Celestial",kind="Knife",rarity="Unique",itemId="119399643874968",image="rbxthumb://type=Asset&w=150&h=150&id=119399643874968"},
-		{key="Celestial_Gold",name="Gold Celestial",kind="Knife",rarity="Unique",itemId="104229967982042",image="rbxthumb://type=Asset&w=150&h=150&id=104229967982042"},
-		{key="Celestial_Red",name="Red Celestial",kind="Knife",rarity="Unique",itemId="119157529694972",image="rbxthumb://type=Asset&w=150&h=150&id=119157529694972"},
-		{key="Celestial_Silver",name="Silver Celestial",kind="Knife",rarity="Unique",itemId="90241292303974",image="rbxthumb://type=Asset&w=150&h=150&id=90241292303974"},
-		{key="Checker",name="Checker",kind="Knife",rarity="Uncommon",itemId="198443382",image="http://www.roblox.com/asset/?id=198461230"},
-		{key="Cheddar",name="Cheddar",kind="Gun",rarity="Uncommon",itemId="203808317",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203808317"},
-		{key="Cheesy",name="Cheesy",kind="Knife",rarity="Uncommon",itemId="198440101",image="http://www.roblox.com/asset/?id=198455898"},
-		{key="Cherries_G_2026",name="Cherries",kind="Gun",rarity="Common",itemId="96164363513384",image="rbxthumb://type=Asset&w=150&h=150&id=96164363513384"},
-		{key="Cherry",name="Cherry",kind="Knife",rarity="Common",itemId="6711852603",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6711852603"},
-		{key="Chick_K_2025",name="Chick",kind="Knife",rarity="Common",itemId="116361515042274",image="rbxthumb://type=Asset&w=150&h=150&id=116361515042274"},
 		{key="Chill",name="Chill",kind="Knife",rarity="Godly",itemId="332022166",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332022166"},
-		{key="Chips",name="Blue",kind="Knife",rarity="Uncommon",itemId="473626317",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626317"},
-		{key="Choco",name="Choco",kind="Knife",rarity="Common",itemId="387874991",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=387874991"},
 		{key="ChromaDarkbringer",name="Darkbringer",kind="Gun",rarity="Godly",itemId="4751501078",image="http://www.roblox.com/asset/?id=4751507011",angles=v(3.752457892,0,0),chroma=true},
 		{key="ChromaLightbringer",name="Lightbringer",kind="Gun",rarity="Godly",itemId="4751500761",image="http://www.roblox.com/asset/?id=4751507078",angles=v(3.752457892,0,0),chroma=true},
-		{key="Chromatic_G_2023",name="Chromatic",kind="Gun",rarity="Legendary",itemId="12965339774",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965339774"},
-		{key="Chromatic_K_2023",name="Chromatic",kind="Knife",rarity="Legendary",itemId="12965304445",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965304445"},
-		{key="Circuit",name="Circuit",kind="Knife",rarity="Uncommon",itemId="235366945",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366945"},
-		{key="Clan",name="Clan",kind="Knife",rarity="Common",itemId="235366460",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366460"},
 		{key="Clockwork",name="Clockwork",kind="Knife",rarity="Godly",itemId="473570519",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=360609441"},
-		{key="Clown",name="Clown",kind="Knife",rarity="Common",itemId="315501118",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501118"},
-		{key="Clown_G",name="Clown",kind="Gun",rarity="Common",itemId="4659627976",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659627976"},
-		{key="Clown_G_2024",name="Clown",kind="Gun",rarity="Uncommon",itemId="71982363966070",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=71982363966070"},
-		{key="Clownfish_G_2024",name="Clownfish",kind="Gun",rarity="Common",itemId="18322197952",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322197952"},
-		{key="Clownfish_K_2024",name="Clownfish",kind="Knife",rarity="Common",itemId="18322183619",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322183619"},
-		{key="Coal",name="Coal",kind="Knife",rarity="Common",itemId="1268699677",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268699677"},
-		{key="Coal_G_2018",name="Coal",kind="Gun",rarity="Common",itemId="2669784920",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669784920"},
-		{key="Coal_G_2021",name="Coal",kind="Gun",rarity="Common",itemId="8304769409",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304769409"},
-		{key="Coal_G_2022",name="Coal",kind="Gun",rarity="Common",itemId="11834434264",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834434264"},
-		{key="Coal_K_2018",name="Coal",kind="Knife",rarity="Common",itemId="2669638285",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669638285"},
-		{key="Coal_K_2021",name="Coal",kind="Knife",rarity="Common",itemId="8304751659",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304751659"},
-		{key="Coal_K_2022",name="Coal",kind="Knife",rarity="Common",itemId="11834390120",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834390120"},
-		{key="Coconut_K_2025",name="Coconut",kind="Knife",rarity="Common",itemId="75237025203058",image="rbxthumb://type=Asset&w=150&h=150&id=75237025203058"},
-		{key="Cola",name="Soda",kind="Gun",rarity="Uncommon",itemId="238546400",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546400"},
-		{key="Cold",name="Cold",kind="Gun",rarity="Common",itemId="196752499",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=161309889"},
-		{key="Combat",name="Combat",kind="Knife",rarity="Common",itemId="3183604570",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183604570"},
-		{key="Combat2",name="Combat II",kind="Knife",rarity="Common",itemId="4972196241",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4972196241"},
 		{key="Constellation",name="Constellation",kind="Gun",rarity="Godly",itemId="114197436469014",image="rbxthumb://type=Asset&w=150&h=150&id=114197436469014"},
 		{key="ConstellationChroma",name="Constellation",kind="Gun",rarity="Godly",itemId="114197436469014",image="rbxthumb://type=Asset&w=150&h=150&id=98517109155878",chroma=true},
-		{key="Constellation_Bronze",name="Bronze Constellation",kind="Gun",rarity="Unique",itemId="112811587103866",image="rbxthumb://type=Asset&w=150&h=150&id=112811587103866"},
-		{key="Constellation_G_2024",name="Nightsky",kind="Gun",rarity="Legendary",itemId="94311965719769",image="rbxthumb://type=Asset&w=150&h=150&id=94311965719769"},
-		{key="Constellation_Gold",name="Gold Constellation",kind="Gun",rarity="Unique",itemId="132975248521820",image="rbxthumb://type=Asset&w=150&h=150&id=132975248521820"},
-		{key="Constellation_K_2024",name="Nightstar",kind="Knife",rarity="Legendary",itemId="113979322866878",image="rbxthumb://type=Asset&w=150&h=150&id=113979322866878"},
-		{key="Constellation_Red",name="Red Constellation",kind="Gun",rarity="Unique",itemId="85766514163212",image="rbxthumb://type=Asset&w=150&h=150&id=85766514163212"},
-		{key="Constellation_Silver",name="Silver Constellation",kind="Gun",rarity="Unique",itemId="100747436297625",image="rbxthumb://type=Asset&w=150&h=150&id=100747436297625"},
-		{key="Cookie_G_2021",name="Cookie",kind="Gun",rarity="Uncommon",itemId="8304771148",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304771148"},
-		{key="Cookie_K_2021",name="Cookie",kind="Knife",rarity="Uncommon",itemId="8304752586",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304752586"},
 		{key="Cookieblade",name="Cookieblade",kind="Knife",rarity="Godly",itemId="6125733703",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121574620"},
-		{key="Copper",name="Copper",kind="Knife",rarity="Common",itemId="3183605392",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183605392"},
-		{key="Corl",name="Corl",kind="Knife",rarity="Common",itemId="546161858",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=546161858"},
-		{key="CottonCandy",name="Cotton Candy",kind="Knife",rarity="Legendary",itemId="435933179",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=435933179"},
-		{key="Cowboy_K_2026",name="Cowboy",kind="Knife",rarity="Rare",itemId="137905346768007",image="rbxthumb://type=Asset&w=150&h=150&id=137905346768007"},
-		{key="Cracks_G_2021",name="Cracks",kind="Gun",rarity="Common",itemId="7800254737",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800254737"},
-		{key="Cracks_K_2021",name="Cracks",kind="Knife",rarity="Common",itemId="7800224981",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800224981"},
-		{key="Cupid_K_2026",name="Cupid",kind="Knife",rarity="Legendary",itemId="123955324398353",image="rbxthumb://type=Asset&w=150&h=150&id=123955324398353"},
-		{key="Cursed_G_2024",name="Cursed",kind="Gun",rarity="Legendary",itemId="122855768693454",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=122855768693454"},
-		{key="Cursed_K_2024",name="Cursed",kind="Knife",rarity="Legendary",itemId="132565936309463",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=132565936309463"},
-		{key="Damp",name="Damp",kind="Knife",rarity="Rare",itemId="198443956",image="http://www.roblox.com/asset/?id=198461253"},
-		{key="Dark_G_2023",name="Darkgun",kind="Gun",rarity="Rare",itemId="15091406343",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091406343"},
-		{key="Dark_K_2023",name="Darkknife",kind="Knife",rarity="Rare",itemId="15091343579",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091343579"},
 		{key="Darkbringer",name="Darkbringer",kind="Gun",rarity="Godly",itemId="4749071819",image="http://www.roblox.com/asset/?id=4751387674",angles=v(3.752457892,0,0)},
-		{key="Darkness_G_2022",name="Darkness",kind="Gun",rarity="Common",itemId="11255507374",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255507374"},
-		{key="Darkness_K_2022",name="Darkness",kind="Knife",rarity="Common",itemId="11254081561",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254081561"},
 		{key="Darkshot",name="Darkshot",kind="Gun",rarity="Godly",itemId="15080280688",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15080280688"},
 		{key="Darksword",name="Darksword",kind="Knife",rarity="Godly",itemId="15080267070",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15080267070"},
-		{key="Dartbringer",name="Dartbringer",kind="Gun",rarity="Unique",itemId="8626617523",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8626617523",angles=v(-2.181661565,0,0)},
 		{key="Deathshard",name="Deathshard",kind="Knife",rarity="Godly",itemId="196750305",image="rbxassetid://3175017717",angles=v(0,0,0.7853981634)},
 		{key="DeathshardChroma",name="Deathshard",kind="Knife",rarity="Godly",itemId="3187390667",image="rbxassetid://3187397317",angles=v(0,0,0.7853981634),chroma=true},
-		{key="Decorated_K_2025",name="Decorated",kind="Knife",rarity="Uncommon",itemId="124860763249593",image="rbxthumb://type=Asset&w=150&h=150&id=124860763249593"},
-		{key="DeepSea",name="Deep Sea",kind="Knife",rarity="Rare",itemId="4659634072",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659634072"},
-		{key="DefaultGun",name="Default Gun",kind="Gun",rarity="Common",itemId="196751820",image="http://www.roblox.com/asset/?id=197518111"},
-		{key="DefaultKnife",name="Default Knife",kind="Knife",rarity="Common",itemId="196750384",image="rbxassetid://584555920"},
-		{key="Denis",name="Denis",kind="Knife",rarity="Common",itemId="546161062",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=546161062"},
-		{key="Dew",name="Black",kind="Knife",rarity="Rare",itemId="473626646",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626646"},
-		{key="Disint",name="Laser",kind="Gun",rarity="Classic",itemId="196751943",image="http://www.roblox.com/asset/?id=54798135"},
-		{key="Doge",name="Doge",kind="Knife",rarity="Uncommon",itemId="235371276",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235371276"},
-		{key="Dolphins_K_2025",name="Dolphins",kind="Knife",rarity="Common",itemId="133219566412887",image="rbxthumb://type=Asset&w=150&h=150&id=133219566412887"},
-		{key="Donut",name="Donut",kind="Knife",rarity="Uncommon",itemId="235366815",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366815"},
-		{key="Doritos",name="Purple",kind="Knife",rarity="Rare",itemId="473626740",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626740"},
-		{key="Drool_G_2026",name="Drool",kind="Gun",rarity="Uncommon",itemId="127882805300276",image="rbxthumb://type=Asset&w=150&h=150&id=127882805300276"},
-		{key="Drool_K_2026",name="Drool",kind="Knife",rarity="Uncommon",itemId="98538217869001",image="rbxthumb://type=Asset&w=150&h=150&id=98538217869001"},
-		{key="Duckies_G_2026",name="Duckies",kind="Gun",rarity="Common",itemId="124567820488562",image="rbxthumb://type=Asset&w=150&h=150&id=124567820488562"},
-		{key="Dungeon",name="Dungeon",kind="Knife",rarity="Rare",itemId="4210920512",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210920512"},
-		{key="Eclipse_K_2023",name="Eclipse",kind="Knife",rarity="Uncommon",itemId="15091404278",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091404278"},
-		{key="Eco",name="Eco",kind="Knife",rarity="Common",itemId="365567889",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365567889"},
-		{key="Ecto",name="Ecto",kind="Knife",rarity="Common",itemId="1133331679",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133331679"},
 		{key="Eggblade",name="Eggblade",kind="Knife",rarity="Godly",itemId="6607277825",image="http://www.roblox.com/asset/?id=6607512359"},
-		{key="Eggs",name="Egg",kind="Knife",rarity="Common",itemId="387875405",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=387875405"},
 		{key="ElderwoodGun",name="Elderwood Revolver",kind="Gun",rarity="Godly",itemId="4211142894",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468571736",angles=v(2.792526803,1.570796327,0.7853981634)},
-		{key="ElderwoodGunBlue",name="Blue Elderwood",kind="Gun",rarity="Unique",itemId="4468574885",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468574885",angles=v(2.792526803,1.570796327,0.7853981634)},
-		{key="ElderwoodGunBronze",name="Bronze Elderwood",kind="Gun",rarity="Unique",itemId="4468585407",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468585407",angles=v(2.792526803,1.570796327,0.7853981634)},
-		{key="ElderwoodGunGold",name="Gold Elderwood",kind="Gun",rarity="Unique",itemId="4468584345",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468584345",angles=v(2.792526803,1.570796327,0.7853981634)},
-		{key="ElderwoodGunSilver",name="Silver Elderwood",kind="Gun",rarity="Unique",itemId="4468583758",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468583758",angles=v(2.792526803,1.570796327,0.7853981634)},
 		{key="ElderwoodKnife",name="Elderwood Blade",kind="Knife",rarity="Godly",itemId="11262771067",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254879631"},
-		{key="ElderwoodKnifeBlue",name="Blue Elderwood",kind="Knife",rarity="Unique",itemId="11505913287",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11505913287"},
-		{key="ElderwoodKnifeBronze",name="Bronze Elderwood",kind="Knife",rarity="Unique",itemId="11505914752",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11505914752"},
 		{key="ElderwoodKnifeChroma",name="Elderwood Blade",kind="Knife",rarity="Godly",itemId="11254975176",image="http://www.roblox.com/asset/?id=11255021976",chroma=true},
-		{key="ElderwoodKnifeGold",name="Gold Elderwood",kind="Knife",rarity="Unique",itemId="11505917850",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11505917850"},
-		{key="ElderwoodKnifeSilver",name="Silver Elderwood",kind="Knife",rarity="Unique",itemId="11505916486",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11505916486"},
 		{key="ElderwoodScythe",name="Elderwood Scythe",kind="Knife",rarity="Ancient",itemId="4211148191",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4468593654"},
-		{key="Elf",name="Elf",kind="Knife",rarity="Common",itemId="331746317",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331746317"},
-		{key="Elf2017",name="Elf",kind="Knife",rarity="Common",itemId="1268703023",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268703023"},
-		{key="ElfGun",name="Elf",kind="Gun",rarity="Common",itemId="332767999",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332767999"},
-		{key="Elf_G_2023",name="Elf",kind="Gun",rarity="Common",itemId="15635569893",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635569893"},
-		{key="Elite",name="Elite",kind="Knife",rarity="Legendary",itemId="241095344",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=241095344"},
-		{key="EliteBlue",name="Blue Elite",kind="Knife",rarity="Legendary",itemId="1269374321",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1269374321"},
-		{key="EliteGreen",name="Green Elite",kind="Knife",rarity="Legendary",itemId="332731156",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332754554"},
-		{key="Emberbow",name="Emberbow",kind="Gun",rarity="Ancient",itemId="109700223945658",image="rbxthumb://type=Asset&w=150&h=150&id=109700223945658"},
-		{key="EmberbowBlue",name="Blue Emberbow",kind="Gun",rarity="Unique",itemId="125978007268096",image="rbxthumb://type=Asset&w=150&h=150&id=125978007268096"},
-		{key="EmberbowBronze",name="Bronze Emberbow",kind="Gun",rarity="Unique",itemId="139484096143931",image="rbxthumb://type=Asset&w=150&h=150&id=139484096143931"},
-		{key="EmberbowChroma",name="Emberbow",kind="Gun",rarity="Ancient",itemId="109700223945658",image="rbxassetid://116169547934994",chroma=true},
-		{key="EmberbowGold",name="Gold Emberbow",kind="Gun",rarity="Unique",itemId="71825759088413",image="rbxthumb://type=Asset&w=150&h=150&id=71825759088413"},
-		{key="EmberbowSilver",name="Silver Emberbow",kind="Gun",rarity="Unique",itemId="140351131077947",image="rbxthumb://type=Asset&w=150&h=150&id=140351131077947"},
-		{key="Embergun_G_2026",name="Embergun",kind="Gun",rarity="Legendary",itemId="112181366049612",image="rbxthumb://type=Asset&w=150&h=150&id=112181366049612"},
-		{key="Emberknife_K_2026",name="Emberknife",kind="Knife",rarity="Legendary",itemId="112982010307079",image="rbxthumb://type=Asset&w=150&h=150&id=112982010307079"},
-		{key="Emberscythe",name="Emberscythe",kind="Knife",rarity="Ancient",itemId="113246722870618",image="rbxthumb://type=Asset&w=150&h=150&id=113246722870618"},
-		{key="EmberscytheChroma",name="Emberscythe",kind="Knife",rarity="Ancient",itemId="113246722870618",image="rbxassetid://97078043406069",chroma=true},
-		{key="Embersickle",name="Embersickle",kind="Knife",rarity="Godly",itemId="113946366917108",image="rbxthumb://type=Asset&w=150&h=150&id=113946366917108"},
-		{key="EmbersickleChroma",name="Embersickle",kind="Knife",rarity="Godly",itemId="113946366917108",image="rbxassetid://78843406455139",chroma=true},
-		{key="Emerald",name="Emerald",kind="Knife",rarity="Legendary",itemId="198444909",image="http://www.roblox.com/asset/?id=198461276"},
-		{key="Emptybringer",name="???",kind="Gun",rarity="Godly",itemId="4749071819",image="http://www.roblox.com/asset/?id=4751388150"},
-		{key="EmptybringerChroma",name="???",kind="Gun",rarity="Godly",itemId="4749071819",image="http://www.roblox.com/asset/?id=4751388150",chroma=true},
-		{key="Energized_G_2025",name="Energized",kind="Gun",rarity="Legendary",itemId="114403390530326",image="rbxthumb://type=Asset&w=150&h=150&id=114403390530326"},
-		{key="Energized_K_2025",name="Energized",kind="Knife",rarity="Legendary",itemId="86258299490709",image="rbxthumb://type=Asset&w=150&h=150&id=86258299490709"},
-		{key="Engraved",name="Engraved",kind="Gun",rarity="Common",itemId="203807690",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203807690"},
 		{key="Eternal",name="Eternal",kind="Knife",rarity="Godly",itemId="619605312",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=538706317"},
 		{key="Eternal2",name="Eternal II",kind="Knife",rarity="Godly",itemId="2545253030",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2545253030"},
 		{key="Eternal3",name="Eternal III",kind="Knife",rarity="Godly",itemId="3279011390",image="rbxassetid://3281170430"},
 		{key="Eternal4",name="Eternal IV",kind="Knife",rarity="Godly",itemId="4999958740",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4999958740"},
 		{key="EternalCane",name="Eternalcane",kind="Knife",rarity="Godly",itemId="4488391411",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4488391411"},
-		{key="Euro",name="Euro",kind="Knife",rarity="Common",itemId="305504173",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305504173"},
-		{key="Eyeball_K_2022",name="Eyeball",kind="Knife",rarity="Common",itemId="11254065007",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254065007"},
-		{key="Eyes_G_2020",name="Watcher",kind="Gun",rarity="Common",itemId="5866459380",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866459380"},
-		{key="Eyes_G_2025",name="Eyes",kind="Gun",rarity="Uncommon",itemId="90751163516480",image="rbxthumb://type=Asset&w=150&h=150&id=90751163516480"},
-		{key="Eyes_K_2020",name="Watcher",kind="Knife",rarity="Common",itemId="5866438542",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866438542"},
-		{key="Fade",name="Fade",kind="Knife",rarity="Legendary",itemId="315501640",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501640"},
-		{key="FallCamo_G_2021",name="Fall Camo",kind="Gun",rarity="Uncommon",itemId="7800257544",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800257544"},
-		{key="Fall_G_2025",name="Fall",kind="Gun",rarity="Common",itemId="78153346812503",image="rbxthumb://type=Asset&w=150&h=150&id=78153346812503"},
-		{key="Fallout",name="Fallout",kind="Gun",rarity="Common",itemId="196752601",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=175668592"},
 		{key="Fang",name="Fang",kind="Knife",rarity="Godly",itemId="198442811",image="rbxassetid://3187397768",angles=v(0,0,0.7853981634)},
 		{key="FangChroma",name="Fang",kind="Knife",rarity="Godly",itemId="3187392501",image="rbxassetid://3187397850",angles=v(0,0,0.7853981634),chroma=true},
-		{key="Fanta",name="Orange",kind="Knife",rarity="Common",itemId="473626025",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626025"},
-		{key="Fireplace_K_2023",name="Fireplace",kind="Knife",rarity="Uncommon",itemId="15635558021",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635558021"},
 		{key="Flames",name="Flames",kind="Knife",rarity="Godly",itemId="585873746",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=585873746"},
-		{key="Floatie_G_2024",name="Floatie",kind="Gun",rarity="Uncommon",itemId="18322194067",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322194067"},
 		{key="Flora",name="Flora",kind="Gun",rarity="Godly",itemId="138204709945147",image="rbxassetid://139276091458016"},
-		{key="Floral_G_2024",name="Floral",kind="Gun",rarity="Rare",itemId="18323751219",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18323751219"},
-		{key="Floral_G_2026",name="Floral",kind="Gun",rarity="Uncommon",itemId="107508982214346",image="rbxthumb://type=Asset&w=150&h=150&id=107508982214346"},
-		{key="Floral_K_2023",name="Floral",kind="Knife",rarity="Rare",itemId="13944134705",image="rbxassetid://13944135218"},
 		{key="FlowerwoodGun",name="Flowerwood Gun",kind="Gun",rarity="Godly",itemId="16963894455",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16963894455"},
 		{key="FlowerwoodKnife",name="Flowerwood",kind="Knife",rarity="Godly",itemId="16963860501",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16963860501"},
-		{key="Forest_G_2024",name="Forest",kind="Gun",rarity="Uncommon",itemId="78199422065424",image="rbxthumb://type=Asset&w=150&h=150&id=78199422065424"},
-		{key="Fragile_G_2023",name="Fragile",kind="Gun",rarity="Common",itemId="12965349193",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965349193"},
-		{key="Fragile_K_2023",name="Fragile",kind="Knife",rarity="Common",itemId="12965294432",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965294432"},
 		{key="Frostbite",name="Frostbite",kind="Knife",rarity="Godly",itemId="4528484880",image="http://www.roblox.com/asset/?id=4528373246"},
-		{key="Frosted_G_2019",name="Frosted",kind="Gun",rarity="Common",itemId="4534866678",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534866678"},
-		{key="Frosted_K_2019",name="Frosted",kind="Knife",rarity="Common",itemId="4534853444",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534853444"},
-		{key="Frostfade_G_2023",name="Frostfade",kind="Gun",rarity="Legendary",itemId="15635577623",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635577623"},
-		{key="Frostfade_K_2023",name="Frostfade",kind="Knife",rarity="Legendary",itemId="15635565488",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635565488"},
-		{key="Frostflame_G_2024",name="Frostflame",kind="Gun",rarity="Rare",itemId="114781759936576",image="rbxthumb://type=Asset&w=150&h=150&id=114781759936576"},
-		{key="Frostflame_K_2024",name="Frostflame",kind="Knife",rarity="Rare",itemId="104988218477551",image="rbxthumb://type=Asset&w=150&h=150&id=104988218477551"},
 		{key="Frostsaber",name="Frostsaber",kind="Knife",rarity="Godly",itemId="1269580035",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268934541"},
-		{key="Frosty",name="Frosty",kind="Knife",rarity="Uncommon",itemId="1268704507",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268704507"},
-		{key="Frozen_G_2019",name="Frozen",kind="Gun",rarity="Uncommon",itemId="4534873956",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534873956"},
-		{key="Frozen_G_2022",name="Frozen",kind="Gun",rarity="Common",itemId="11834445016",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834445016"},
-		{key="Frozen_G_2023",name="Frozen",kind="Gun",rarity="Common",itemId="15635571468",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635571468"},
-		{key="Frozen_G_2025",name="Frozen",kind="Gun",rarity="Legendary",itemId="90622014285727",image="rbxthumb://type=Asset&w=150&h=150&id=90622014285727"},
-		{key="Frozen_K_2019",name="Frozen",kind="Knife",rarity="Uncommon",itemId="4534857523",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534857523"},
-		{key="Frozen_K_2022",name="Frozen",kind="Knife",rarity="Common",itemId="11834404402",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834404402"},
-		{key="Frozen_K_2023",name="Frozen",kind="Knife",rarity="Common",itemId="15635556891",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635556891"},
-		{key="Frozen_K_2025",name="Frozen",kind="Knife",rarity="Legendary",itemId="108996627787763",image="rbxthumb://type=Asset&w=150&h=150&id=108996627787763"},
-		{key="Fusion",name="Fusion",kind="Knife",rarity="Legendary",itemId="365569686",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365569686"},
-		{key="Future",name="Future",kind="Knife",rarity="Uncommon",itemId="197638833",image="http://www.roblox.com/asset/?id=197639041"},
-		{key="Galactic",name="Galactic",kind="Gun",rarity="Rare",itemId="196752683",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=173913533"},
-		{key="Galaxy",name="Galaxy",kind="Knife",rarity="Rare",itemId="196750422",image="http://www.roblox.com/asset/?id=192480941"},
 		{key="Gemstone",name="Gemstone",kind="Knife",rarity="Godly",itemId="3183598040",image="rbxassetid://3183657748"},
 		{key="GemstoneChroma",name="Gemstone",kind="Knife",rarity="Godly",itemId="3183597816",image="rbxassetid://3183657875",chroma=true},
-		{key="Ghastly_G_2023",name="Ghastly",kind="Gun",rarity="Rare",itemId="15091342564",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091342564"},
-		{key="Ghastly_K_2023",name="Ghastly",kind="Knife",rarity="Rare",itemId="15091407068",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091407068"},
-		{key="GhostG2018",name="Ghost",kind="Gun",rarity="Legendary",itemId="2513741407",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513741407"},
-		{key="GhostK2018",name="Ghost",kind="Knife",rarity="Legendary",itemId="2513732969",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513732969"},
-		{key="GhostKnife",name="Ghost",kind="Knife",rarity="Classic",itemId="473574401",image="http://www.roblox.com/asset/?id=144268841"},
-		{key="GhostRbx_K_2022",name="Ghostly",kind="Knife",rarity="Uncommon",itemId="11117375743",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11117375743"},
-		{key="Ghost_G_2026",name="Ghost",kind="Gun",rarity="Uncommon",itemId="120512330305244",image="rbxthumb://type=Asset&w=150&h=150&id=120512330305244"},
 		{key="Ghostblade",name="Ghostblade",kind="Knife",rarity="Godly",itemId="4221789003",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4217586790"},
-		{key="Ghostfire_G_2022",name="Ghostfire",kind="Gun",rarity="Rare",itemId="11284140034",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11284140034"},
-		{key="Ghosts_G_2020",name="Ghosts",kind="Gun",rarity="Rare",itemId="5866465099",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866465099"},
-		{key="Ghosts_G_2021",name="Wraiths",kind="Gun",rarity="Uncommon",itemId="7800251557",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800251557"},
-		{key="Ghosts_K_2020",name="Ghosts",kind="Knife",rarity="Uncommon",itemId="5866442790",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866442790"},
-		{key="Ghosts_K_2021",name="Wraiths",kind="Knife",rarity="Uncommon",itemId="7808362279",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7808362279"},
-		{key="Ghosts_K_2023",name="Ghosts",kind="Knife",rarity="Common",itemId="15091326116",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091326116"},
-		{key="Ghosts_K_2024",name="Ghosts",kind="Knife",rarity="Common",itemId="134681523511387",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=134681523511387"},
-		{key="Ghosty",name="Ghosty",kind="Knife",rarity="Common",itemId="531873080",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873080"},
-		{key="Gift_G_2020",name="Wrap",kind="Gun",rarity="Uncommon",itemId="6121867603",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121867603"},
-		{key="Gift_K_2020",name="Wrap",kind="Knife",rarity="Uncommon",itemId="6121854816",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121854816"},
-		{key="Giftbag_G_2020",name="Gift Bag",kind="Gun",rarity="Common",itemId="6121864813",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121864813"},
-		{key="Giftbag_K_2020",name="Gift Bag",kind="Knife",rarity="Common",itemId="6121847170",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121847170"},
-		{key="Gifted",name="Gifted",kind="Knife",rarity="Uncommon",itemId="197626358",image="http://www.roblox.com/asset/?id=197627734"},
-		{key="Gifts_G_2019",name="Gifts",kind="Gun",rarity="Common",itemId="4534867381",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534867381"},
-		{key="Gifts_K_2019",name="Gifts",kind="Knife",rarity="Common",itemId="4534856285",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534856285"},
-		{key="Gifts_K_2024",name="Gifts",kind="Knife",rarity="Common",itemId="129290011017110",image="rbxthumb://type=Asset&w=150&h=150&id=129290011017110"},
-		{key="Giftwrap_K_2021",name="Giftwrap",kind="Knife",rarity="Common",itemId="8304754179",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304754179"},
-		{key="Ginger",name="Ginger",kind="Knife",rarity="Rare",itemId="331744703",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331744703"},
-		{key="GingerGun",name="Ginger",kind="Gun",rarity="Rare",itemId="332497038",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497038"},
 		{key="GingerLuger",name="Ginger Luger",kind="Gun",rarity="Godly",itemId="2674983099",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2674983099",angles=v(4.188790205,0,0)},
-		{key="Ginger_G_2018",name="Ginger",kind="Gun",rarity="Legendary",itemId="2669785821",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669785821"},
-		{key="Ginger_K_2018",name="Ginger",kind="Knife",rarity="Legendary",itemId="2669638742",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669638742"},
 		{key="Gingerblade",name="Gingerblade",kind="Knife",rarity="Godly",itemId="2669336659",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669336659"},
 		{key="GingerbladeChroma",name="Gingerblade",kind="Knife",rarity="Godly",itemId="2672349340",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2672351679",chroma=true},
-		{key="Gingerbread2017",name="Gingerbread",kind="Knife",rarity="Rare",itemId="1268705527",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268705527"},
-		{key="Gingerbread_G_2019",name="Gingerbread",kind="Gun",rarity="Uncommon",itemId="4534872116",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534872116"},
-		{key="Gingerbread_G_2020",name="Gingerbread",kind="Gun",rarity="Uncommon",itemId="6121860619",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121860619"},
-		{key="Gingerbread_G_2021",name="Gingerbread",kind="Gun",rarity="Uncommon",itemId="8304772140",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304772140"},
-		{key="Gingerbread_G_2022",name="Gingerbread",kind="Gun",rarity="Rare",itemId="11834442414",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834442414"},
-		{key="Gingerbread_G_2025",name="Gingerbread",kind="Gun",rarity="Uncommon",itemId="74908113882525",image="rbxthumb://type=Asset&w=150&h=150&id=74908113882525"},
-		{key="Gingerbread_K_2019",name="Gingerbread",kind="Knife",rarity="Uncommon",itemId="4534856940",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534856940"},
-		{key="Gingerbread_K_2020",name="Gingerbread",kind="Knife",rarity="Uncommon",itemId="6121850031",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121850031"},
-		{key="Gingerbread_K_2022",name="Gingerbread",kind="Knife",rarity="Rare",itemId="11834399071",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834399071"},
-		{key="Gingerbread_K_2025",name="Gingerbread",kind="Knife",rarity="Uncommon",itemId="134478959354477",image="rbxthumb://type=Asset&w=150&h=150&id=134478959354477"},
-		{key="Gingercookie_G_2025",name="Gingercookie",kind="Gun",rarity="Rare",itemId="99160839686845",image="rbxthumb://type=Asset&w=150&h=150&id=99160839686845"},
-		{key="Gingercookie_K_2025",name="Gingercookie",kind="Knife",rarity="Rare",itemId="111408683823094",image="rbxthumb://type=Asset&w=150&h=150&id=111408683823094"},
-		{key="Gingerheart_K_2024",name="Gingerheart",kind="Knife",rarity="Uncommon",itemId="115273559455814",image="rbxthumb://type=Asset&w=150&h=150&id=115273559455814"},
 		{key="Gingermint_G",name="Gingermint",kind="Gun",rarity="Godly",itemId="11872179646",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11872179646"},
 		{key="Gingermint_K",name="Cookiecane",kind="Knife",rarity="Godly",itemId="11855306927",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855306927"},
 		{key="Gingermint_KChroma",name="Cookiecane",kind="Knife",rarity="Godly",itemId="11873640255",image="rbxassetid://11979596437",chroma=true},
 		{key="Gingerscope",name="Gingerscope",kind="Gun",rarity="Ancient",itemId="15666469505",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15666596216"},
-		{key="Gingerscope_Blue",name="Blue Gingerscope",kind="Gun",rarity="Unique",itemId="16964462231",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964462231"},
-		{key="Gingerscope_Bronze",name="Bronze Gingerscope",kind="Gun",rarity="Unique",itemId="16964465320",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964465320"},
-		{key="Gingerscope_Gold",name="Gold Gingerscope",kind="Gun",rarity="Unique",itemId="16964471890",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964471890"},
-		{key="Gingerscope_Silver",name="Silver Gingerscope",kind="Gun",rarity="Unique",itemId="16964468980",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964468980"},
-		{key="Gingerscythe",name="Gingerscythe",kind="Knife",rarity="Rare",itemId="15683138101",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15683138101"},
-		{key="Gingerscythe_Ancient",name="Gingerscythe",kind="Knife",rarity="Ancient",itemId="15683188776",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15683188776"},
-		{key="Gingerscythe_Blue",name="Blue Gingerscythe",kind="Knife",rarity="Unique",itemId="16964448042",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964448042"},
-		{key="Gingerscythe_Bronze",name="Bronze Gingerscythe",kind="Knife",rarity="Unique",itemId="16964449392",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964449392"},
-		{key="Gingerscythe_Godly",name="Gingerscythe",kind="Knife",rarity="Godly",itemId="15683175970",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15683175970"},
-		{key="Gingerscythe_Gold",name="Gold Gingerscythe",kind="Knife",rarity="Unique",itemId="16964452491",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964452491"},
-		{key="Gingerscythe_Legendary",name="Gingerscythe",kind="Knife",rarity="Legendary",itemId="15683140564",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15683140564"},
-		{key="Gingerscythe_Silver",name="Silver Gingerscythe",kind="Knife",rarity="Unique",itemId="16964450895",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964450895"},
-		{key="Glow_G_2026",name="Glow",kind="Gun",rarity="Uncommon",itemId="103256722738134",image="rbxthumb://type=Asset&w=150&h=150&id=103256722738134"},
-		{key="Glowy_K_2023",name="Glowy",kind="Knife",rarity="Uncommon",itemId="15091403551",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091403551"},
-		{key="GoldCandy",name="Gold Candy",kind="Knife",rarity="Unique",itemId="1520188792",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1520188792"},
-		{key="GoldHallow",name="Gold Hallow",kind="Knife",rarity="Unique",itemId="2511340308",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2511340308"},
-		{key="GoldHarvester",name="Gold Harvester",kind="Gun",rarity="Unique",itemId="8194222523",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8194222523",angles=v(0.6108652382,3.141592654,1.570796327)},
-		{key="GoldIceblaster",name="Gold Iceblaster",kind="Gun",rarity="Unique",itemId="6404165933",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404165933"},
-		{key="GoldIcebreaker",name="Gold Icebreaker",kind="Knife",rarity="Unique",itemId="6404115112",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404115112"},
-		{key="GoldSugar",name="Gold Sugar",kind="Gun",rarity="Unique",itemId="3215260149",image="rbxassetid://3215355797",angles=v(4.188790205,0,3.141592654)},
-		{key="GoldVampiresEdge",name="Gold Vamp's Edge",kind="Knife",rarity="Unique",itemId="6084838617",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12253496571"},
-		{key="GoldenGun",name="Golden",kind="Gun",rarity="Classic",itemId="196751989",image="http://www.roblox.com/asset/?id=147835357"},
-		{key="Golden_K_2026",name="Golden",kind="Knife",rarity="Legendary",itemId="117280525154459",image="rbxthumb://type=Asset&w=150&h=150&id=117280525154459"},
-		{key="Goo",name="Goo",kind="Knife",rarity="Common",itemId="237336076",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=237336076"},
-		{key="Gothic_G_2021",name="Gothic",kind="Gun",rarity="Uncommon",itemId="7800253970",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800253970"},
-		{key="Gothic_K_2021",name="Gothic",kind="Knife",rarity="Uncommon",itemId="7800221141",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800221141"},
-		{key="Graffiti",name="Graffiti",kind="Knife",rarity="Uncommon",itemId="4659634630",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659634630"},
-		{key="GraveG",name="Grave",kind="Gun",rarity="Common",itemId="2513731746",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513731746"},
-		{key="GraveK",name="Grave",kind="Knife",rarity="Common",itemId="2513728474",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513728474"},
-		{key="GreenCamo_K_2022",name="Zombie Camo",kind="Knife",rarity="Common",itemId="11254145154",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254145154"},
-		{key="GreenFire",name="Green Fire",kind="Knife",rarity="Legendary",itemId="1268706374",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268706374"},
 		{key="GreenLuger",name="Green Luger",kind="Gun",rarity="Godly",itemId="332044679",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332044679",angles=v(4.188790205,0,0)},
-		{key="GreenMarble",name="Green Marble",kind="Knife",rarity="Rare",itemId="1133366830",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133366830"},
-		{key="Grind",name="Grind",kind="Knife",rarity="Common",itemId="305503942",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305503942"},
-		{key="Gun1",name="Cowboy",kind="Gun",rarity="Classic",itemId="196752052",image="http://www.roblox.com/asset/?id=144290769"},
-		{key="HL2",name="HL2",kind="Gun",rarity="Common",itemId="238546100",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546100"},
-		{key="Hacker",name="Hacker",kind="Gun",rarity="Rare",itemId="203819271",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203819271"},
 		{key="Hallow",name="Hallow's Edge",kind="Knife",rarity="Godly",itemId="531878205",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531878205"},
 		{key="Hallowgun",name="Hallowgun",kind="Gun",rarity="Godly",itemId="5878721461",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5877089721",angles=v(2.792526803,1.570796327,0.7853981634)},
 		{key="HallowsBlade",name="Hallow's Blade",kind="Knife",rarity="Godly",itemId="1132775323",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1132775323"},
 		{key="Hallowscythe",name="Hallowscythe",kind="Knife",rarity="Ancient",itemId="5877016863",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5877016863"},
 		{key="Handsaw",name="Handsaw",kind="Knife",rarity="Godly",itemId="473572138",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332042435"},
-		{key="Hardened",name="Hardened",kind="Knife",rarity="Common",itemId="3183605810",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183605810"},
 		{key="Harvester",name="Harvester",kind="Gun",rarity="Ancient",itemId="7800847534",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800847534",angles=v(0.6108652382,3.141592654,1.570796327)},
-		{key="HauntedG",name="Haunted",kind="Gun",rarity="Common",itemId="2513741901",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513741901"},
-		{key="HauntedHouse_K_2025",name="Haunted",kind="Knife",rarity="Common",itemId="90194465176219",image="rbxthumb://type=Asset&w=150&h=150&id=90194465176219"},
-		{key="HauntedHouse_K_2026",name="Haunted House",kind="Knife",rarity="Uncommon",itemId="88703397021163",image="rbxthumb://type=Asset&w=150&h=150&id=88703397021163"},
-		{key="HauntedK",name="Haunted",kind="Knife",rarity="Common",itemId="2513733741",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513733741"},
-		{key="Haunted_K_2021",name="Haunted",kind="Knife",rarity="Common",itemId="7800222135",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800222135"},
-		{key="Hazard_G_2022",name="Hazard",kind="Gun",rarity="Uncommon",itemId="11255505449",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255505449"},
-		{key="Hazard_K_2022",name="Hazard",kind="Knife",rarity="Uncommon",itemId="11254083234",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254083234"},
-		{key="Hazmat",name="Hazmat",kind="Knife",rarity="Uncommon",itemId="315501297",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501297"},
 		{key="HeartWand",name="Heart Wand",kind="Knife",rarity="Godly",itemId="118334707962654",image="rbxthumb://type=Asset&w=150&h=150&id=118334707962654"},
 		{key="HeartWandChroma",name="Heart Wand",kind="Knife",rarity="Godly",itemId="78479059410850",image="rbxassetid://99154743764163",chroma=true},
-		{key="Heart_K_2023",name="Heart",kind="Knife",rarity="Rare",itemId="12339327069",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339327069"},
 		{key="Heartblade",name="Heartblade",kind="Knife",rarity="Godly",itemId="6413145922",image="http://www.roblox.com/asset/?id=6413214382"},
-		{key="Heartbreak_G_2026",name="Heartbreak",kind="Gun",rarity="Rare",itemId="79235438948261",image="rbxthumb://type=Asset&w=150&h=150&id=79235438948261"},
-		{key="Hearts",name="Hearts",kind="Knife",rarity="Common",itemId="363352211",image="https://www.roblox.com/asset/?id=363362737"},
-		{key="Hearts_K_2026",name="Hearts",kind="Knife",rarity="Common",itemId="99939659856909",image="rbxthumb://type=Asset&w=150&h=150&id=99939659856909"},
 		{key="Heat",name="Heat",kind="Knife",rarity="Godly",itemId="201238541",image="rbxassetid://3187444758"},
 		{key="HeatChroma",name="Heat",kind="Knife",rarity="Godly",itemId="3187395238",image="rbxassetid://3187444849",chroma=true},
-		{key="Hexed_K_2026",name="Hexed",kind="Knife",rarity="Common",itemId="131817568341292",image="rbxthumb://type=Asset&w=150&h=150&id=131817568341292"},
-		{key="HighTech",name="High Tech",kind="Knife",rarity="Uncommon",itemId="4659635055",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659635055"},
-		{key="Hive",name="Hive",kind="Knife",rarity="Uncommon",itemId="315501434",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501434"},
-		{key="Holly_G_2018",name="Holly",kind="Gun",rarity="Uncommon",itemId="2669786261",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669786261"},
-		{key="Holly_K_2018",name="Holly",kind="Knife",rarity="Uncommon",itemId="2669638990",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669638990"},
-		{key="Hologram_G_2025",name="Hologram",kind="Gun",rarity="Rare",itemId="108751717527377",image="rbxthumb://type=Asset&w=150&h=150&id=108751717527377"},
-		{key="Hologram_K_2025",name="Hologram",kind="Knife",rarity="Rare",itemId="77773918675860",image="rbxthumb://type=Asset&w=150&h=150&id=77773918675860"},
-		{key="HotChocolate_K_2024",name="Hot Chocolate",kind="Knife",rarity="Common",itemId="133307062463653",image="rbxthumb://type=Asset&w=150&h=150&id=133307062463653"},
-		{key="Hunter_K_2022",name="Hunter",kind="Knife",rarity="Common",itemId="11254154978",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254154978"},
-		{key="Ice",name="Ice",kind="Knife",rarity="Common",itemId="196750668",image="http://www.roblox.com/asset/?id=191976710"},
-		{key="IceCamo_G_2021",name="Ice Camo",kind="Gun",rarity="Rare",itemId="8304767724",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304767724"},
 		{key="IceDragon",name="Ice Dragon",kind="Knife",rarity="Godly",itemId="585872642",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=585846454",positionOffset=v(0,0,0.55)},
-		{key="IceHammer",name="Icecrusher",kind="Knife",rarity="Rare",itemId="11855360152",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855360152"},
-		{key="IceHammerBronze",name="Bronze Icecrusher",kind="Knife",rarity="Unique",itemId="12227148356",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12227148356"},
-		{key="IceHammerGold",name="Gold Icecrusher",kind="Knife",rarity="Unique",itemId="12227137860",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12227137860"},
-		{key="IceHammerRed",name="Red Icecrusher",kind="Knife",rarity="Unique",itemId="12227186408",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12227186408"},
-		{key="IceHammerSilver",name="Silver Icecrusher",kind="Knife",rarity="Unique",itemId="12227142478",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12227142478"},
-		{key="IceHammer_Ancient",name="Icecrusher",kind="Knife",rarity="Ancient",itemId="11855274019",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855274019"},
-		{key="IceHammer_Godly",name="Icecrusher",kind="Knife",rarity="Godly",itemId="11855282546",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855282546"},
-		{key="IceHammer_Legendary",name="Icecrusher",kind="Knife",rarity="Legendary",itemId="11855361567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855361567"},
 		{key="IceShard",name="Ice Shard",kind="Knife",rarity="Godly",itemId="1268710824",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268710824"},
 		{key="Icebeam",name="Icebeam",kind="Gun",rarity="Godly",itemId="8311005531",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8305000161"},
 		{key="Iceblaster",name="Iceblaster",kind="Gun",rarity="Godly",itemId="6125814417",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121579464"},
 		{key="Icebreaker",name="Icebreaker",kind="Knife",rarity="Ancient",itemId="6125729383",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121572723"},
-		{key="Icecracker_K_2020",name="Icecracker",kind="Knife",rarity="Legendary",itemId="6121848805",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121848805"},
-		{key="Icecream",name="Icecream",kind="Knife",rarity="Godly",itemId="87189663191639",image="rbxthumb://type=Asset&w=150&h=150&id=87189663191639"},
-		{key="IcecreamChroma",name="Icecream",kind="Knife",rarity="Godly",itemId="87189663191639",image="rbxassetid://71468636903740",chroma=true},
-		{key="Icedriller_G_2020",name="Icedriller",kind="Gun",rarity="Legendary",itemId="6121866490",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121866490"},
 		{key="Iceflake",name="Iceflake",kind="Knife",rarity="Godly",itemId="8304818186",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304818186"},
 		{key="Icepiercer",name="Icepiercer",kind="Gun",rarity="Ancient",itemId="11874071041",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11874071041"},
-		{key="IcepiercerBronze",name="Bronze Icepiercer",kind="Gun",rarity="Unique",itemId="12226920195",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12226920195"},
-		{key="IcepiercerGold",name="Gold Icepiercer",kind="Gun",rarity="Unique",itemId="12226688172",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12226688172"},
-		{key="IcepiercerRed",name="Red Icepiercer",kind="Gun",rarity="Unique",itemId="12227133450",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12227133450"},
-		{key="IcepiercerSilver",name="Silver Icepiercer",kind="Gun",rarity="Unique",itemId="12226843957",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12226843957"},
 		{key="Icewing",name="Icewing",kind="Knife",rarity="Ancient",itemId="3183085102",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669997196",displayId="3183212622",throwingId="3183093706"},
-		{key="Icicles_G_2018",name="Icicles",kind="Gun",rarity="Rare",itemId="2669786044",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669786044"},
-		{key="Icicles_K_2018",name="Icicles",kind="Knife",rarity="Rare",itemId="2669639638",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669639638"},
-		{key="Igloo_G_2024",name="Igloo",kind="Gun",rarity="Common",itemId="95517099886712",image="rbxthumb://type=Asset&w=150&h=150&id=95517099886712"},
-		{key="Igloo_K_2024",name="Igloo",kind="Knife",rarity="Common",itemId="73203940450745",image="rbxthumb://type=Asset&w=150&h=150&id=73203940450745"},
-		{key="Imbued",name="Imbued",kind="Gun",rarity="Rare",itemId="196752718",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=162668312"},
-		{key="Immortal",name="Immortal",kind="Gun",rarity="Godly",itemId="112675577042738",image="rbxthumb://type=Asset&w=150&h=150&id=112675577042738"},
-		{key="ImmortalChroma",name="Immortal",kind="Gun",rarity="Godly",itemId="112675577042738",image="rbxassetid://134963780553700",chroma=true},
-		{key="Indy",name="Indy",kind="Knife",rarity="Common",itemId="305506951",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305506951"},
-		{key="Infected",name="Infected",kind="Knife",rarity="Common",itemId="200953094",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=200953094"},
-		{key="Infected_G_2022",name="Infected",kind="Gun",rarity="Common",itemId="11255502768",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255502768"},
-		{key="Infected_K_2022",name="Infected",kind="Knife",rarity="Common",itemId="11254175272",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254175272"},
-		{key="Infiltrator",name="Infiltrator",kind="Gun",rarity="Common",itemId="203806022",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203806022"},
-		{key="Iron",name="Iron",kind="Gun",rarity="Common",itemId="196752812",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=160201541"},
-		{key="JD",name="JD",kind="Knife",rarity="Legendary",itemId="566867312",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=566867312"},
-		{key="Jack",name="Jack",kind="Knife",rarity="Rare",itemId="315099010",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315099010"},
-		{key="Jack_K_2022",name="Lantern",kind="Knife",rarity="Uncommon",itemId="11254093910",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254093910"},
-		{key="Jellyfish_K_2024",name="Jellyfish",kind="Knife",rarity="Uncommon",itemId="18322181701",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322181701"},
-		{key="Jigsaw",name="Jigsaw",kind="Knife",rarity="Uncommon",itemId="365569126",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365569126"},
 		{key="Jinglegun",name="Jinglegun",kind="Gun",rarity="Godly",itemId="6125742758",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121678262"},
-		{key="Knife1",name="Splitter",kind="Knife",rarity="Classic",itemId="473574001",image="http://www.roblox.com/asset/?id=143820641",angles=v(-1.570796327,0.7853981634,0)},
-		{key="Kool",name="Yellow",kind="Knife",rarity="Common",itemId="473625906",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473625906"},
-		{key="Korblox",name="Korblox",kind="Knife",rarity="Rare",itemId="315501501",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501501"},
-		{key="Kraken_K_2024",name="Kraken",kind="Knife",rarity="Rare",itemId="116059045830205",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=116059045830205"},
-		{key="Krypto",name="Krypto",kind="Knife",rarity="Rare",itemId="198440414",image="http://www.roblox.com/asset/?id=198458841"},
-		{key="LMFAO",name="Pink",kind="Knife",rarity="Uncommon",itemId="473626473",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626473"},
 		{key="Laser",name="Laser",kind="Gun",rarity="Godly",itemId="238546983",image="rbxassetid://3187422496"},
 		{key="LaserChroma",name="Laser",kind="Gun",rarity="Godly",itemId="3187395952",image="rbxassetid://3187422628",chroma=true},
-		{key="Laser_K_2026",name="Laser",kind="Knife",rarity="Rare",itemId="76785021563290",image="rbxthumb://type=Asset&w=150&h=150&id=76785021563290"},
-		{key="Latte_G_2023",name="Latte",kind="Gun",rarity="Legendary",itemId="15413116029",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15413116029"},
-		{key="Latte_K_2023",name="Latte",kind="Knife",rarity="Legendary",itemId="15413114703",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15413114703"},
-		{key="Lava_G_2025",name="Lava",kind="Gun",rarity="Uncommon",itemId="90170220549489",image="rbxthumb://type=Asset&w=150&h=150&id=90170220549489"},
-		{key="Lava_K_2025",name="Lava",kind="Knife",rarity="Uncommon",itemId="131417913843701",image="rbxthumb://type=Asset&w=150&h=150&id=131417913843701"},
-		{key="Leaf",name="Leaf",kind="Knife",rarity="Common",itemId="4659636452",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659636452"},
-		{key="Leaves_G_2024",name="Leaves",kind="Gun",rarity="Uncommon",itemId="129970927613267",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=129970927613267"},
-		{key="Leaves_K_2023",name="Leaves",kind="Knife",rarity="Common",itemId="15091400883",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091400883"},
-		{key="Leaves_K_2025",name="Leaves",kind="Knife",rarity="Common",itemId="73486056426142",image="rbxthumb://type=Asset&w=150&h=150&id=73486056426142"},
 		{key="Lightbringer",name="Lightbringer",kind="Gun",rarity="Godly",itemId="4749070432",image="http://www.roblox.com/asset/?id=4751387063",angles=v(3.752457892,0,0)},
-		{key="Lights_G_2019",name="Lights",kind="Gun",rarity="Uncommon",itemId="4534872673",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534872673"},
-		{key="Lights_G_2025",name="Lights",kind="Gun",rarity="Common",itemId="104258636970738",image="rbxthumb://type=Asset&w=150&h=150&id=104258636970738"},
-		{key="Lights_K_2019",name="Lights",kind="Knife",rarity="Uncommon",itemId="4534858185",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534858185"},
-		{key="Lights_K_2025",name="Lights",kind="Knife",rarity="Common",itemId="71228862432065",image="rbxthumb://type=Asset&w=150&h=150&id=71228862432065"},
-		{key="Linked",name="Linked",kind="Knife",rarity="Common",itemId="198433893",image="http://www.roblox.com/asset/?id=198453528"},
-		{key="Log",name="Log",kind="Knife",rarity="Common",itemId="365567962",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365567962"},
 		{key="Logchopper",name="Logchopper",kind="Knife",rarity="Ancient",itemId="4535644282",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4528268775"},
-		{key="LogchopperBlue",name="Blue Logchopper",kind="Knife",rarity="Unique",itemId="4753353471",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753353471"},
-		{key="LogchopperBronze",name="Bronze Logchopper",kind="Knife",rarity="Unique",itemId="4753354123",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753354123"},
-		{key="LogchopperGold",name="Gold Logchopper",kind="Knife",rarity="Unique",itemId="4753354638",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753354638"},
-		{key="LogchopperSilver",name="Silver Logchopper",kind="Knife",rarity="Unique",itemId="4753352581",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753352581"},
-		{key="Logcutter_K_2024",name="Logcutter",kind="Knife",rarity="Rare",itemId="71088901904009",image="rbxthumb://type=Asset&w=150&h=150&id=71088901904009"},
-		{key="Love",name="Love",kind="Knife",rarity="Common",itemId="196750845",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=196750845"},
-		{key="LoveGun",name="Love",kind="Gun",rarity="Uncommon",itemId="203867650",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203867650"},
-		{key="Love_K_2023",name="Love",kind="Knife",rarity="Common",itemId="12339328595",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339328595"},
-		{key="Lovely",name="Lovely",kind="Knife",rarity="Common",itemId="4659635584",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659635584"},
-		{key="Lucky",name="Lucky",kind="Knife",rarity="Uncommon",itemId="365569265",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365569265"},
 		{key="Luger",name="Luger",kind="Gun",rarity="Godly",itemId="198042673",image="rbxassetid://3187399148",angles=v(4.188790205,0,0)},
 		{key="LugerChroma",name="Luger",kind="Gun",rarity="Godly",itemId="3187395551",image="rbxassetid://3187399258",angles=v(4.188790205,0,0),chroma=true},
 		{key="Lugercane",name="Lugercane",kind="Gun",rarity="Godly",itemId="4535482609",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4535482609",angles=v(4.188790205,0,0)},
-		{key="MLG",name="Shiny",kind="Knife",rarity="Legendary",itemId="473626979",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626979"},
-		{key="MagmaK",name="Magma",kind="Knife",rarity="Rare",itemId="1133317890",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133317890"},
-		{key="Magma_G_2021",name="Magma",kind="Gun",rarity="Rare",itemId="7800252572",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800252572"},
-		{key="Magma_K_2021",name="Magma",kind="Knife",rarity="Rare",itemId="7800225996",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800225996"},
 		{key="Makeshift",name="Makeshift",kind="Gun",rarity="Godly",itemId="11229837140",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11229837140"},
-		{key="Marble_K_2023",name="Marble",kind="Knife",rarity="Uncommon",itemId="12965302237",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965302237"},
-		{key="Marina",name="Marina",kind="Gun",rarity="Uncommon",itemId="203808190",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203808190"},
-		{key="Marley",name="Green",kind="Knife",rarity="Common",itemId="473625785",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473625785"},
-		{key="Meadow_G_2025",name="Meadow",kind="Gun",rarity="Uncommon",itemId="107321881182350",image="rbxthumb://type=Asset&w=150&h=150&id=107321881182350"},
-		{key="Melon",name="Melon",kind="Knife",rarity="Uncommon",itemId="315501369",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501369"},
-		{key="Melon_G_2023",name="Melon",kind="Gun",rarity="Uncommon",itemId="13944153861",image="rbxassetid://13944154336"},
-		{key="Meltdown_K_2023",name="Meltdown",kind="Knife",rarity="Uncommon",itemId="15091340751",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091340751"},
-		{key="Midnight",name="Midnight",kind="Knife",rarity="Legendary",itemId="197663897",image="http://www.roblox.com/asset/?id=197664126"},
 		{key="Minty",name="Minty",kind="Gun",rarity="Godly",itemId="4535408229",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4528291487",angles=v(0.5235987756,3.141592654,0)},
-		{key="MintyBlue",name="Blue Minty",kind="Gun",rarity="Unique",itemId="4753347062",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753347062",angles=v(2.094395102,0,4.71238898)},
-		{key="MintyBronze",name="Bronze Minty",kind="Gun",rarity="Unique",itemId="4753348263",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753348263",angles=v(2.094395102,0,4.71238898)},
-		{key="MintyGold",name="Gold Minty",kind="Gun",rarity="Unique",itemId="4753347636",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753347636",angles=v(2.094395102,0,4.71238898)},
-		{key="MintySilver",name="Silver Minty",kind="Gun",rarity="Unique",itemId="4753346087",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4753346087",angles=v(2.094395102,0,4.71238898)},
-		{key="Missing",name="Missing",kind="Knife",rarity="Uncommon",itemId="198439692",image="http://www.roblox.com/asset/?id=198455936"},
-		{key="Mistletoe_G_2022",name="Mistletoe",kind="Gun",rarity="Uncommon",itemId="11834438982",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834438982"},
-		{key="Mistletoe_K_2022",name="Mistletoe",kind="Knife",rarity="Uncommon",itemId="11834394793",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834394793"},
-		{key="Molten",name="Molten",kind="Gun",rarity="Rare",itemId="203869308",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203869308"},
-		{key="MoltenKnife",name="Molten",kind="Knife",rarity="Rare",itemId="235371809",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235371809"},
-		{key="Monster",name="Monster",kind="Gun",rarity="Rare",itemId="4210941474",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210941474"},
-		{key="Monster_K_2024",name="Monster",kind="Knife",rarity="Uncommon",itemId="109292073070223",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=109292073070223"},
-		{key="Moon_K_2021",name="Moon",kind="Knife",rarity="Common",itemId="7800224197",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800224197"},
-		{key="Moonlight_G_2022",name="Moonlight",kind="Gun",rarity="Uncommon",itemId="11284143055",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11284143055"},
-		{key="Moons",name="Moons",kind="Knife",rarity="Uncommon",itemId="531873154",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873154"},
-		{key="Moons_K_2024",name="Moons",kind="Knife",rarity="Uncommon",itemId="91446990047399",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=91446990047399"},
-		{key="Mortal",name="Mortal",kind="Knife",rarity="Godly",itemId="72199828838672",image="rbxthumb://type=Asset&w=150&h=150&id=72199828838672"},
-		{key="MortalChroma",name="Mortal",kind="Knife",rarity="Godly",itemId="72199828838672",image="rbxassetid://85510985265018",chroma=true},
-		{key="Mummified",name="Mummified",kind="Knife",rarity="Common",itemId="4210946577",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210946577"},
-		{key="Mummy",name="Mummy",kind="Gun",rarity="Rare",itemId="315155591",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315155591"},
-		{key="MummyG2018",name="Mummy",kind="Gun",rarity="Uncommon",itemId="2513741663",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513741663"},
-		{key="MummyK",name="Mummy",kind="Knife",rarity="Uncommon",itemId="1133352032",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133352032"},
-		{key="MummyK2018",name="Mummy",kind="Knife",rarity="Uncommon",itemId="2513733542",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513733542"},
-		{key="Mummy_G_2020",name="Mummy",kind="Gun",rarity="Uncommon",itemId="5866463755",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866463755"},
-		{key="Mummy_K_2020",name="Mummy",kind="Knife",rarity="Uncommon",itemId="5866447521",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866447521"},
-		{key="Musical",name="Musical",kind="Knife",rarity="Rare",itemId="365569566",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365569566"},
 		{key="Nebula",name="Nebula",kind="Knife",rarity="Godly",itemId="6598123521",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6598123521"},
-		{key="Neon",name="Neon",kind="Knife",rarity="Common",itemId="198566885",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=159746637"},
-		{key="Neon_G_2023",name="Neon",kind="Gun",rarity="Rare",itemId="15635560825",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635560825"},
-		{key="Neon_G_2025",name="Neon",kind="Gun",rarity="Rare",itemId="134429631587448",image="rbxthumb://type=Asset&w=150&h=150&id=134429631587448"},
-		{key="Neopolitan_K_2026",name="Neopolitan",kind="Knife",rarity="Uncommon",itemId="73980008491741",image="rbxthumb://type=Asset&w=150&h=150&id=73980008491741"},
-		{key="Nether",name="Nether",kind="Knife",rarity="Rare",itemId="197656593",image="http://www.roblox.com/asset/?id=197657098"},
-		{key="News",name="News",kind="Gun",rarity="Common",itemId="238546032",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546032"},
-		{key="Night",name="Night",kind="Gun",rarity="Uncommon",itemId="197829003",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=159971385"},
 		{key="Nightblade",name="Nightblade",kind="Knife",rarity="Godly",itemId="475478854",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=475478854"},
-		{key="Nightfire",name="Nightfire",kind="Gun",rarity="Rare",itemId="4659626966",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659626966"},
 		{key="NikKnife",name="Nik's Scythe",kind="Knife",rarity="Ancient",itemId="2533351841",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2533350813"},
-		{key="Noodle_K_2023",name="Pool Noodle",kind="Knife",rarity="Uncommon",itemId="13944132845",image="rbxassetid://13944133313"},
-		{key="Nova",name="Nova",kind="Knife",rarity="Rare",itemId="235371686",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235371686"},
-		{key="Nuke_G_2023",name="Nuke",kind="Gun",rarity="Rare",itemId="12965335931",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965335931"},
-		{key="Nutcracker",name="Nutcracker",kind="Gun",rarity="Uncommon",itemId="332497657",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497657"},
 		{key="Ocean_G",name="Ocean",kind="Gun",rarity="Godly",itemId="13945898892",image="rbxassetid://13933165014"},
-		{key="Oily",name="Oily",kind="Knife",rarity="Common",itemId="315501170",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501170"},
-		{key="Ollie",name="Ollie",kind="Knife",rarity="Common",itemId="305504399",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305504399"},
-		{key="OrangeMarble",name="Orange Marble",kind="Knife",rarity="Rare",itemId="531873011",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873011"},
 		{key="OrangeSeer",name="Orange Seer",kind="Knife",rarity="Godly",itemId="3184124504",image="rbxassetid://3184139504"},
-		{key="Ornament1",name="Ornament",kind="Knife",rarity="Common",itemId="331745428",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331745428"},
-		{key="Ornament1Gun",name="Ornament1",kind="Gun",rarity="Common",itemId="332497144",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497144"},
-		{key="Ornament2",name="Ornament2",kind="Knife",rarity="Common",itemId="331745341",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331745341"},
-		{key="Ornament2Gun",name="Ornament2",kind="Gun",rarity="Common",itemId="332497550",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497550"},
-		{key="Ornaments_G_2020",name="Ornaments",kind="Gun",rarity="Common",itemId="6121863515",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121863515"},
-		{key="Ornaments_K_2020",name="Ornaments",kind="Knife",rarity="Common",itemId="6121853160",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121853160"},
-		{key="Ornaments_K_2025",name="Ornaments",kind="Knife",rarity="Uncommon",itemId="132504094164819",image="rbxthumb://type=Asset&w=150&h=150&id=132504094164819"},
-		{key="Overseer",name="Overseer",kind="Gun",rarity="Legendary",itemId="197830043",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=175668680"},
-		{key="OverseerKnife",name="Overseer",kind="Knife",rarity="Legendary",itemId="198441413",image="http://www.roblox.com/asset/?id=198458910"},
-		{key="Painted_G_2023",name="Painted",kind="Gun",rarity="Uncommon",itemId="12965344675",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965344675"},
-		{key="Painted_K_2023",name="Painted",kind="Knife",rarity="Rare",itemId="12965311567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12965311567"},
-		{key="Palms_G_2024",name="Palms",kind="Gun",rarity="Legendary",itemId="18322192817",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322192817"},
-		{key="Palms_K_2024",name="Palms",kind="Knife",rarity="Legendary",itemId="18322137551",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322137551"},
-		{key="Paper",name="Paper",kind="Knife",rarity="Uncommon",itemId="235366870",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366870"},
-		{key="Passion",name="Passion",kind="Knife",rarity="Common",itemId="363150334",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=363150334"},
-		{key="Patrick",name="Patrick",kind="Knife",rarity="Common",itemId="383476085",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=383476085"},
-		{key="Paws_G_2026",name="Paws",kind="Gun",rarity="Uncommon",itemId="120089556380493",image="rbxthumb://type=Asset&w=150&h=150&id=120089556380493"},
-		{key="Pea",name="Pea",kind="Gun",rarity="Common",itemId="238545971",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238545971"},
 		{key="Pearl_G",name="Pearlshine",kind="Gun",rarity="Godly",itemId="18322646152",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322646152"},
 		{key="Pearl_K",name="Pearl",kind="Knife",rarity="Godly",itemId="18322621319",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322621319"},
-		{key="Penguin_K_2025",name="Penguin",kind="Knife",rarity="Common",itemId="93320180084418",image="rbxthumb://type=Asset&w=150&h=150&id=93320180084418"},
-		{key="Pepper",name="Brown",kind="Knife",rarity="Common",itemId="473625645",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473625645"},
 		{key="Peppermint",name="Peppermint",kind="Knife",rarity="Godly",itemId="6085035357",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6076067750"},
-		{key="Peppermint_G_2025",name="Peppermint",kind="Gun",rarity="Common",itemId="73148873488539",image="rbxthumb://type=Asset&w=150&h=150&id=73148873488539"},
-		{key="Peppermint_K_2025",name="Peppermint",kind="Knife",rarity="Common",itemId="84605926178412",image="rbxthumb://type=Asset&w=150&h=150&id=84605926178412"},
-		{key="Phantom",name="Phantom",kind="Knife",rarity="Common",itemId="1133332075",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133332075"},
 		{key="Phantom2022",name="Phantom",kind="Knife",rarity="Godly",itemId="11229732037",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11229732037"},
-		{key="Phaser",name="Phaser",kind="Gun",rarity="Classic",itemId="196752144",image="http://www.roblox.com/asset/?id=144325423"},
-		{key="Phaser_K_2026",name="Phaser",kind="Knife",rarity="Rare",itemId="88433569053641",image="rbxthumb://type=Asset&w=150&h=150&id=88433569053641"},
-		{key="Pier_K_2026",name="Pier",kind="Knife",rarity="Rare",itemId="127570773123670",image="rbxthumb://type=Asset&w=150&h=150&id=127570773123670"},
-		{key="Pine_G_2019",name="Pine",kind="Gun",rarity="Common",itemId="4534871260",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534871260"},
-		{key="Pine_K_2019",name="Pine",kind="Knife",rarity="Common",itemId="4534855710",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534855710"},
-		{key="Pirate",name="Pirate",kind="Gun",rarity="Uncommon",itemId="3183639867",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183639867"},
 		{key="Pixel",name="Pixel",kind="Knife",rarity="Godly",itemId="473573054",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365347166",positionOffset=v(0,0.2,0.5)},
-		{key="Plaid_G_2026",name="Plaid",kind="Gun",rarity="Common",itemId="121681210724670",image="rbxthumb://type=Asset&w=150&h=150&id=121681210724670"},
 		{key="Plasmabeam",name="Plasmabeam",kind="Gun",rarity="Godly",itemId="10014717343",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=10014717343"},
 		{key="Plasmablade",name="Plasmablade",kind="Knife",rarity="Godly",itemId="10014680882",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=10014680882"},
-		{key="Plasmite",name="Plasmite",kind="Knife",rarity="Legendary",itemId="196750899",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=161369368"},
-		{key="PolarBear_K_2025",name="Polar Bear",kind="Knife",rarity="Uncommon",itemId="120422092957504",image="rbxthumb://type=Asset&w=150&h=150&id=120422092957504"},
-		{key="Pool_K_2025",name="Pool",kind="Knife",rarity="Uncommon",itemId="112511843095202",image="rbxthumb://type=Asset&w=150&h=150&id=112511843095202"},
-		{key="PopArt_G_2025",name="Pop Art",kind="Gun",rarity="Rare",itemId="90526048501163",image="rbxthumb://type=Asset&w=150&h=150&id=90526048501163"},
-		{key="PopArt_K_2025",name="Pop Art",kind="Knife",rarity="Rare",itemId="123269723073737",image="rbxthumb://type=Asset&w=150&h=150&id=123269723073737"},
-		{key="Popsicle_G_2024",name="Popsicle",kind="Gun",rarity="Uncommon",itemId="18322191060",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322191060"},
-		{key="Popsicle_K_2023",name="Popsicle",kind="Knife",rarity="Uncommon",itemId="13944131195",image="rbxassetid://13944131578"},
-		{key="Portal_G_2020",name="Portal",kind="Gun",rarity="Uncommon",itemId="5866461926",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866461926"},
-		{key="Portal_K_2020",name="Portal",kind="Knife",rarity="Rare",itemId="5866444722",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866444722"},
-		{key="Potion",name="Potion",kind="Knife",rarity="Uncommon",itemId="1133366632",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133366632"},
-		{key="PotionG2018",name="Potion",kind="Gun",rarity="Uncommon",itemId="2513742133",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513742133"},
-		{key="PotionK2018",name="Potion",kind="Knife",rarity="Uncommon",itemId="2513733987",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513733987"},
-		{key="Predator",name="Predator",kind="Gun",rarity="Legendary",itemId="203810176",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203810176"},
-		{key="PredatorKnife",name="Predator",kind="Knife",rarity="Legendary",itemId="235372015",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235372015"},
-		{key="Present",name="Present",kind="Knife",rarity="Common",itemId="1268699212",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268699212"},
-		{key="Present_K_2023",name="Present",kind="Knife",rarity="Common",itemId="15635553149",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635553149"},
-		{key="Prince_G_2026",name="Prince",kind="Gun",rarity="Rare",itemId="87296563281923",image="rbxthumb://type=Asset&w=150&h=150&id=87296563281923"},
-		{key="Prism",name="Prism",kind="Knife",rarity="Common",itemId="306046703",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=306046703"},
 		{key="Prismatic",name="Prismatic",kind="Knife",rarity="Godly",itemId="5360359935",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5360359935"},
-		{key="PumpkinPatch",name="Pumpkin",kind="Knife",rarity="Common",itemId="4210931354",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210931354"},
-		{key="PumpkinPatch_G_2025",name="Pumpkin Patch",kind="Gun",rarity="Uncommon",itemId="117088166092009",image="rbxthumb://type=Asset&w=150&h=150&id=117088166092009"},
-		{key="PumpkinPatch_K_2025",name="Pumpkin",kind="Knife",rarity="Uncommon",itemId="119626042140839",image="rbxthumb://type=Asset&w=150&h=150&id=119626042140839"},
-		{key="PumpkinPie_K_2023",name="Pumpkin Pie",kind="Knife",rarity="Uncommon",itemId="15413117611",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15413117611"},
-		{key="Pumpkin_G_2023",name="Pumpkin",kind="Gun",rarity="Common",itemId="15091327743",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091327743"},
-		{key="Pumpkin_K_2020",name="Pumpkin",kind="Knife",rarity="Uncommon",itemId="5872490600",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5872490600"},
 		{key="Pumpking",name="Pumpking",kind="Knife",rarity="Godly",itemId="1138143590",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133082421"},
 		{key="PurpleSeer",name="Purple Seer",kind="Knife",rarity="Godly",itemId="3184125244",image="rbxassetid://3184140119"},
-		{key="RBKnife",name="RB Knife",kind="Knife",rarity="Common",itemId="5984754897",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5984754897"},
-		{key="RIP",name="RIP",kind="Gun",rarity="Common",itemId="4210947993",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210947993"},
-		{key="Rainbow",name="Rainbow",kind="Knife",rarity="Rare",itemId="196750963",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=159747377"},
-		{key="RainbowGun",name="Rainbow",kind="Gun",rarity="Rare",itemId="3183640145",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183640145"},
 		{key="Rainbow_G",name="Rainbow Gun",kind="Gun",rarity="Godly",itemId="12966354606",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12966354606"},
 		{key="Rainbow_K",name="Rainbow",kind="Knife",rarity="Godly",itemId="12966184630",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12966184630"},
-		{key="RandLuger",name="Glitch2",kind="Knife",rarity="Common",itemId="196751515",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=196751515"},
-		{key="Raven_K_2026",name="Raven",kind="Knife",rarity="Rare",itemId="118998301681341",image="rbxthumb://type=Asset&w=150&h=150&id=118998301681341"},
 		{key="Raygun",name="Raygun",kind="Gun",rarity="Godly",itemId="139431943195380",image="rbxthumb://type=Asset&w=150&h=150&id=139431943195380"},
-		{key="RaygunBronze",name="Bronze Raygun",kind="Gun",rarity="Unique",itemId="138881346504998",image="rbxthumb://type=Asset&w=150&h=150&id=138881346504998"},
 		{key="RaygunChroma",name="Raygun",kind="Gun",rarity="Godly",itemId="139431943195380",image="rbxthumb://type=Asset&w=150&h=150&id=83259634072260",chroma=true},
-		{key="RaygunGold",name="Gold Raygun",kind="Gun",rarity="Unique",itemId="76250851065456",image="rbxthumb://type=Asset&w=150&h=150&id=76250851065456"},
-		{key="RaygunRed",name="Red Raygun",kind="Gun",rarity="Unique",itemId="132354489228618",image="rbxthumb://type=Asset&w=150&h=150&id=132354489228618"},
-		{key="RaygunSilver",name="Silver Raygun",kind="Gun",rarity="Unique",itemId="71511736314707",image="rbxthumb://type=Asset&w=150&h=150&id=71511736314707"},
-		{key="RbxScary_K_2023",name="Ghoulish",kind="Knife",rarity="Common",itemId="14967668214",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=14967668214"},
-		{key="Reaver",name="Reaver",kind="Knife",rarity="Rare",itemId="7791484774",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7791484774"},
-		{key="Reaver_Ancient",name="Reaver",kind="Knife",rarity="Ancient",itemId="7791640819",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7791640819"},
-		{key="Reaver_Godly",name="Reaver",kind="Knife",rarity="Godly",itemId="7791511648",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7791511648"},
-		{key="Reaver_Legendary",name="Reaver",kind="Knife",rarity="Legendary",itemId="7791485669",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7791485669"},
-		{key="RedFire",name="Red Fire",kind="Knife",rarity="Legendary",itemId="1269256860",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1269256860"},
-		{key="RedHallow",name="Red Hallow",kind="Knife",rarity="Unique",itemId="2511343130",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2511343130"},
-		{key="RedIceblaster",name="Red Iceblaster",kind="Gun",rarity="Unique",itemId="6404168049",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404168049"},
-		{key="RedIcebreaker",name="Red Icebreaker",kind="Knife",rarity="Unique",itemId="6404129111",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404129111"},
 		{key="RedLuger",name="Red Luger",kind="Gun",rarity="Godly",itemId="332044583",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332044583",angles=v(4.188790205,0,0)},
 		{key="RedSeer",name="Red Seer",kind="Knife",rarity="Godly",itemId="3184122829",image="rbxassetid://3184139367"},
-		{key="Reindeer_K_2024",name="Reindeer",kind="Knife",rarity="Common",itemId="109101361674956",image="rbxthumb://type=Asset&w=150&h=150&id=109101361674956"},
-		{key="Reindeer_K_2025",name="Reindeer",kind="Knife",rarity="Common",itemId="122078592955794",image="rbxthumb://type=Asset&w=150&h=150&id=122078592955794"},
-		{key="Reptile",name="Reptile",kind="Knife",rarity="Common",itemId="197499641",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=162672131"},
-		{key="Retro_K_2025",name="Retro",kind="Knife",rarity="Uncommon",itemId="85299848190695",image="rbxthumb://type=Asset&w=150&h=150&id=85299848190695"},
-		{key="Ribbon_K_2023",name="Ribbon",kind="Knife",rarity="Common",itemId="15635552019",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635552019"},
-		{key="Ribbons_K_2021",name="Ribbons",kind="Knife",rarity="Common",itemId="8304754882",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304754882"},
-		{key="Ripper_G_2020",name="Ripper",kind="Gun",rarity="Legendary",itemId="5866460591",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866460591"},
-		{key="Ripper_K_2020",name="Ripper",kind="Knife",rarity="Legendary",itemId="5866441301",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5866441301"},
-		{key="Ritual_G_2024",name="Ritual",kind="Gun",rarity="Rare",itemId="122021199074749",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=122021199074749"},
-		{key="Robot_K_2024",name="Robot",kind="Knife",rarity="Rare",itemId="16959778188",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16959778188"},
-		{key="Rose_K_2023",name="Rose",kind="Knife",rarity="Uncommon",itemId="12339325736",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339325736"},
-		{key="Roses",name="Roses",kind="Knife",rarity="Common",itemId="363352002",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=363352002"},
-		{key="Rune",name="Rune",kind="Knife",rarity="Legendary",itemId="3183607894",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183607894"},
-		{key="Runic_K_2022",name="Curse",kind="Knife",rarity="Rare",itemId="11254123390",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254123390"},
 		{key="Sakura_K",name="Sakura",kind="Knife",rarity="Godly",itemId="12339366064",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12339366064"},
-		{key="Sand_K_2026",name="Sand",kind="Knife",rarity="Common",itemId="138109619662236",image="rbxthumb://type=Asset&w=150&h=150&id=138109619662236"},
-		{key="Sands",name="Sands",kind="Gun",rarity="Godly",itemId="119213058412452",image="rbxthumb://type=Asset&w=150&h=150&id=119213058412452"},
-		{key="SandsChroma",name="Sands",kind="Gun",rarity="Godly",itemId="119213058412452",image="rbxassetid://87010945460323",chroma=true},
-		{key="Sandy",name="Sandy",kind="Knife",rarity="Common",itemId="365568056",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365568056"},
-		{key="Sandy_G_2024",name="Sandy",kind="Gun",rarity="Common",itemId="18323752709",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18323752709"},
-		{key="Santa",name="Santa",kind="Knife",rarity="Common",itemId="331746096",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331746096"},
-		{key="Santa2017",name="Santa",kind="Knife",rarity="Common",itemId="1268703618",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268703618"},
-		{key="SantaGun",name="Santa",kind="Gun",rarity="Common",itemId="332496861",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332496861"},
-		{key="Santa_G_2018",name="Elf",kind="Gun",rarity="Common",itemId="2669785184",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669785184"},
-		{key="Santa_G_2023",name="Santa",kind="Gun",rarity="Common",itemId="15635550625",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635550625"},
-		{key="Santa_K_2018",name="Santa",kind="Knife",rarity="Common",itemId="2669637780",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669637780"},
-		{key="SantasMagic",name="Santa's Magic",kind="Knife",rarity="Legendary",itemId="4535483042",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4535483042"},
-		{key="SantasSpirit",name="Santa's Spirit",kind="Knife",rarity="Legendary",itemId="6123357775",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6123357775"},
 		{key="Saw",name="Saw",kind="Knife",rarity="Godly",itemId="235381341",image="rbxassetid://3187397991"},
 		{key="SawChroma",name="Saw",kind="Knife",rarity="Godly",itemId="3187392992",image="rbxassetid://3187398132",chroma=true},
-		{key="Scarf_K_2023",name="Scarf",kind="Knife",rarity="Common",itemId="15415482999",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15415482999"},
-		{key="Scarytree_K_2026",name="Scarytree",kind="Knife",rarity="Common",itemId="111565010485529",image="rbxthumb://type=Asset&w=150&h=150&id=111565010485529"},
-		{key="Scratch",name="Scratch",kind="Knife",rarity="Legendary",itemId="531873371",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873371"},
-		{key="ScratchBlue",name="Scratch",kind="Knife",rarity="Legendary",itemId="1133316381",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133316381"},
 		{key="Scythe",name="Batwing",kind="Knife",rarity="Ancient",itemId="2511791893",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=375690925"},
-		{key="Season1TestKnife",name="S1 Test Knife",kind="Knife",rarity="Common",itemId="196751515",image="http://www.roblox.com/asset/?id=191788694"},
 		{key="SeerChroma",name="Seer",kind="Knife",rarity="Godly",itemId="3184125538",image="rbxassetid://3184140321",chroma=true},
-		{key="Serpent_K_2026",name="Serpent",kind="Knife",rarity="Rare",itemId="134945464741168",image="rbxthumb://type=Asset&w=150&h=150&id=134945464741168"},
-		{key="Shaded",name="Shaded",kind="Knife",rarity="Common",itemId="4659636085",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659636085"},
-		{key="ShadowKnife",name="Shadow",kind="Knife",rarity="Classic",itemId="474030882",image="http://www.roblox.com/asset/?id=144070096",angles=v(-1.570796327,-0.7853981634,0)},
-		{key="Shadow_G_2026",name="Shadow",kind="Gun",rarity="Legendary",itemId="131289807674112",image="rbxthumb://type=Asset&w=150&h=150&id=131289807674112"},
 		{key="Shark",name="Shark",kind="Gun",rarity="Godly",itemId="203858533",image="rbxassetid://3187421705",angles=v(-2.094395102,0,0)},
 		{key="SharkChroma",name="Shark",kind="Gun",rarity="Godly",itemId="3187395738",image="rbxassetid://3187421856",angles=v(-2.094395102,0,0),chroma=true},
-		{key="SharkSeeker",name="SharkSeeker",kind="Gun",rarity="Unique",itemId="6967771328",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6967771328",angles=v(2.443460953,0,0)},
-		{key="Sharky_K_2024",name="Sharky",kind="Knife",rarity="Rare",itemId="18322179563",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322179563"},
-		{key="Sidewinder",name="Sidewinder",kind="Knife",rarity="Common",itemId="305503783",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305503783"},
-		{key="SilentNight_G_2020",name="Silent Night",kind="Gun",rarity="Rare",itemId="6121862034",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121862034"},
-		{key="SilentNight_K_2020",name="Silent Night",kind="Knife",rarity="Rare",itemId="6121851313",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121851313"},
-		{key="SilverCandy",name="Silver Candy",kind="Knife",rarity="Unique",itemId="1520190188",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1520190188"},
-		{key="SilverHallow",name="Silver Hallow",kind="Knife",rarity="Unique",itemId="2511341094",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2511341094"},
-		{key="SilverHarvester",name="Silver Harvester",kind="Gun",rarity="Unique",itemId="8194217388",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8194217388",angles=v(0.6108652382,3.141592654,1.570796327)},
-		{key="SilverIceblaster",name="Silver Iceblaster",kind="Gun",rarity="Unique",itemId="6404166698",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404166698"},
-		{key="SilverIcebreaker",name="Silver Icebreaker",kind="Knife",rarity="Unique",itemId="6404126280",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6404126280"},
-		{key="SilverSugar",name="Silver Sugar",kind="Gun",rarity="Unique",itemId="3215261680",image="rbxassetid://3215355602",angles=v(4.188790205,0,3.141592654)},
-		{key="SilverVampiresEdge",name="Silver Vamp's Edge",kind="Knife",rarity="Unique",itemId="6084840560",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=12253494893"},
-		{key="Skelly_K_2026",name="Skelly",kind="Knife",rarity="Uncommon",itemId="138633100901651",image="rbxthumb://type=Asset&w=150&h=150&id=138633100901651"},
-		{key="Sketch",name="Sketch",kind="Gun",rarity="Uncommon",itemId="203808108",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203808108"},
-		{key="SketchYT",name="Sketchy",kind="Knife",rarity="Common",itemId="546161470",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=546161470"},
-		{key="Skool",name="Skool",kind="Knife",rarity="Common",itemId="295269977",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=295269977"},
-		{key="Skull_K_2023",name="Etched",kind="Knife",rarity="Common",itemId="15091321393",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091321393"},
-		{key="Skulls",name="Skulls",kind="Knife",rarity="Legendary",itemId="4210915060",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210915060"},
-		{key="Skulls_K_2021",name="Skulls",kind="Knife",rarity="Uncommon",itemId="7800220325",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800220325"},
-		{key="Skulls_K_2026",name="Skulls",kind="Knife",rarity="Common",itemId="81097195353289",image="rbxthumb://type=Asset&w=150&h=150&id=81097195353289"},
-		{key="Skyline_K_2025",name="Skyline",kind="Knife",rarity="Common",itemId="75608370390005",image="rbxthumb://type=Asset&w=150&h=150&id=75608370390005"},
-		{key="Slashed_K_2020",name="Slashed",kind="Knife",rarity="Common",itemId="5929317433",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5929317433"},
 		{key="Slasher",name="Slasher",kind="Knife",rarity="Godly",itemId="315506122",image="rbxassetid://3187398274"},
 		{key="SlasherChroma",name="Slasher",kind="Knife",rarity="Godly",itemId="3187393285",image="rbxassetid://3187398385",chroma=true},
-		{key="Slate",name="Slate",kind="Knife",rarity="Common",itemId="198434520",image="http://www.roblox.com/asset/?id=198453556"},
-		{key="Sleigh_K_2024",name="Sleigh",kind="Knife",rarity="Rare",itemId="74917318027165",image="rbxthumb://type=Asset&w=150&h=150&id=74917318027165"},
-		{key="SlimeG",name="Slime",kind="Gun",rarity="Common",itemId="2513742319",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513742319"},
-		{key="SlimeK",name="Slime",kind="Knife",rarity="Common",itemId="2513734227",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513734227"},
-		{key="SlimyK",name="Slimy",kind="Knife",rarity="Common",itemId="4210932676",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210932676"},
-		{key="SlouseClown",name="Clown",kind="Knife",rarity="Unique",itemId="315501118",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501118"},
-		{key="SlouseClownGun",name="Clown",kind="Gun",rarity="Unique",itemId="4659627976",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659627976"},
-		{key="SnakebiteG",name="Snakebite",kind="Gun",rarity="Rare",itemId="4210925026",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210925026"},
-		{key="SnakebiteK",name="Snakebite",kind="Knife",rarity="Rare",itemId="4210939388",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210939388"},
-		{key="Snoop",name="Red",kind="Knife",rarity="Uncommon",itemId="473626150",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=473626150"},
 		{key="SnowDagger",name="Snow Dagger",kind="Knife",rarity="Godly",itemId="95328449981238",image="rbxthumb://type=Asset&w=150&h=150&id=95328449981238"},
-		{key="SnowDaggerBronze",name="Bronze Snow Dagger",kind="Knife",rarity="Unique",itemId="134312132943601",image="rbxthumb://type=Asset&w=150&h=150&id=134312132943601"},
 		{key="SnowDaggerChroma",name="Snow Dagger",kind="Knife",rarity="Godly",itemId="95328449981238",image="rbxassetid://128749805685925",chroma=true},
-		{key="SnowDaggerGold",name="Gold Snow Dagger",kind="Knife",rarity="Unique",itemId="70701057041846",image="rbxthumb://type=Asset&w=150&h=150&id=70701057041846"},
-		{key="SnowDaggerRed",name="Red Snow Dagger",kind="Knife",rarity="Unique",itemId="87617250559234",image="rbxthumb://type=Asset&w=150&h=150&id=87617250559234"},
-		{key="SnowDaggerSilver",name="Silver Snow Dagger",kind="Knife",rarity="Unique",itemId="128427983277729",image="rbxthumb://type=Asset&w=150&h=150&id=128427983277729"},
-		{key="Snowball_G_2025",name="Snowball",kind="Gun",rarity="Common",itemId="104416405402940",image="rbxthumb://type=Asset&w=150&h=150&id=104416405402940"},
-		{key="Snowball_K_2025",name="Snowball",kind="Knife",rarity="Common",itemId="119914093248842",image="rbxthumb://type=Asset&w=150&h=150&id=119914093248842"},
 		{key="Snowcannon",name="Snowcannon",kind="Gun",rarity="Godly",itemId="129186939023729",image="rbxthumb://type=Asset&w=150&h=150&id=129186939023729"},
-		{key="SnowcannonBronze",name="Bronze Snowcannon",kind="Gun",rarity="Unique",itemId="84743767811732",image="rbxthumb://type=Asset&w=150&h=150&id=84743767811732"},
 		{key="SnowcannonChroma",name="Snowcannon",kind="Gun",rarity="Godly",itemId="129186939023729",image="rbxassetid://110767110638211",chroma=true},
-		{key="SnowcannonGold",name="Gold Snowcannon",kind="Gun",rarity="Unique",itemId="115609046800090",image="rbxthumb://type=Asset&w=150&h=150&id=115609046800090"},
-		{key="SnowcannonRed",name="Red Snowcannon",kind="Gun",rarity="Unique",itemId="110812086479763",image="rbxthumb://type=Asset&w=150&h=150&id=110812086479763"},
-		{key="SnowcannonSilver",name="Silver Snowcannon",kind="Gun",rarity="Unique",itemId="83838802472095",image="rbxthumb://type=Asset&w=150&h=150&id=83838802472095"},
-		{key="Snowfall_K_2023",name="Snowfall",kind="Knife",rarity="Common",itemId="15635568751",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635568751"},
 		{key="Snowflake",name="Snowflake",kind="Knife",rarity="Godly",itemId="1268932977",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268932977"},
-		{key="Snowflake_G_2018",name="Snowflake",kind="Gun",rarity="Uncommon",itemId="2669786515",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669786515"},
-		{key="Snowflake_G_2022",name="Snowflake",kind="Gun",rarity="Uncommon",itemId="11834437796",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834437796"},
-		{key="Snowflake_G_2023",name="Snowflake",kind="Gun",rarity="Rare",itemId="15635575718",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635575718"},
-		{key="Snowflake_K_2018",name="Snowflake",kind="Knife",rarity="Uncommon",itemId="2669639913",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669639913"},
-		{key="Snowflake_K_2022",name="Snowflake",kind="Knife",rarity="Uncommon",itemId="11834397133",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834397133"},
-		{key="Snowflakes_G_2019",name="Snowflakes",kind="Gun",rarity="Common",itemId="4534866065",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534866065"},
-		{key="Snowflakes_K_2019",name="Snowflakes",kind="Knife",rarity="Common",itemId="4534855045",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4534855045"},
-		{key="Snowflakes_K_2020",name="Snowflakes",kind="Knife",rarity="Rare",itemId="6123338102",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6123338102"},
-		{key="Snowglobe_K_2023",name="Snowglobe",kind="Knife",rarity="Rare",itemId="15635576863",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635576863"},
-		{key="Snowman",name="Snowman",kind="Knife",rarity="Uncommon",itemId="331745799",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331745799"},
-		{key="SnowmanGun",name="Snowman",kind="Gun",rarity="Uncommon",itemId="332497603",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497603"},
-		{key="Snowman_G_2018",name="Snowman",kind="Gun",rarity="Common",itemId="2669786846",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669786846"},
-		{key="Snowman_G_2021",name="Snowman",kind="Gun",rarity="Uncommon",itemId="8304766932",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304766932"},
-		{key="Snowman_G_2022",name="Snowman",kind="Gun",rarity="Common",itemId="11834436620",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834436620"},
-		{key="Snowman_G_2023",name="Snowman",kind="Gun",rarity="Uncommon",itemId="15635572427",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635572427"},
-		{key="Snowman_K_2018",name="Snowman",kind="Knife",rarity="Common",itemId="2669640152",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669640152"},
-		{key="Snowman_K_2021",name="Snowman",kind="Knife",rarity="Uncommon",itemId="8304753468",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304753468"},
-		{key="Snowman_K_2022",name="Snowman",kind="Knife",rarity="Common",itemId="11834391469",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834391469"},
-		{key="Snowman_K_2024",name="Snowman",kind="Knife",rarity="Uncommon",itemId="85751270338066",image="rbxthumb://type=Asset&w=150&h=150&id=85751270338066"},
-		{key="Snowstorm",name="Snowstorm",kind="Knife",rarity="Godly",itemId="70973050894155",image="rbxthumb://type=Asset&w=150&h=150&id=70973050894155"},
 		{key="SnowstormChroma",name="Snowstorm",kind="Knife",rarity="Godly",itemId="70973050894155",image="rbxassetid://94202294092932",chroma=true},
-		{key="Snowy",name="Snowy",kind="Knife",rarity="Uncommon",itemId="332011125",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332011125"},
-		{key="Snowy2017",name="Snowy",kind="Knife",rarity="Rare",itemId="1268705947",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268705947"},
-		{key="Soda_G_2025",name="Soda",kind="Gun",rarity="Uncommon",itemId="132525981806780",image="rbxthumb://type=Asset&w=150&h=150&id=132525981806780"},
-		{key="Soda_K_2025",name="Soda",kind="Knife",rarity="Uncommon",itemId="89899263078420",image="rbxthumb://type=Asset&w=150&h=150&id=89899263078420"},
-		{key="Sorry",name="Corrupt",kind="Knife",rarity="Unique",itemId="197879343",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=197879343"},
-		{key="Space",name="Space",kind="Knife",rarity="Rare",itemId="3183607442",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183607442"},
-		{key="Sparkle",name="Sparkle",kind="Gun",rarity="Legendary",itemId="203869110",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203869110"},
-		{key="Sparkle1",name="Sparkle1",kind="Knife",rarity="Common",itemId="310709709",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310709709"},
-		{key="Sparkle10",name="Sparkle10",kind="Knife",rarity="Common",itemId="310715768",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310715768"},
-		{key="Sparkle2",name="Sparkle2",kind="Knife",rarity="Common",itemId="310710191",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310710191"},
-		{key="Sparkle3",name="Sparkle3",kind="Knife",rarity="Common",itemId="310710694",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310710694"},
-		{key="Sparkle4",name="Sparkle4",kind="Knife",rarity="Common",itemId="310712788",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310712788"},
-		{key="Sparkle5",name="Sparkle5",kind="Knife",rarity="Common",itemId="310713235",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310713235"},
-		{key="Sparkle6",name="Sparkle6",kind="Knife",rarity="Common",itemId="310713648",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310713648"},
-		{key="Sparkle7",name="Sparkle7",kind="Knife",rarity="Common",itemId="310714089",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310714089"},
-		{key="Sparkle8",name="Sparkle8",kind="Knife",rarity="Common",itemId="310714407",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310714407"},
-		{key="Sparkle9",name="Sparkle9",kind="Knife",rarity="Common",itemId="310715104",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=310715104"},
-		{key="Spearmint_G_2025",name="Spearmint",kind="Gun",rarity="Rare",itemId="81352860339620",image="rbxthumb://type=Asset&w=150&h=150&id=81352860339620"},
-		{key="Spearmint_K_2025",name="Spearmint",kind="Knife",rarity="Rare",itemId="98506456649552",image="rbxthumb://type=Asset&w=150&h=150&id=98506456649552"},
-		{key="Spectral_G_2021",name="Spectral",kind="Gun",rarity="Legendary",itemId="7800255531",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800255531"},
-		{key="Spectral_K_2021",name="Spectral",kind="Knife",rarity="Legendary",itemId="7800226793",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800226793"},
 		{key="Spectre2022",name="Spectre",kind="Gun",rarity="Godly",itemId="11229779932",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11229779932"},
-		{key="Spectrum",name="Spectrum",kind="Knife",rarity="Rare",itemId="198441038",image="http://www.roblox.com/asset/?id=198458862"},
 		{key="Spider",name="Spider",kind="Knife",rarity="Godly",itemId="473571549",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315120760",positionOffset=v(0,0,0.55)},
-		{key="Spider_K_2023",name="Spider",kind="Knife",rarity="Common",itemId="15091399982",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091399982"},
-		{key="Spitfire",name="Spitfire",kind="Gun",rarity="Rare",itemId="197829561",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=159971321"},
-		{key="Splash",name="Splash",kind="Knife",rarity="Legendary",itemId="235371439",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235371439"},
-		{key="Splash_G",name="Splash",kind="Gun",rarity="Legendary",itemId="4659626370",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4659626370"},
-		{key="Splat",name="Splat",kind="Gun",rarity="Common",itemId="3183639522",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183639522"},
-		{key="Splatter",name="Splatter",kind="Knife",rarity="Common",itemId="16964346058",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16964346058"},
-		{key="Spring_K_2024",name="Spring",kind="Knife",rarity="Rare",itemId="16959775902",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16959775902"},
-		{key="Squire",name="Squire",kind="Knife",rarity="Rare",itemId="315501560",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315501560"},
-		{key="Stainless",name="Stainless",kind="Knife",rarity="Common",itemId="235366771",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235366771"},
-		{key="Stalker",name="Stalker",kind="Knife",rarity="Uncommon",itemId="198439107",image="http://www.roblox.com/asset/?id=198455980"},
-		{key="Star",name="Star",kind="Gun",rarity="Common",itemId="203807904",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203807904"},
-		{key="Starfish_G_2024",name="Starfish",kind="Gun",rarity="Common",itemId="18322189584",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322189584"},
-		{key="Starfish_K_2024",name="Starfish",kind="Knife",rarity="Common",itemId="18322176343",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322176343"},
-		{key="Starry_G_2020",name="Starry",kind="Gun",rarity="Common",itemId="5930731295",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5930731295"},
-		{key="Starry_G_2021",name="Starry",kind="Gun",rarity="Rare",itemId="8304772774",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304772774"},
-		{key="Starry_K_2021",name="Starry",kind="Knife",rarity="Rare",itemId="8304757707",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304757707"},
-		{key="Starry_K_2026",name="Starry",kind="Knife",rarity="Uncommon",itemId="130537925107449",image="rbxthumb://type=Asset&w=150&h=150&id=130537925107449"},
-		{key="Stars_G_2023",name="Stars",kind="Gun",rarity="Uncommon",itemId="15635574031",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635574031"},
-		{key="Stars_K_2023",name="Stars",kind="Knife",rarity="Uncommon",itemId="15635559978",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635559978"},
-		{key="Static",name="Static",kind="Knife",rarity="Common",itemId="365568163",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365568163"},
-		{key="Steel_G_2023",name="Steel",kind="Gun",rarity="Uncommon",itemId="15091341552",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091341552"},
-		{key="Steel_K_2023",name="Steel",kind="Knife",rarity="Uncommon",itemId="15091405483",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091405483"},
-		{key="StickersH_K_2025",name="Stickers",kind="Knife",rarity="Common",itemId="100461386281007",image="rbxthumb://type=Asset&w=150&h=150&id=100461386281007"},
-		{key="StickersT2025",name="Stickers",kind="Knife",rarity="Common",itemId="115280072896190",image="rbxthumb://type=Asset&w=150&h=150&id=115280072896190"},
-		{key="StickersX25",name="Stickers",kind="Knife",rarity="Common",itemId="115280072896190",image="rbxthumb://type=Asset&w=150&h=150&id=115280072896190"},
-		{key="StickersX_G_2022",name="Stickers",kind="Gun",rarity="Common",itemId="11834432971",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834432971"},
-		{key="StickersX_G_2025",name="Stickers",kind="Gun",rarity="Common",itemId="127489830827583",image="rbxthumb://type=Asset&w=150&h=150&id=127489830827583"},
-		{key="StickersX_K_2022",name="Stickers",kind="Knife",rarity="Common",itemId="11834387858",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834387858"},
-		{key="StickersX_K_2025",name="Stickers",kind="Knife",rarity="Common",itemId="102283625659356",image="rbxthumb://type=Asset&w=150&h=150&id=102283625659356"},
-		{key="Stickers_G_2021",name="Stickers",kind="Gun",rarity="Common",itemId="7800257010",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800257010"},
-		{key="Stickers_G_2024",name="Stickers",kind="Gun",rarity="Common",itemId="108122054293502",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=108122054293502"},
-		{key="Stickers_G_2025",name="Stickers",kind="Gun",rarity="Common",itemId="75123474631661",image="rbxthumb://type=Asset&w=150&h=150&id=75123474631661"},
-		{key="Stickers_K_2021",name="Stickers",kind="Knife",rarity="Common",itemId="7800229084",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800229084"},
-		{key="Stickers_K_2022",name="Stickers",kind="Knife",rarity="Common",itemId="11254067158",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254067158"},
-		{key="Stickers_K_2024",name="Stickers",kind="Knife",rarity="Common",itemId="120248733900674",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=120248733900674"},
-		{key="Stickers_K_2025",name="Stickers",kind="Knife",rarity="Common",itemId="98868784444742",image="rbxthumb://type=Asset&w=150&h=150&id=98868784444742"},
-		{key="Stickers_X_G_2024",name="Stickers",kind="Gun",rarity="Common",itemId="91224254479440",image="rbxthumb://type=Asset&w=150&h=150&id=91224254479440"},
-		{key="Stickers_X_K_2024",name="Stickers",kind="Knife",rarity="Common",itemId="83843575465564",image="rbxthumb://type=Asset&w=150&h=150&id=83843575465564"},
-		{key="Stockings_G_2022",name="Stockings",kind="Gun",rarity="Uncommon",itemId="11834440319",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834440319"},
-		{key="Stockings_G_2024",name="Stockings",kind="Gun",rarity="Common",itemId="76288270695961",image="rbxthumb://type=Asset&w=150&h=150&id=76288270695961"},
-		{key="Stockings_K_2020",name="Stockings",kind="Knife",rarity="Common",itemId="6123335682",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6123335682"},
-		{key="Stockings_K_2022",name="Stockings",kind="Knife",rarity="Uncommon",itemId="11834392930",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834392930"},
-		{key="Storm_K_2024",name="Storm",kind="Knife",rarity="Rare",itemId="97369825731567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=97369825731567"},
-		{key="Strawberries_G_2026",name="Strawberries",kind="Gun",rarity="Common",itemId="128646835922561",image="rbxthumb://type=Asset&w=150&h=150&id=128646835922561"},
-		{key="Strawberries_K_2026",name="Strawberries",kind="Knife",rarity="Common",itemId="73897192147749",image="rbxthumb://type=Asset&w=150&h=150&id=73897192147749"},
-		{key="Striped_G_2025",name="Striped",kind="Gun",rarity="Common",itemId="118530164125152",image="rbxthumb://type=Asset&w=150&h=150&id=118530164125152"},
-		{key="Striped_K_2025",name="Striped",kind="Knife",rarity="Common",itemId="136747578920542",image="rbxthumb://type=Asset&w=150&h=150&id=136747578920542"},
-		{key="Sub",name="Sub",kind="Knife",rarity="Common",itemId="546159250",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=546159250"},
 		{key="Sugar",name="Sugar",kind="Gun",rarity="Godly",itemId="332848695",image="rbxassetid://3215356000",angles=v(4.188790205,0,3.141592654)},
-		{key="Summer_Stickers_G_2023",name="Stickers",kind="Gun",rarity="Common",itemId="13944151514",image="rbxassetid://13944151909"},
-		{key="Summer_Stickers_K_2023",name="Stickers",kind="Knife",rarity="Common",itemId="13944129596",image="rbxassetid://13944129977"},
-		{key="Sunny_G_2025",name="Sunny",kind="Gun",rarity="Rare",itemId="93906279038399",image="rbxthumb://type=Asset&w=150&h=150&id=93906279038399"},
 		{key="SunsetGun",name="Sunrise",kind="Gun",rarity="Godly",itemId="129480661108374",image="rbxthumb://type=Asset&w=150&h=150&id=129480661108374"},
 		{key="SunsetGunChroma",name="Sunrise",kind="Gun",rarity="Godly",itemId="129480661108374",image="rbxthumb://type=Asset&w=150&h=150&id=124766755976937",chroma=true},
 		{key="SunsetKnife",name="Sunset",kind="Knife",rarity="Godly",itemId="103526268515240",image="rbxthumb://type=Asset&w=150&h=150&id=103526268515240"},
 		{key="SunsetKnifeChroma",name="Sunset",kind="Knife",rarity="Godly",itemId="103526268515240",image="rbxassetid://118232478609755",chroma=true},
-		{key="Sunset_G_2023",name="Sun",kind="Gun",rarity="Rare",itemId="13944155639",image="rbxassetid://13944156090"},
-		{key="Sunset_G_2026",name="Sunset",kind="Gun",rarity="Rare",itemId="120907601916735",image="rbxthumb://type=Asset&w=150&h=150&id=120907601916735"},
-		{key="Survivors_K_2022",name="Makeshift",kind="Knife",rarity="Rare",itemId="11254180750",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254180750"},
-		{key="Sweater",name="Sweater",kind="Knife",rarity="Uncommon",itemId="1268704902",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268704902"},
-		{key="Sweater_G_2018",name="Sweater",kind="Gun",rarity="Uncommon",itemId="2669787088",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669787088"},
-		{key="Sweater_G_2025",name="Sweater",kind="Gun",rarity="Uncommon",itemId="118557229750245",image="rbxthumb://type=Asset&w=150&h=150&id=118557229750245"},
-		{key="Sweater_K_2018",name="Sweater",kind="Knife",rarity="Uncommon",itemId="2669640567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669640567"},
-		{key="Sweater_K_2025",name="Sweater",kind="Knife",rarity="Uncommon",itemId="102130993592804",image="rbxthumb://type=Asset&w=150&h=150&id=102130993592804"},
 		{key="Sweet",name="Sweet",kind="Knife",rarity="Godly",itemId="126937716954396",image="rbxthumb://type=Asset&w=150&h=150&id=126937716954396"},
 		{key="SweetChroma",name="Sweet",kind="Knife",rarity="Godly",itemId="126937716954396",image="rbxassetid://90923771881248",chroma=true},
-		{key="Sweet_K_2026",name="Yummy",kind="Knife",rarity="Rare",itemId="113677688954146",image="rbxthumb://type=Asset&w=150&h=150&id=113677688954146"},
-		{key="Sweetheart",name="Sweetheart",kind="Knife",rarity="Common",itemId="363150761",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=363150761"},
-		{key="Swirl_K_2021",name="Swirl",kind="Knife",rarity="Rare",itemId="8304757110",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304757110"},
 		{key="SwirlyAxe",name="Swirly Axe",kind="Knife",rarity="Ancient",itemId="8304801000",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304801000"},
-		{key="SwirlyAxeBlue",name="Blue Swirly",kind="Knife",rarity="Unique",itemId="9552048857",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552048857"},
-		{key="SwirlyAxeBronze",name="Bronze Swirly",kind="Knife",rarity="Unique",itemId="9552050165",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552050165"},
-		{key="SwirlyAxeGold",name="Gold Swirly",kind="Knife",rarity="Unique",itemId="9552054920",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552054920"},
-		{key="SwirlyAxeSilver",name="Silver Swirly",kind="Knife",rarity="Unique",itemId="9552051805",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552051805"},
 		{key="SwirlyBlade",name="Swirly Blade",kind="Knife",rarity="Godly",itemId="8304805693",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304805693"},
 		{key="SwirlyGun",name="Swirly Gun",kind="Gun",rarity="Godly",itemId="8305264097",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8305002569"},
-		{key="SwirlyGunBlue",name="Blue Swirly",kind="Gun",rarity="Unique",itemId="9552060741",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552060741"},
-		{key="SwirlyGunBronze",name="Bronze Swirly",kind="Gun",rarity="Unique",itemId="9552063524",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552063524"},
 		{key="SwirlyGunChroma",name="Swirly Gun",kind="Gun",rarity="Godly",itemId="8311393414",image="http://www.roblox.com/asset/?id=8311453396",chroma=true},
-		{key="SwirlyGunGold",name="Gold Swirly",kind="Gun",rarity="Unique",itemId="9552065167",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552065167"},
-		{key="SwirlyGunSilver",name="Silver Swirly",kind="Gun",rarity="Unique",itemId="9552064240",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=9552064240"},
-		{key="Synthwave",name="Synthwave",kind="Knife",rarity="Rare",itemId="84935740002917",image="rbxthumb://type=Asset&w=150&h=150&id=84935740002917"},
-		{key="Synthwave_Ancient",name="Synthwave",kind="Knife",rarity="Ancient",itemId="133828016595037",image="rbxthumb://type=Asset&w=150&h=150&id=133828016595037"},
-		{key="Synthwave_Blue",name="Blue Synthwave",kind="Knife",rarity="Unique",itemId="122762984016505",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=122762984016505"},
-		{key="Synthwave_Bronze",name="Bronze Synthwave",kind="Knife",rarity="Unique",itemId="72230744607038",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=72230744607038"},
-		{key="Synthwave_Godly",name="Synthwave",kind="Knife",rarity="Godly",itemId="15683175970",image="rbxthumb://type=Asset&w=150&h=150&id=116075729415230"},
-		{key="Synthwave_Gold",name="Gold Synthwave",kind="Knife",rarity="Unique",itemId="138834911796124",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=138834911796124"},
-		{key="Synthwave_Legendary",name="Synthwave",kind="Knife",rarity="Legendary",itemId="132040985617451",image="rbxthumb://type=Asset&w=150&h=150&id=132040985617451"},
-		{key="Synthwave_Silver",name="Silver Synthwave",kind="Knife",rarity="Unique",itemId="103455022994358",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=103455022994358"},
-		{key="TNL",name="TNL",kind="Knife",rarity="Common",itemId="201542790",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=201542790"},
-		{key="Tailslide",name="Tailslide",kind="Knife",rarity="Common",itemId="305506822",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=305506822"},
 		{key="TheSeer",name="Seer",kind="Knife",rarity="Godly",itemId="198441783",image="rbxassetid://3184139765"},
 		{key="Tides",name="Tides",kind="Knife",rarity="Godly",itemId="473569625",image="rbxassetid://3187398809"},
 		{key="TidesChroma",name="Tides",kind="Knife",rarity="Godly",itemId="3187394934",image="rbxassetid://3187398906",chroma=true},
-		{key="Tiger",name="Tiger",kind="Knife",rarity="Uncommon",itemId="3183606579",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=3183606579"},
-		{key="TimeKnife",name="Prince",kind="Knife",rarity="Classic",itemId="473575049",image="http://www.roblox.com/asset/?id=143917700",angles=v(-1.570796327,-0.7853981634,0)},
-		{key="Tourist_K_2026",name="Tourist",kind="Knife",rarity="Common",itemId="135606903872678",image="rbxthumb://type=Asset&w=150&h=150&id=135606903872678"},
-		{key="ToxicG",name="Toxic",kind="Gun",rarity="Rare",itemId="2513742519",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513742519"},
-		{key="ToxicK",name="Toxic",kind="Knife",rarity="Rare",itemId="2513734535",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513734535"},
-		{key="Toy_G_2023",name="Toy",kind="Gun",rarity="Common",itemId="13944152795",image="rbxassetid://13944153112"},
-		{key="Toy_K_2023",name="Toy",kind="Knife",rarity="Common",itemId="13944127959",image="rbxassetid://13944128440"},
 		{key="TravelerAxe",name="Traveler's Axe",kind="Knife",rarity="Ancient",itemId="15070870271",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15070870271"},
-		{key="TravelerAxeBronze",name="Bronze Traveler's",kind="Knife",rarity="Unique",itemId="15695407020",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15695407020"},
-		{key="TravelerAxeGold",name="Gold Traveler's",kind="Knife",rarity="Unique",itemId="15695408631",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15695408631"},
-		{key="TravelerAxeRed",name="Red Traveler's",kind="Knife",rarity="Unique",itemId="15695405379",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15695405379"},
-		{key="TravelerAxeSilver",name="Silver Traveler's",kind="Knife",rarity="Unique",itemId="15695407742",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15695407742"},
 		{key="TravelerGun",name="Traveler's Gun",kind="Gun",rarity="Godly",itemId="15091442039",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091442039"},
 		{key="TravelerGunChroma",name="Traveler's Gun",kind="Gun",rarity="Godly",itemId="15097897227",image="rbxassetid://15097920149",chroma=true},
-		{key="Traveler_G_2023",name="Traveler",kind="Gun",rarity="Legendary",itemId="15091344462",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091344462"},
-		{key="Traveler_K_2023",name="Traveler",kind="Knife",rarity="Legendary",itemId="15091407901",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091407901"},
-		{key="Treat",name="Treat",kind="Gun",rarity="Godly",itemId="131626924640663",image="rbxthumb://type=Asset&w=150&h=150&id=131626924640663"},
 		{key="TreatChroma",name="Treat",kind="Gun",rarity="Godly",itemId="131626924640663",image="rbxassetid://98449489175264",chroma=true},
-		{key="Treats_G_2025",name="Treats",kind="Gun",rarity="Uncommon",itemId="76537883908961",image="rbxthumb://type=Asset&w=150&h=150&id=76537883908961"},
-		{key="Treats_K_2025",name="Treats",kind="Knife",rarity="Uncommon",itemId="115298865715727",image="rbxthumb://type=Asset&w=150&h=150&id=115298865715727"},
-		{key="Tree",name="Tree",kind="Knife",rarity="Legendary",itemId="331745577",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331745577"},
-		{key="Tree2017",name="Tree",kind="Knife",rarity="Uncommon",itemId="1268704124",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268704124"},
-		{key="TreeGun",name="Tree",kind="Gun",rarity="Legendary",itemId="332497688",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497688"},
 		{key="TreeGun2023",name="Evergun",kind="Gun",rarity="Godly",itemId="15682703596",image="rbxassetid://15694357721"},
 		{key="TreeGun2023Chroma",name="Evergun",kind="Gun",rarity="Godly",itemId="15682703596",image="rbxassetid://15694208971",chroma=true},
 		{key="TreeKnife2023",name="Evergreen",kind="Knife",rarity="Godly",itemId="15667157715",image="rbxassetid://15694357137"},
 		{key="TreeKnife2023Chroma",name="Evergreen",kind="Knife",rarity="Godly",itemId="15694110573",image="rbxassetid://15694192241",chroma=true},
-		{key="Tree_G_2022",name="Tree",kind="Gun",rarity="Rare",itemId="11834441321",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834441321"},
-		{key="Tree_K_2021",name="Tree",kind="Knife",rarity="Uncommon",itemId="8304756423",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304756423"},
-		{key="Tree_K_2022",name="Tree",kind="Knife",rarity="Rare",itemId="11834400185",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834400185"},
-		{key="Tree_K_2023",name="Tree",kind="Knife",rarity="Rare",itemId="15635563249",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15635563249"},
-		{key="Trees_K_2020",name="Trees",kind="Knife",rarity="Common",itemId="6123336879",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6123336879"},
-		{key="Tropical_K_2025",name="Tropical",kind="Knife",rarity="Rare",itemId="111291962899457",image="rbxthumb://type=Asset&w=150&h=150&id=111291962899457"},
-		{key="Tulip",name="Tulip",kind="Knife",rarity="Common",itemId="387874661",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=387874661"},
 		{key="Turkey2023",name="Turkey",kind="Knife",rarity="Godly",itemId="15413149176",image="rbxassetid://15413162319"},
-		{key="Turtle_K_2024",name="Turtle",kind="Knife",rarity="Uncommon",itemId="18322166908",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322166908"},
-		{key="Turtles_K_2026",name="Turtles",kind="Knife",rarity="Uncommon",itemId="77271917200992",image="rbxthumb://type=Asset&w=150&h=150&id=77271917200992"},
 		{key="UFOKnife",name="Alienbeam",kind="Knife",rarity="Godly",itemId="77607127867154",image="rbxthumb://type=Asset&w=150&h=150&id=77607127867154"},
 		{key="UFOKnifeChroma",name="Alienbeam",kind="Knife",rarity="Godly",itemId="77607127867154",image="rbxthumb://type=Asset&w=150&h=150&id=104256106059730",chroma=true},
-		{key="UFOs_G_2025",name="UFOs",kind="Gun",rarity="Common",itemId="84030107970606",image="rbxthumb://type=Asset&w=150&h=150&id=84030107970606"},
-		{key="UFOs_K_2025",name="UFOs",kind="Knife",rarity="Common",itemId="97641024072972",image="rbxthumb://type=Asset&w=150&h=150&id=97641024072972"},
-		{key="Universe",name="Universe",kind="Gun",rarity="Legendary",itemId="238546660",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546660"},
-		{key="Valentine",name="Valentine",kind="Knife",rarity="Common",itemId="363150149",image="https://www.roblox.com/asset/?id=363362726"},
-		{key="Vampire",name="Vampire",kind="Knife",rarity="Uncommon",itemId="531873248",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873248"},
 		{key="VampireAxe",name="Vampire's Axe",kind="Knife",rarity="Ancient",itemId="130837676383567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=130837676383567"},
-		{key="VampireAxe_Bronze",name="Vampire's Axe",kind="Knife",rarity="Unique",itemId="130837676383567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=124355442556907"},
-		{key="VampireAxe_Gold",name="Vampire's Axe",kind="Knife",rarity="Unique",itemId="130837676383567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=78223003853564"},
-		{key="VampireAxe_Purple",name="Vampire's Axe",kind="Knife",rarity="Unique",itemId="130837676383567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=131000108157235"},
-		{key="VampireAxe_Silver",name="Vampire's Axe",kind="Knife",rarity="Unique",itemId="130837676383567",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=112808340410054"},
-		{key="VampireG2018",name="Vampire",kind="Gun",rarity="Rare",itemId="2513742751",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513742751"},
 		{key="VampireGun",name="Vampire's Gun",kind="Gun",rarity="Godly",itemId="90274872705656",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=90274872705656"},
 		{key="VampireGunChroma",name="Vampire's Gun",kind="Gun",rarity="Godly",itemId="90274872705656",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=85107391551890",chroma=true},
-		{key="VampireK2018",name="Vampire",kind="Knife",rarity="Rare",itemId="2513734708",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513734708"},
-		{key="Vampire_G_2022",name="Vampire",kind="Gun",rarity="Legendary",itemId="11255503583",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255503583"},
-		{key="Vampire_K_2022",name="Vampire",kind="Knife",rarity="Legendary",itemId="11254125546",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254125546"},
 		{key="VampiresEdge",name="Vampire's Edge",kind="Knife",rarity="Godly",itemId="5873256998",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5873256998"},
-		{key="Vines_G_2023",name="Vines",kind="Gun",rarity="Common",itemId="15091402817",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091402817"},
-		{key="Vines_K_2023",name="Vines",kind="Knife",rarity="Common",itemId="15091325210",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091325210"},
-		{key="Viper",name="Viper",kind="Gun",rarity="Legendary",itemId="196752926",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=160299600"},
 		{key="Virtual",name="Virtual",kind="Knife",rarity="Godly",itemId="386276987",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=386276987"},
-		{key="VoidRbx",name="Void",kind="Knife",rarity="Uncommon",itemId="11548082732",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11548082732"},
-		{key="Vortex",name="Vortex",kind="Knife",rarity="Rare",itemId="235371508",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=235371508"},
-		{key="Wanwood",name="Wanwood",kind="Knife",rarity="Uncommon",itemId="196751441",image="http://www.roblox.com/asset/?id=192132094"},
-		{key="Watcher_G_2021",name="Watcher",kind="Gun",rarity="Rare",itemId="7800256309",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800256309"},
-		{key="Watcher_K_2021",name="Watcher",kind="Knife",rarity="Rare",itemId="7800227475",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800227475"},
-		{key="WaterBalloons_G_2024",name="Balloons",kind="Gun",rarity="Common",itemId="18323751962",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18323751962"},
 		{key="Watergun",name="Watergun",kind="Gun",rarity="Godly",itemId="18351388416",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18351388416"},
 		{key="WatergunChroma",name="Watergun",kind="Gun",rarity="Godly",itemId="18351401528",image="rbxassetid://18351465514",chroma=true},
 		{key="Waves_K",name="Waves",kind="Knife",rarity="Godly",itemId="13945892398",image="rbxassetid://13933066522"},
-		{key="Waves_K_2024",name="Waves",kind="Knife",rarity="Rare",itemId="18322178053",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322178053"},
-		{key="Wavy_G_2024",name="Wavy",kind="Gun",rarity="Common",itemId="16960077712",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16960077712"},
-		{key="Wavy_K_2024",name="Wavy",kind="Knife",rarity="Common",itemId="16959755393",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=16959755393"},
-		{key="Web",name="Web",kind="Knife",rarity="Legendary",itemId="315104004",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=315104004"},
-		{key="WebbedG",name="Webbed",kind="Gun",rarity="Common",itemId="4210936652",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210936652"},
-		{key="WebbedK",name="Webbed",kind="Knife",rarity="Common",itemId="4210949599",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210949599"},
-		{key="Webs",name="Webs",kind="Knife",rarity="Uncommon",itemId="1133325465",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133325465"},
-		{key="Webs_G_2022",name="Webs",kind="Gun",rarity="Common",itemId="11284147880",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11284147880"},
-		{key="Whiteout",name="Whiteout",kind="Knife",rarity="Common",itemId="196751515",image="http://www.roblox.com/asset/?id=191788694"},
 		{key="WintersEdge",name="Winter's Edge",kind="Knife",rarity="Godly",itemId="1268708987",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1268708987",angles=v(0,0,0.7853981634)},
-		{key="Witch",name="Witch",kind="Knife",rarity="Common",itemId="531873553",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873553"},
-		{key="WitchBrew_K_2024",name="Witch's Brew",kind="Knife",rarity="Uncommon",itemId="108331177567412",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=108331177567412"},
-		{key="Witch_K_2022",name="Witchbrew",kind="Knife",rarity="Uncommon",itemId="11254115609",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254115609"},
-		{key="Witched",name="Witched",kind="Knife",rarity="Legendary",itemId="4210938270",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210938270"},
-		{key="Wolf",name="Wolf",kind="Knife",rarity="Uncommon",itemId="531873487",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531873487"},
-		{key="Wolf_G_2026",name="Wolf",kind="Gun",rarity="Common",itemId="137524176709656",image="rbxthumb://type=Asset&w=150&h=150&id=137524176709656"},
-		{key="Wood_K_2023",name="Wood",kind="Knife",rarity="Common",itemId="15091401811",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091401811"},
-		{key="Wooden",name="Wooden",kind="Gun",rarity="Uncommon",itemId="238546356",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=238546356"},
 		{key="WraithGun",name="Soul",kind="Gun",rarity="Godly",itemId="75233248021696",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=75233248021696"},
 		{key="WraithKnife",name="Spirit",kind="Knife",rarity="Godly",itemId="107190526940939",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=107190526940939"},
-		{key="Wraith_G_2022",name="Wraith",kind="Gun",rarity="Rare",itemId="11255504462",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11255504462"},
-		{key="Wraith_K_2022",name="Wraith",kind="Knife",rarity="Rare",itemId="11254118399",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254118399"},
-		{key="Wrapped",name="Wrapped",kind="Knife",rarity="Uncommon",itemId="331745500",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=331745500"},
-		{key="WrappedGun",name="Wrapped",kind="Gun",rarity="Uncommon",itemId="332497103",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332497103"},
-		{key="Wrapped_G_2018",name="Wrapped",kind="Gun",rarity="Common",itemId="2669787533",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669787533"},
-		{key="Wrapped_G_2024",name="Wrapped",kind="Gun",rarity="Uncommon",itemId="109929760056853",image="rbxthumb://type=Asset&w=150&h=150&id=109929760056853"},
-		{key="Wrapped_K_2018",name="Wrapped",kind="Knife",rarity="Common",itemId="2669640357",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669640357"},
-		{key="Wrapped_K_2022",name="Wrapped",kind="Knife",rarity="Common",itemId="11834403282",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11834403282"},
-		{key="Wrapped_K_2024",name="Wrapped",kind="Knife",rarity="Uncommon",itemId="72638846676083",image="rbxthumb://type=Asset&w=150&h=150&id=72638846676083"},
-		{key="Wreaths_K_2024",name="Wreaths",kind="Knife",rarity="Uncommon",itemId="78432760615312",image="rbxthumb://type=Asset&w=150&h=150&id=78432760615312"},
-		{key="Xbox",name="Xbox",kind="Knife",rarity="Common",itemId="439325100",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=439325100"},
 		{key="XenoGun",name="Xenoshot",kind="Gun",rarity="Godly",itemId="79722325448464",image="rbxthumb://type=Asset&w=150&h=150&id=96859273002742"},
 		{key="XenoKnife",name="Xenoknife",kind="Knife",rarity="Godly",itemId="100576599313371",image="rbxthumb://type=Asset&w=150&h=150&id=115021756767182"},
-		{key="Xeno_G_2025",name="Xeno",kind="Gun",rarity="Rare",itemId="139755862211442",image="rbxthumb://type=Asset&w=150&h=150&id=139755862211442"},
-		{key="Xeno_K_2025",name="Xeno",kind="Knife",rarity="Rare",itemId="80492487454400",image="rbxthumb://type=Asset&w=150&h=150&id=80492487454400"},
 		{key="Xmas",name="Xmas",kind="Knife",rarity="Godly",itemId="473572568",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332077449"},
-		{key="XmasStickers_G_2021",name="Stickers",kind="Gun",rarity="Common",itemId="8304770115",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304770115"},
-		{key="XmasStickers_K_2021",name="Stickers",kind="Knife",rarity="Common",itemId="8304755417",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304755417"},
 		{key="YellowSeer",name="Yellow Seer",kind="Knife",rarity="Godly",itemId="3184124768",image="rbxassetid://3184139648"},
-		{key="Zombie",name="Zombie",kind="Knife",rarity="Common",itemId="1133331885",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1133331875"},
 		{key="ZombieBat",name="Bat",kind="Knife",rarity="Godly",itemId="11229814357",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11229814357"},
-		{key="ZombieG2018",name="Zombie",kind="Gun",rarity="Uncommon",itemId="2513743298",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513743298"},
-		{key="ZombieK2018",name="Zombie",kind="Knife",rarity="Uncommon",itemId="2513734908",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2513734908"},
-		{key="Zombie_K_2021",name="Zombie",kind="Knife",rarity="Uncommon",itemId="7800222975",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800222975"},
-		{key="Zombie_K_2023",name="Zombie",kind="Knife",rarity="Uncommon",itemId="15091339932",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15091339932"},
-		{key="ZombifiedG",name="Zombified",kind="Gun",rarity="Uncommon",itemId="4210944924",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210944924"},
-		{key="ZombifiedK",name="Zombified",kind="Knife",rarity="Uncommon",itemId="4210928053",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=4210928053"},
-		{key="Zombified_K_2022",name="Zombified",kind="Knife",rarity="Rare",itemId="11254182560",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254182560"},
-		{key="iRevolver",name="iRevolver",kind="Gun",rarity="Rare",itemId="203809168",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=203809168"},
-		{key="molten",name="TestItem",kind="Knife",rarity="Common",itemId="11254158802",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11254158802"},
 	}
 	local function applyMetadata(skin,m)
 		skin.kind=m.kind or skin.kind; skin.itemId=m.itemId or skin.itemId
@@ -21980,6 +21129,124 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		applyMetadata(skin,m); S.catalog[m.key]=skin
 	end
 	snapshot=nil
+	-- RuntimeScan + CompleteScan: temporal associations, not source-code extraction.
+	-- Exact ID pairs were also present in the earlier property capture.
+	local capturedDisplay={
+		["Amerilaser"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://116657254",TextureId="rbxassetid://445884341",Scale=v(0.699999988,0.699999988,0.699999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://116657254",TextureId="rbxassetid://445884341"},
+		["AuroraGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://16070198638",TextureID="rbxassetid://107873598804292",Size=v(0.459109992,1.35493004,2.34629989),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://16070198638",TextureId="rbxassetid://107873598804292"},
+		["AuroraKnife"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://16025287191",TextureID="rbxassetid://97521579968070",Size=v(0.229880005,3.76599002,1.15339005),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://16025287191",TextureId="rbxassetid://97521579968070"},
+		["BattleAxe"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://1084767698",TextureId="rbxassetid://1084767901",Scale=v(0.560000002,0.560000002,0.560000002),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://1084767698",TextureId="rbxassetid://1084767901"},
+		["BattleAxe2"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://2397016406",TextureID="rbxassetid://2513526862",Size=v(0.378789991,3.65549994,1.67010999),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://2397016406",TextureId="rbxassetid://2513526862"},
+		["Bioblade"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://4662600017",TextureID="rbxassetid://4751538400",Size=v(0.310640007,3.42103004,1.08775997),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://4662600017",TextureId="rbxassetid://4751538400"},
+		["Blaster"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://92656610",TextureId="rbxassetid://386269992",Scale=v(0.400000006,0.449999988,0.5),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://92656610",TextureId="rbxassetid://386269992"},
+		["Bloom"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://73266355643345",TextureID="rbxassetid://103489229144925",Size=v(0.461369991,3.70000005,1.03854001),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://73266355643345",TextureId="rbxassetid://103489229144925"},
+		["Blossom_G"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://12322809632",TextureId="rbxassetid://12322809917",Scale=v(0.0476300009,0.0441300012,0.0438200012),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://12322809632",TextureId="rbxassetid://12322809917"},
+		["BonebladeChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://1857106669",TextureId="rbxassetid://2516324337",Scale=v(0.699999988,0.699999988,0.699999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://1857106669",TextureId="rbxassetid://2516324337"},
+		["Candleflame"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://7791364860",TextureID="rbxassetid://7791364988",Size=v(0.449779987,3.33758998,1.10872996),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://7791364860",TextureId="rbxassetid://7791364988"},
+		["CandleflameChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://7791364860",TextureId="rbxassetid://7806078587",Scale=v(0.0599999987,0.0599999987,0.0599999987),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://7791364860",TextureId="rbxassetid://7806078587"},
+		["Celestial"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://109711282082830",TextureID="rbxassetid://79010754957272",Size=v(0.397619992,2.66487002,2.36400008),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://109711282082830",TextureId="rbxassetid://79010754957272"},
+		["ChromaLightbringer"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://4730813852",TextureId="rbxassetid://5278764604",Scale=v(0.0363899991,0.0350000001,0.0350000001),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://4730813852",TextureId="rbxassetid://5278764604"},
+		["Clockwork"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://352571495",TextureId="rbxassetid://352570357",Scale=v(1.10000002,1.60000002,1.20000005),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://352571495",TextureId="rbxassetid://352570357"},
+		["ConstellationChroma"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://124598402927958",TextureId="rbxassetid://123603327635244",Scale=v(0.101230003,0.101230003,0.101230003),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://124598402927958",TextureId="rbxassetid://123603327635244"},
+		["Darksword"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://15020899066",TextureId="rbxassetid://15020899218",Scale=v(0.0799999982,0.0799999982,0.0799999982),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://15020899066",TextureId="rbxassetid://15020899218"},
+		["Eggblade"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://6596834762",TextureID="rbxassetid://6596824396",Size=v(0.721360028,3.43189001,0.911949992),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://6596834762",TextureId="rbxassetid://6596824396"},
+		["ElderwoodGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://4210029922",TextureID="rbxassetid://4210038158",Size=v(1.49000001,1.13204002,0.358700007),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://4210029922",TextureId="rbxassetid://4210038158"},
+		["ElderwoodKnife"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://11238166013",TextureId="rbxassetid://11238176757",Scale=v(0.0700000003,0.0700000003,0.0700000003),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://11238166013",TextureId="rbxassetid://11238176757"},
+		["ElderwoodScythe"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://4217523241",TextureID="rbxassetid://4210044808",Size=v(0.288089991,3.82182002,2.61528993),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://4217523241",TextureId="rbxassetid://4210044808"},
+		["Eternal"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://532155954",TextureId="rbxassetid://532156041",Scale=v(0.449999988,0.449999988,0.449999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://532155954",TextureId="rbxassetid://532156041"},
+		["Eternal2"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://532155954",TextureId="rbxassetid://2585776718",Scale=v(0.449999988,0.449999988,0.449999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://532155954",TextureId="rbxassetid://2585776718"},
+		["EternalCane"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://3132923779",TextureId="rbxassetid://4488374804",Scale=v(0.949999988,0.949999988,0.949999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://3132923779",TextureId="rbxassetid://4488374804"},
+		["Fang"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://117500241",TextureId="rbxassetid://117500388",Scale=v(0.400000006,0.400000006,0.400000006),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://117500241",TextureId="rbxassetid://117500388"},
+		["Flames"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://238314098",TextureId="rbxassetid://238314124",Scale=v(0.600000024,0.800000012,0.730000019),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://238314098",TextureId="rbxassetid://238314124"},
+		["Flora"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://108253816085047",TextureID="rbxassetid://116621225933096",Size=v(0.589060009,1.56704998,2.28523993),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://108253816085047",TextureId="rbxassetid://116621225933096"},
+		["FlowerwoodGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://16895099893",TextureID="rbxassetid://16895448237",Size=v(0.66523999,1.53999996,2.59449005),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://16895099893",TextureId="rbxassetid://16895448237"},
+		["FlowerwoodKnife"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://16883629972",TextureID="rbxassetid://16895441338",Size=v(0.444469988,3.95815992,1.07334006),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://16883629972",TextureId="rbxassetid://16895441338"},
+		["Frostbite"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://4528435571",TextureId="rbxassetid://5211130051",Scale=v(1.10000002,1.10000002,1.10000002),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://4528435571",TextureId="rbxassetid://5211130051"},
+		["Frostsaber"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://1192795322",TextureId="rbxassetid://1192795941",Scale=v(0.550000012,0.550000012,0.600000024),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://1192795322",TextureId="rbxassetid://1192795941"},
+		["GingerLuger"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://95356090",TextureId="rbxassetid://2702668339",Scale=v(1.79999995,1.79999995,1.79999995),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://95356090",TextureId="rbxassetid://2702668339"},
+		["Gingerblade"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://2682453204",TextureId="rbxassetid://2682446647",Scale=v(0.610000014,0.610000014,0.610000014),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://2682453204",TextureId="rbxassetid://2682446647"},
+		["GingerbladeChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://2682453204",TextureId="rbxassetid://2672327402",Scale=v(0.610000014,0.610000014,0.610000014),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://2682453204",TextureId="rbxassetid://2672327402"},
+		["Gingerscope"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://15374602183",TextureID="rbxassetid://15409041564",Size=v(0.269699991,1.25814998,4.20871019),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://15374602183",TextureId="rbxassetid://15409041564"},
+		["Hallow"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://179155055",TextureId="rbxassetid://179155105",Scale=v(0.569999993,0.569999993,0.569999993),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://179155055",TextureId="rbxassetid://179155105"},
+		["Hallowscythe"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://5841877975",TextureID="rbxassetid://5841879647",Size=v(0.392430007,3.54154992,2.94250011),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://5841877975",TextureId="rbxassetid://5841879647"},
+		["Harvester"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://7775027413",TextureID="rbxassetid://7775245551",Size=v(2.24476004,0.654919982,2.88000011),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://7775027413",TextureId="rbxassetid://7775245551"},
+		["HeartWand"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://77738838473091",TextureID="rbxassetid://76246633927299",Size=v(0.432720006,3.35869002,1.91866004),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://77738838473091",TextureId="rbxassetid://76246633927299"},
+		["HeartWandChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://77738838473091",TextureId="rbxassetid://78842905206144",Scale=v(0.0782100037,0.0782100037,0.0782100037),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://77738838473091",TextureId="rbxassetid://78842905206144"},
+		["Heartblade"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://6404140078",TextureID="rbxassetid://6413074818",Size=v(0.27948001,3.28999996,1.14654005),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://6404140078",TextureId="rbxassetid://6413074818"},
+		["Heat"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://105333894",TextureId="rbxassetid://105334003",Scale=v(0.300000012,0.300000012,0.300000012),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://105333894",TextureId="rbxassetid://105334003"},
+		["IceDragon"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://165708869",TextureId="rbxassetid://165708903",Scale=v(0.5,0.5,0.5),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://165708869",TextureId="rbxassetid://165708903"},
+		["IceShard"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://188539751",TextureId="rbxassetid://188539820",Scale=v(0.850000024,0.850000024,0.850000024),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://188539751",TextureId="rbxassetid://188539820"},
+		["Icebeam"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://8310908064",TextureID="rbxassetid://8231066536",Size=v(0.328000009,2.19899988,1.09000003),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://8310908064",TextureId="rbxassetid://8231066536"},
+		["Iceblaster"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://6125828567",TextureID="rbxassetid://6120563948",Size=v(0.443199992,1.92998004,1.02381003),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://6125828567",TextureId="rbxassetid://6120563948"},
+		["Icebreaker"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://6124173614",TextureID="rbxassetid://6124173821",Size=v(0.410620004,3.07429004,1.95538998),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://6124173614",TextureId="rbxassetid://6124173821"},
+		["Iceflake"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://8231045240",TextureID="rbxassetid://8231046270",Size=v(0.184489995,3.37687993,0.825760007),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://8231045240",TextureId="rbxassetid://8231046270"},
+		["Icepiercer"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://11868991644",TextureID="rbxassetid://11869075814",Size=v(2.46938992,0.752629995,2.73834991),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://11868991644",TextureId="rbxassetid://11869075814"},
+		["Icewing"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://3183449780",TextureId="rbxassetid://2279588369",Scale=v(0.0850000009,0.0850000009,0.0850000009),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://3183449780",TextureId="rbxassetid://2279588369"},
+		["Jinglegun"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://6125843704",TextureId="rbxassetid://6125843755",Scale=v(1,1,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://6125843704",TextureId="rbxassetid://6125843755"},
+		["Laser"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://130099641",TextureId="rbxassetid://161254231",Scale=v(0.5,0.5,0.5),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://130099641",TextureId="rbxassetid://161254231"},
+		["Makeshift"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://11158364935",TextureID="rbxassetid://11274360089",Size=v(0.588320017,1.25,2.73145008),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://11158364935",TextureId="rbxassetid://11274360089"},
+		["Minty"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://4528424409",TextureID="rbxassetid://4528424475",Size=v(0.33348,1.35042,1.88001001),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://4528424409",TextureId="rbxassetid://4528424475"},
+		["Nebula"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://6596839942",TextureID="rbxassetid://6256756879",Size=v(0.316850007,3.40619993,1.15912998),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://6596839942",TextureId="rbxassetid://6256756879"},
+		["Nightblade"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://103838505",TextureId="rbxassetid://103838996",Scale=v(0.699999988,0.449999988,0.5),Offset=v(0,0,0),VertexColor=v(0.400000006,0.400000006,0.400000006)}}},MeshId="rbxassetid://103838505",TextureId="rbxassetid://103838996"},
+		["NikKnife"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://305826272",TextureId="rbxassetid://2533345412",Scale=v(1,1,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://305826272",TextureId="rbxassetid://2533345412"},
+		["Ocean_G"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://13928587755",TextureId="rbxassetid://13928590054",Scale=v(0.0787200034,0.0430799983,0.0467800014),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://13928587755",TextureId="rbxassetid://13928590054"},
+		["OrangeSeer"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063179",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063179"},
+		["Pearl_G"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://18280804203",TextureID="rbxassetid://18280805635",Size=v(0.568459988,1.38161004,2.15481997),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://18280804203",TextureId="rbxassetid://18280805635"},
+		["Pearl_K"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://18276861801",TextureID="rbxassetid://18276866373",Size=v(0.220109999,3.48599005,0.807669997),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://18276861801",TextureId="rbxassetid://18276866373"},
+		["Peppermint"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://6085025295",TextureId="rbxassetid://6074789360",Scale=v(0.0700000003,0.0700000003,0.0700000003),Offset=v(0,0.300000012,-0.100000001),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://6085025295",TextureId="rbxassetid://6074789360"},
+		["Plasmabeam"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://9702755186",TextureId="rbxassetid://10015208201",Scale=v(0.0423500016,0.0463199988,0.0439199992),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://9702755186",TextureId="rbxassetid://10015208201"},
+		["Plasmablade"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://9702732853",TextureID="rbxassetid://10015130416",Size=v(0.338050008,3.62275004,0.84841001),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://9702732853",TextureId="rbxassetid://10015130416"},
+		["Prismatic"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://5355753728",TextureId="rbxassetid://5355747943",Scale=v(0.0599999987,0.0691699982,0.0599999987),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://5355753728",TextureId="rbxassetid://5355747943"},
+		["Pumpking"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://94840342",TextureId="rbxassetid://1164426571",Scale=v(0.400000006,0.400000006,0.400000006),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://94840342",TextureId="rbxassetid://1164426571"},
+		["PurpleSeer"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063317",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063317"},
+		["Rainbow_G"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://12921221200",TextureID="rbxassetid://12921231088",Size=v(0.428389996,1.21989,2.59464002),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://12921221200",TextureId="rbxassetid://12921231088"},
+		["Rainbow_K"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://12921240966",TextureID="rbxassetid://12921241867",Size=v(0.261420012,3.26110005,1.00892997),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://12921240966",TextureId="rbxassetid://12921241867"},
+		["RaygunChroma"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://115447220952926",TextureID="rbxassetid://127881437685243",Size=v(0.690240026,1.64297998,2.35538006),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Slate,Transparency=0}},children={},MeshId="rbxassetid://115447220952926",TextureId="rbxassetid://127881437685243",scanFallback={MeshId="rbxassetid://115447220952926",TextureId="rbxassetid://127881437685243",Scale=v(0.0472000018,0.0472000018,0.0472000018),Offset=v(0,0,0),VertexColor=v(1,1,1)}},
+		["RedSeer"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063443",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063443"},
+		["Sakura_K"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://12307707430",TextureID="rbxassetid://12307707797",Size=v(0.529850006,3.70590997,0.521839976),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://12307707430",TextureId="rbxassetid://12307707797"},
+		["SawChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://168119698",TextureId="rbxassetid://3171086347",Scale=v(0.5,0.5,0.550000012),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://168119698",TextureId="rbxassetid://3171086347"},
+		["Scythe"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://305826272",TextureId="rbxassetid://2511673515",Scale=v(1,1,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://305826272",TextureId="rbxassetid://2511673515"},
+		["SeerChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184059718",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184059718"},
+		["Shark"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://118269783",TextureId="rbxassetid://1106696354",Scale=v(0.439999998,0.439999998,0.439999998),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://118269783",TextureId="rbxassetid://1106696354"},
+		["SharkChroma"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://118269783",TextureId="rbxassetid://3171214838",Scale=v(0.439999998,0.439999998,0.439999998),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://118269783",TextureId="rbxassetid://3171214838"},
+		["Slasher"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://283709822",TextureId="rbxassetid://313894904",Scale=v(0.449999988,0.449999988,0.449999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://283709822",TextureId="rbxassetid://313894904"},
+		["SlasherChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://283709822",TextureId="rbxassetid://3171107559",Scale=v(0.449999988,0.449999988,0.449999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://283709822",TextureId="rbxassetid://3171107559"},
+		["Snowflake"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://582120569",TextureId="rbxassetid://582120836",Scale=v(0.600000024,0.600000024,0.600000024),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://582120569",TextureId="rbxassetid://582120836"},
+		["SnowstormChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://86944837615327",TextureId="rbxassetid://86253759560362",Scale=v(0.0770500004,0.0770500004,0.0770500004),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://86944837615327",TextureId="rbxassetid://86253759560362"},
+		["Spectre2022"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://11165536294",TextureId="rbxassetid://11165715120",Scale=v(0.0524599999,0.0524599999,0.0524599999),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://11165536294",TextureId="rbxassetid://11165715120"},
+		["Sugar"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://101086719",TextureId="rbxassetid://101086650",Scale=v(0.5,0.5,0.5),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://101086719",TextureId="rbxassetid://101086650"},
+		["SunsetGunChroma"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://109742397574153",TextureId="rbxassetid://71731808219690",Scale=v(0.0471000001,0.0471000001,0.0471000001),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://109742397574153",TextureId="rbxassetid://71731808219690"},
+		["SwirlyAxe"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://8293463844",TextureID="rbxassetid://8293464070",Size=v(0.51345998,2.89648008,2.66000009),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://8293463844",TextureId="rbxassetid://8293464070"},
+		["SwirlyBlade"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://8302964090",TextureID="rbxassetid://8302965681",Size=v(0.469080001,3.34703994,0.855790019),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://8302964090",TextureId="rbxassetid://8302965681"},
+		["SwirlyGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://8310911339",TextureID="rbxassetid://8293539377",Size=v(0.469000012,2.53900003,1.15149999),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://8310911339",TextureId="rbxassetid://8293539377"},
+		["SwirlyGunChroma"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://8310911339",TextureId="rbxassetid://10044501316",Scale=v(1,1,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://8310911339",TextureId="rbxassetid://10044501316"},
+		["TheSeer"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://156092253",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://156092253"},
+		["TidesChroma"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://238314382",TextureId="rbxassetid://3171168641",Scale=v(0.699999988,0.899999976,0.699999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://238314382",TextureId="rbxassetid://3171168641"},
+		["TravelerAxe"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://15057341638",TextureID="rbxassetid://15057460725",Size=v(0.604409993,3.4059999,2.18736005),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://15057341638",TextureId="rbxassetid://15057460725"},
+		["TreatChroma"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://135790480817772",TextureId="rbxassetid://86649236464456",Scale=v(0.0538400002,0.0538400002,0.0538400002),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://135790480817772",TextureId="rbxassetid://86649236464456"},
+		["TreeKnife2023"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://15408280573",TextureId="rbxassetid://15408244684",Scale=v(0.0046000001,0.0046000001,0.0046000001),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://15408280573",TextureId="rbxassetid://15408244684"},
+		["Turkey2023"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://15320557481",TextureId="rbxassetid://15320558272",Scale=v(0.0560000017,0.0560000017,0.0560000017),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://15320557481",TextureId="rbxassetid://15320558272"},
+		["VampiresEdge"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://5841895234",TextureID="rbxassetid://5842343736",Size=v(0.395469993,3.35144997,1.01441002),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://5841895234",TextureId="rbxassetid://5842343736"},
+		["Virtual"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://130101214",TextureId="rbxassetid://386250868",Scale=v(0.600000024,0.600000024,0.699999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://130101214",TextureId="rbxassetid://386250868"},
+		["Watergun"]={root={class="Part",name="GunDisplay",props={Size=v(0.2,1.83,1.03),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://18280999342",TextureId="rbxassetid://18281003313",Scale=v(0.0394699983,0.0394699983,0.0394699983),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://18280999342",TextureId="rbxassetid://18281003313"},
+		["Waves_K"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://13916938702",TextureID="rbxassetid://13916939964",Size=v(0.304520011,3.96203995,1.26560998),Color=Color3.new(0.0666666701,0.0666666701,0.0666666701),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://13916938702",TextureId="rbxassetid://13916939964"},
+		["WraithGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://79527507796407",TextureID="rbxassetid://80102752403085",Size=v(0.455229998,1.37270999,2.21931005),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Slate,Transparency=0}},children={},MeshId="rbxassetid://79527507796407",TextureId="rbxassetid://80102752403085"},
+		["WraithKnife"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://112444333460928",TextureID="rbxassetid://131787177447081",Size=v(0.225559995,3.56843996,0.952480018),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Slate,Transparency=0}},children={},MeshId="rbxassetid://112444333460928",TextureId="rbxassetid://131787177447081"},
+		["XenoGun"]={root={class="MeshPart",name="GunDisplay",props={MeshId="rbxassetid://96867436912658",TextureID="rbxassetid://103568875118220",Size=v(0.28154999,1.31833994,2.66752005),Color=Color3.new(0.56078434,0.13333334,0.13333334),Material=Enum.Material.Brick,Transparency=0}},children={},MeshId="rbxassetid://96867436912658",TextureId="rbxassetid://103568875118220"},
+		["XenoKnife"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://136619680236977",TextureID="rbxassetid://113651973865393",Size=v(0.204109997,3.91908002,0.743070006),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://136619680236977",TextureId="rbxassetid://113651973865393"},
+		["Xmas"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://93108071",TextureId="rbxassetid://93112631",Scale=v(0.449999988,0.449999988,0.449999988),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://93108071",TextureId="rbxassetid://93112631"},
+		["YellowSeer"]={root={class="Part",name="KnifeDisplay",props={Size=v(0.4,3,0.7),Transparency=0}},children={{class="SpecialMesh",name="Mesh",props={MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063623",Scale=v(0.699999988,0.910000026,1),Offset=v(0,0,0),VertexColor=v(1,1,1)}}},MeshId="rbxassetid://156092238",TextureId="rbxassetid://3184063623"},
+		["ZombieBat"]={root={class="MeshPart",name="KnifeDisplay",props={MeshId="rbxassetid://11182796403",TextureID="rbxassetid://11192090515",Size=v(0.781949997,3.70305991,0.78372997),Color=Color3.new(0.639215708,0.635294139,0.647058845),Material=Enum.Material.Plastic,Transparency=0}},children={},MeshId="rbxassetid://11182796403",TextureId="rbxassetid://11192090515"},
+	}
+	for key,entry in pairs(capturedDisplay) do
+		local skin=S.catalog[key]
+		if skin and not skin.MeshId and not skin.root then
+			for field,value in pairs(entry) do skin[field]=value end
+			skin.scanCandidate=true
+		end
+	end
+	capturedDisplay=nil
+
 	local sharedIds={}
 	local function indexIds()
 		table.clear(sharedIds)
@@ -22165,31 +21432,42 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function templateReady(t)
 		if not t then return false end
 		if t.ready~=nil then return t.ready end
-		if t.source=="native" then t.ready=true; return true end
-		local essential,optional,seen={}, {}, {}; local hasMesh=false
+		local essential,optional,seen,instances={}, {}, {}, {}; local hasMesh=false
 		local function add(list,value)
 			local id=readAssetId(value)
-			if id and not seen[id] then seen[id]=true; list[#list+1]=asset(id) end
+			if id and not seen[id] then seen[id]=true; list[#list+1]=id end
 		end
 		for _,entry in ipairs(t.parts) do
 			local p=entry.obj; local m=p:IsA("MeshPart") and p or p:FindFirstChildOfClass("SpecialMesh")
 			if m and readAssetId(m.MeshId) then
-				local list=not hasMesh and essential or optional; hasMesh=true
+				local list=p.Transparency<1 and essential or optional; if p.Transparency<1 then hasMesh=true end
 				add(list,m.MeshId); add(list,m:IsA("MeshPart") and m.TextureID or m.TextureId)
+				instances[#instances+1]=m
 			end
 		end
 		if not hasMesh then t.ready=false; t.readyError="no mesh"; return false end
-		local function fetch(list)
-			if #list==0 then return true end
-			local failure; local ok,err=pcall(function()
-				game:GetService("ContentProvider"):PreloadAsync(list,function(id,status)
-					if status==Enum.AssetFetchStatus.Failure or status==Enum.AssetFetchStatus.TimedOut then failure=tostring(id).." "..tostring(status) end
-				end)
-			end)
-			return ok and not failure, failure or (not ok and tostring(err) or nil)
+		if t.source=="native" then t.ready=true; return true end
+		local cp=game:GetService("ContentProvider"); local states={}
+		local function callback(uri,state) local id=readAssetId(uri); if id then states[id]=state end end
+		-- String-only requests can report failures even when the correctly typed content loads.
+		local ok,err=pcall(function() cp:PreloadAsync(instances,callback) end)
+		local function status(id)
+			if states[id]==Enum.AssetFetchStatus.Success then return states[id] end
+			local good,value=pcall(function() return cp:GetAssetFetchStatus(asset(id)) end)
+			if good and value==Enum.AssetFetchStatus.Success then return value end
+			return states[id] or (good and value or nil)
 		end
-		local ready,reason=fetch(essential); t.ready=ready==true; t.readyError=reason
-		if not t.ready then return false end
+		local function fetch(list)
+			for _,id in ipairs(list) do
+				if status(id)~=Enum.AssetFetchStatus.Success then
+					local success,reason=pcall(function() cp:PreloadAsync({asset(id)},callback) end)
+					if status(id)~=Enum.AssetFetchStatus.Success then return false,id.." "..tostring(states[id] or reason or err or "unconfirmed fetch") end
+				end
+			end
+			return true
+		end
+		local ready,reason=fetch(essential); t.ready=ready; t.readyError=reason
+		if not ready then return false end
 		local extra,why=fetch(optional)
 		if not extra then t.partial=true; t.optionalError=why end
 		return true
@@ -22204,9 +21482,17 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if root then
 			template.complex=root.class=="MeshPart"
 			template.displayModel=root.name==skin.kind.."Display"
-			local part=makePart(root); if not part then return end
-			template.parts[1]={obj=part,rel=CFrame.identity}
+			local part=makePart(root)
 			local rootMesh=false
+			if not part and not heldCapture and skin.scanFallback and root.class=="MeshPart" and #(skin.children or {})==0 then
+				part=ownTemplatePart(Instance.new("Part")); configurePart(part)
+				part.Size=skin.kind=="Knife" and v(.4,3,.7) or v(.2,1.83,1.03)
+				if not addMesh(part,skin.scanFallback) then releaseTemplatePart(part); return end
+				template.complex=false
+				rootMesh=true
+			end
+			if not part then return end
+			template.parts[1]={obj=part,rel=CFrame.identity}
 			for _,node in ipairs(heldCapture and heldCapture.children or skin.children or {}) do
 				if node.class=="SpecialMesh" then
 					if not rootMesh and root.class=="Part" then rootMesh=addMesh(part,node.props) end
@@ -22414,7 +21700,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		-- Eviction changes only reload latency; it does not change catalogue metadata.
 		local inactive={}
 		for skin in pairs(S.cached) do
-			if S.selected[skin.kind]~=skin.key and not skin.pending then inactive[#inactive+1]=skin end
+			if S.selected[skin.kind]~=skin.key and not (S.requested[skin.kind] and S.requested[skin.kind].key==skin.key) and not skin.pending then inactive[#inactive+1]=skin end
 		end
 		local cap=Env.touch and 12 or 32
 		if #inactive<=cap then return end
@@ -22465,7 +21751,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			-- Old templates are no longer needed: existing replicas have their own cloned parts.
 			if oldD and oldD~=newD and oldD~=newH then destroyTemplate(oldD) end
 			if oldH and oldH~=oldD and oldH~=newD and oldH~=newH then destroyTemplate(oldH) end
-			if skin.template then S.cached[skin]=true end
+			if skin.template then S.cached[skin]=true; skin.lastError=nil end
 		end
 		local function verifiedLegacy()
 			local mesh,tex=readAssetId(skin.MeshId),readAssetId(skin.TextureId)
@@ -22479,8 +21765,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		G.spawn(function()
 			local ok,err=pcall(function()
 				if not current() then return end
-				-- Build local candidates before asking Roblox for additional assets.
+				-- Build locally captured geometry before discovery. The exact observed display
+				-- class is used (Part + SpecialMesh, or a real MeshPart).
 				local h,d
+				if skin.scanCandidate and not skin.displayTemplate then
+					d=prepare("scan model",function() return fromDump(skin) end)
+					if d then publish(d,nil); d=nil end
+				end
 				if not skin.displayTemplate or not skin.heldTemplate then
 					local nativeOk,nd,nh=pcall(observeNative,skin,not skin.displayTemplate,not skin.heldTemplate)
 					if nativeOk then if current() then if nd or nh then publish(nd,nh) end else destroyTemplate(nd); if nh~=nd then destroyTemplate(nh) end end end
@@ -22496,7 +21787,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 					if current() then if nd or nh then publish(nd,nh) end else destroyTemplate(nd); if nh~=nd then destroyTemplate(nh) end end
 				else note("native model",nd) end
 				if not current() then return end
-				if not warmOnly and (not skin.displayTemplate or not skin.heldTemplate and skin.displayTemplate.complex) and (not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge)) then
+				if (not warmOnly or (S.requested[skin.kind] and S.requested[skin.kind].key==skin.key)) and (not skin.displayTemplate or not skin.heldTemplate and skin.displayTemplate.complex) and (not skin.assetTried or skin.assetRevision~=rev or os.clock()>=(skin.nextAssetRetry or math.huge)) then
 					skin.assetTried=true; skin.assetRevision=rev; skin.nextAssetRetry=os.clock()+45
 					if skin.displayId and (not skin.displayTemplate or not skin.displayTemplate.explicitDisplay and skin.displayTemplate.source~="native") then
 						local t=prepare("display asset",function() return fromAsset(skin,true) end); if t then publish(t,nil) end
@@ -22567,9 +21858,9 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		-- Unknown held geometry: render locally using the current grip; explicitly approximate.
 		return t,tool.Grip,true
 	end
-	local function collect(kind,targets)
+	local function collect(kind,targets,candidate)
 		local char=LocalPlayer.Character
-		local skin=S.catalog[S.selected[kind] or ""]
+		local skin=candidate or S.catalog[S.selected[kind] or ""]
 		if not char or not skin then return end
 		requestTemplate(skin); if not skin.template then return end
 		local ref=char:FindFirstChild("DisplayRef"..kind)
@@ -22648,21 +21939,28 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			end
 		end
 	end
-	local function newReplica(anchor,target,previous)
+	local function prepareReplica(anchor,target)
 		local snap={key=target.skin.key,kind=target.skin.kind,template=target.template,parts={},hidden={},sounds={},effects={},anchor=anchor,tool=target.tool,grip=target.grip,offset=target.offset,slot=target.slot,approximate=target.approximate}
 		local ok,err=pcall(function()
 			local hasVisible=false
-			for _,entry in ipairs(target.template.parts) do if entry.obj.Transparency<1 then hasVisible=true end end
-			if not hasVisible then error("no visible geometry") end
+			for _,entry in ipairs(target.template.parts) do if entry.obj.Transparency<1 and nativeMesh(entry.obj) then hasVisible=true end end
+			if not hasVisible then error("no visible mesh geometry") end
 			for _,entry in ipairs(target.template.parts) do
-				local p=entry.obj:Clone(); configurePart(p); p.LocalTransparencyModifier=0
-				p.Name="SillyWeaponCosmetic"; local cf=replicaFrame(anchor,target)
-				p.CFrame=cf*entry.rel
+				local p=entry.obj:Clone(); if not p then error("clone unavailable") end
 				snap.parts[#snap.parts+1]={obj=p,rel=entry.rel,name=entry.name}
+				configurePart(p); p.LocalTransparencyModifier=0; p.Name="SillyWeaponCosmetic"
+				p.CFrame=replicaFrame(anchor,target)*entry.rel
 			end
 			if not installEffectLinks(snap.parts,target.template) then target.template.partial=true end
+		end)
+		if not ok then restoreReplica(snap); return nil,tostring(err) end
+		return snap
+	end
+	local function activateReplica(snap,target)
+		local anchor=snap.anchor
+		local ok,err=pcall(function()
+			if not anchor.Parent then error("weapon replaced during application") end
 			for _,entry in ipairs(snap.parts) do entry.obj.Parent=Workspace.CurrentCamera or Workspace end
-			if previous then restoreReplica(previous); previous.replaced=true end
 			local objects={anchor}; local container=target.tool or anchor
 			bindMovingParts(snap,container); syncEffects(snap,container)
 			for _,obj in ipairs(container:GetDescendants()) do if obj:IsA("BasePart") and obj~=anchor then objects[#objects+1]=obj end end
@@ -22674,14 +21972,73 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				end
 			end
 		end)
-		if not ok then
-			restoreReplica(snap); local msg=tostring(err); if target.skin.replicaError~=msg then target.skin.replicaError=msg; warn("[SillyHub / Atelier] Replica "..target.skin.key..": "..msg) end; return
+		return ok,err
+	end
+	local function commitReplica(snap,previous)
+		if previous then
+			-- Transfer the original state, not the transparency/sound left by the previous cosmetic.
+			for obj,base in pairs(previous.hidden) do if snap.hidden[obj]~=nil then snap.hidden[obj]=base; previous.hidden[obj]=nil end end
+			for obj,state in pairs(previous.sounds) do if snap.sounds[obj] then snap.sounds[obj].base=state.base; previous.sounds[obj]=nil end end
+			for obj,base in pairs(previous.effects or {}) do
+				if snap.effectTypes and snap.effectTypes[obj.ClassName..":"..obj.Name] then snap.effects[obj]=base; previous.effects[obj]=nil end
+			end
+			restoreReplica(previous)
 		end
-		target.skin.replicaError=nil
-		return snap
+		S.original[snap.anchor]=snap
+	end
+	local function noteReplicaError(skin,err)
+		local msg=tostring(err); if skin.replicaError~=msg then skin.replicaError=msg; warn("[SillyHub / Atelier] Replica "..skin.key..": "..msg) end
+	end
+	local function newReplica(anchor,target,previous)
+		local snap,err=prepareReplica(anchor,target)
+		if not snap then noteReplicaError(target.skin,err); return end
+		local ok,why=activateReplica(snap,target)
+		if not ok then restoreReplica(snap); noteReplicaError(target.skin,why); return end
+		commitReplica(snap,previous); target.skin.replicaError=nil; return snap
+	end
+	local function queueSelection(skin)
+		S.failures[skin.kind]=nil; skin.replicaError=nil
+		if not skin.pending then skin.attempted=false; skin.nextRetry=nil; skin.nextAssetRetry=nil; skin.assetTried=false end
+		S.requested[skin.kind]={key=skin.key,started=os.clock()}
+	end
+	local function processRequests()
+		for _,kind in ipairs(kinds) do
+			local req=S.requested[kind]; local skin=req and S.catalog[req.key]
+			if skin then
+				requestTemplate(skin)
+				local function reject(reason)
+					S.requested[kind]=nil; S.failures[kind]={key=skin.key,reason=reason}
+					warn("[SillyHub / Atelier] Rejected "..skin.key..": "..tostring(reason).."; previous selection retained")
+				end
+				if skin.template then
+					local targets={}; collect(kind,targets,skin)
+					if next(targets) then
+						local staged={}; local failure
+						for anchor,target in pairs(targets) do
+							local snap,err=prepareReplica(anchor,target)
+							if not snap then failure=err; break end
+							staged[#staged+1]={snap=snap,target=target,previous=S.original[anchor]}
+						end
+						if not failure then for _,entry in ipairs(staged) do
+							local ok,err=activateReplica(entry.snap,entry.target); if not ok then failure=tostring(err); break end
+						end end
+						if failure then
+							for i=#staged,1,-1 do restoreReplica(staged[i].snap) end
+							noteReplicaError(skin,failure); reject(failure)
+						else
+							for _,entry in ipairs(staged) do commitReplica(entry.snap,entry.previous) end
+							S.selected[kind]=skin.key; S.requested[kind]=nil; S.failures[kind]=nil; skin.replicaError=nil
+							S.committed=S.committed or {}; S.committed[#S.committed+1]=skin.key
+						end
+					end
+				elseif skin.attempted and not skin.pending and not S.loading then reject(skin.lastError or "no verified model")
+				elseif os.clock()-req.started>45 then reject(skin.lastError or "model request timed out") end
+			elseif req then S.requested[kind]=nil end
+		end
 	end
 	local function update()
 		if S.closed or Destroyed or not S.enabled then return 0 end
+		processRequests()
 		local targets={}; for _,kind in ipairs(kinds) do collect(kind,targets) end
 		for anchor,snap in pairs(S.original) do
 			local t=targets[anchor]
@@ -22711,7 +22068,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			if not snap or snap.key~=target.skin.key or snap.template~=target.template or snap.tool~=target.tool or snap.slot~=target.slot then
 				local candidate=newReplica(anchor,target,snap)
 				if candidate then snap=candidate; S.original[anchor]=snap
-				elseif snap and snap.replaced then snap=nil; S.original[anchor]=nil end
+				end
 			end
 			if snap then
 				if snap.key==target.skin.key then count=count+1 end
@@ -22786,95 +22143,111 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	card.Name="MM2SkinStudio"
 	local UI={favorites={},recent={},presets={},category="All",order=1,density=2,year="All",event="All",slot=1,filters=false,filterMenu=nil,settings=false,inspectOpen=false,focus=nil,scroll=0,pool={},list={},imageCache={},imageOrder={},jobs={},tokens=setmetatable({},{__mode="k"}),workers=0}
 	UI.meta={
-		["Abduction_K_2025"]={year="2025",event="Halloween"},["Aliens_G_2021"]={year="2021",event="Halloween"},["Apoc_G_2022"]={year="2022",event="Halloween"},["Apoc_K_2022"]={year="2022",event="Halloween"},["Aquarium_G_2025"]={year="2025",event="Summer"},["Aquarium_K_2025"]={year="2025",event="Summer"},["Arctic_G_2022"]={year="2022",event="Christmas"},["Arctic_K_2022"]={year="2022",event="Christmas"},
-		["AuroraGun"]={year="2024",event="Christmas"},["AuroraKnife"]={year="2024",event="Christmas"},["Aurora_G_2019"]={year="2019",event="Christmas"},["Aurora_G_2021"]={year="2021",event="Christmas"},["Aurora_K_2019"]={year="2019",event="Christmas"},["Aurora_K_2021"]={year="2021",event="Christmas"},["Bats"]={year="2016",event="Halloween"},["BatsG"]={year="2018",event="Halloween"},
-		["BatsK"]={year="2018",event="Halloween"},["Bats_G_2024"]={year="2024",event="Halloween"},["Bats_K_2020"]={year="2020",event="Halloween"},["Bats_K_2024"]={year="2024",event="Halloween"},["Bats_K_2025"]={year="2025",event="Halloween"},["Bats_K_2026"]={year="2026",event="Halloween"},["BattleAxe"]={year="2017",event="Halloween"},["BattleAxe2"]={year="2018",event="Halloween"},
-		["Bauble"]={year="2024",event="Christmas"},["BaubleChroma"]={year="2024",event="Christmas"},["BaubleKnife"]={year="2025",event="Christmas"},["BaubleKnifeChroma"]={year="2025",event="Christmas"},["Beachy"]={year="2026",event="Summer"},["BeachyChroma"]={year="2026",event="Summer"},["Bells_K_2023"]={year="2023",event="Christmas"},["Bleed"]={year="2015",event="Halloween"},
-		["Blizzard"]={year="2025",event="Christmas"},["BlizzardChroma"]={year="2025",event="Christmas"},["Blossom_K_2026"]={year="2026",event="Valentines"},["BlueCamo_K_2022"]={year="2022",event="Halloween"},["BlueCandy"]={year="2017",event="Christmas"},["BlueHarvester"]={year="2021",event="Halloween"},["BlueSugar"]={year="2018",event="Christmas"},["BlueVampiresEdge"]={year="2020",event="Halloween"},
-		["Bombs_G_2026"]={year="2026",event="Halloween"},["Boneblade"]={year="2018",event="Halloween"},["BonebladeChroma"]={year="2018",event="Halloween"},["Bones"]={year="2016",event="Halloween"},["Bones2019"]={year="2019",event="Halloween"},["Bones_K_2020"]={year="2020",event="Halloween"},["Bones_K_2022"]={year="2022",event="Halloween"},["Bones_K_2024"]={year="2024",event="Halloween"},
-		["Brains"]={year="2016",event="Halloween"},["Brains2019"]={year="2019",event="Halloween"},["Brains_G_2022"]={year="2022",event="Halloween"},["Bramble_G_2026"]={year="2026",event="Halloween"},["Branches"]={year="2019",event="Halloween"},["Brew_K_2026"]={year="2026",event="Halloween"},["BronzeCandy"]={year="2017",event="Christmas"},["BronzeHallow"]={year="2018",event="Halloween"},
-		["BronzeHarvester"]={year="2021",event="Halloween"},["BronzeIceblaster"]={year="2020",event="Christmas"},["BronzeIcebreaker"]={year="2020",event="Christmas"},["BronzeSugar"]={year="2018",event="Christmas"},["BronzeVampiresEdge"]={year="2020",event="Halloween"},["Bubbles_K_2026"]={year="2026",event="Summer"},["Bullets_K_2026"]={year="2026",event="Halloween"},["Bunny"]={year="2016",event="Christmas"},
-		["Candied_G_2022"]={year="2022",event="Christmas"},["Candied_K_2022"]={year="2022",event="Christmas"},["Candle_K_2020"]={year="2020",event="Halloween"},["Candleflame"]={year="2021",event="Halloween"},["CandleflameChroma"]={year="2021",event="Halloween"},["Candleflame_G_2024"]={year="2024",event="Halloween"},["Candles_K_2024"]={year="2024",event="Halloween"},["Candy"]={year="2015",event="Christmas"},
-		["CandyCorn"]={year="2017",event="Halloween"},["CandyCorn2019"]={year="2019",event="Halloween"},["CandyCorn_G_2020"]={year="2020",event="Halloween"},["CandyCorn_G_2022"]={year="2022",event="Halloween"},["CandyCorn_G_2024"]={year="2024",event="Halloween"},["CandyCorn_G_2025"]={year="2025",event="Halloween"},["CandyCorn_G_2026"]={year="2026",event="Halloween"},["CandyCorn_K_2020"]={year="2020",event="Halloween"},
-		["CandyCorn_K_2022"]={year="2022",event="Halloween"},["CandyCorn_K_2024"]={year="2024",event="Halloween"},["CandyCorn_K_2025"]={year="2025",event="Halloween"},["CandyCorn_K_2026"]={year="2026",event="Halloween"},["CandySwirl_G_2019"]={year="2019",event="Christmas"},["CandySwirl_K_2019"]={year="2019",event="Christmas"},["Cane"]={year="2015",event="Christmas"},["CaneGun"]={year="2015",event="Christmas"},
-		["Cane_G_2018"]={year="2018",event="Christmas"},["Cane_G_2021"]={year="2021",event="Christmas"},["Cane_K_2018"]={year="2018",event="Christmas"},["Cane_K_2021"]={year="2021",event="Christmas"},["Canes_G_2023"]={year="2023",event="Christmas"},["Canes_K_2023"]={year="2023",event="Christmas"},["Carrot"]={year="2016",event="Christmas"},["Carved_G_2020"]={year="2020",event="Halloween"},
-		["Carved_K_2020"]={year="2020",event="Halloween"},["Cat_G_2021"]={year="2021",event="Halloween"},["Catseye_G_2026"]={year="2026",event="Halloween"},["Catseye_K_2026"]={year="2026",event="Halloween"},["Cavern_G_2019"]={year="2019",event="Christmas"},["Cavern_K_2019"]={year="2019",event="Christmas"},["Celestial"]={year="2024",event="Christmas"},["Celestial_Bronze"]={year="2024",event="Christmas"},
-		["Celestial_Gold"]={year="2024",event="Christmas"},["Celestial_Red"]={year="2024",event="Christmas"},["Celestial_Silver"]={year="2024",event="Christmas"},["Cherries_G_2026"]={year="2026",event="Summer"},["Chill"]={year="2015",event="Christmas"},["Choco"]={year="2016",event="Christmas"},["Clown_G_2024"]={year="2024",event="Halloween"},["Coal"]={year="2017",event="Christmas"},
-		["Coal_G_2018"]={year="2018",event="Christmas"},["Coal_G_2021"]={year="2021",event="Christmas"},["Coal_G_2022"]={year="2022",event="Christmas"},["Coal_K_2018"]={year="2018",event="Christmas"},["Coal_K_2021"]={year="2021",event="Christmas"},["Coal_K_2022"]={year="2022",event="Christmas"},["Coconut_K_2025"]={year="2025",event="Summer"},["Constellation"]={year="2024",event="Christmas"},
-		["ConstellationChroma"]={year="2024",event="Christmas"},["Constellation_Bronze"]={year="2024",event="Christmas"},["Constellation_G_2024"]={year="2024",event="Christmas"},["Constellation_Gold"]={year="2024",event="Christmas"},["Constellation_K_2024"]={year="2024",event="Christmas"},["Constellation_Red"]={year="2024",event="Christmas"},["Constellation_Silver"]={year="2024",event="Christmas"},["Cookie_G_2021"]={year="2021",event="Christmas"},
-		["Cookie_K_2021"]={year="2021",event="Christmas"},["Cookieblade"]={year="2020",event="Christmas"},["Cowboy_K_2026"]={year="2026",event="Roblox20"},["Cracks_G_2021"]={year="2021",event="Halloween"},["Cracks_K_2021"]={year="2021",event="Halloween"},["Cupid_K_2026"]={year="2026",event="Valentines"},["Cursed_G_2024"]={year="2024",event="Halloween"},["Cursed_K_2024"]={year="2024",event="Halloween"},
-		["Dark_G_2023"]={year="2023",event="Halloween"},["Dark_K_2023"]={year="2023",event="Halloween"},["Darkness_G_2022"]={year="2022",event="Halloween"},["Darkness_K_2022"]={year="2022",event="Halloween"},["Darkshot"]={year="2023",event="Halloween"},["Darksword"]={year="2023",event="Halloween"},["Dartbringer"]={year="2021"},["Dolphins_K_2025"]={year="2025",event="Summer"},
-		["Drool_G_2026"]={year="2026",event="Halloween"},["Drool_K_2026"]={year="2026",event="Halloween"},["Duckies_G_2026"]={year="2026",event="Summer"},["Dungeon"]={year="2019",event="Halloween"},["Eclipse_K_2023"]={year="2023",event="Halloween"},["Ecto"]={year="2017",event="Halloween"},["Eggs"]={year="2016",event="Christmas"},["ElderwoodGun"]={year="2019",event="Halloween"},
-		["ElderwoodGunBlue"]={year="2019",event="Halloween"},["ElderwoodGunBronze"]={year="2019",event="Halloween"},["ElderwoodGunGold"]={year="2019",event="Halloween"},["ElderwoodGunSilver"]={year="2019",event="Halloween"},["ElderwoodKnife"]={year="2022",event="Halloween"},["ElderwoodKnifeBlue"]={year="2022",event="Halloween"},["ElderwoodKnifeBronze"]={year="2022",event="Halloween"},["ElderwoodKnifeChroma"]={year="2022",event="Halloween"},
-		["ElderwoodKnifeGold"]={year="2022",event="Halloween"},["ElderwoodKnifeSilver"]={year="2022",event="Halloween"},["ElderwoodScythe"]={year="2019",event="Halloween"},["Elf"]={year="2015",event="Christmas"},["Elf2017"]={year="2017",event="Christmas"},["ElfGun"]={year="2015",event="Christmas"},["Elf_G_2023"]={year="2023",event="Christmas"},["EliteBlue"]={year="2017",event="Christmas"},
-		["EliteGreen"]={year="2015",event="Christmas"},["Emberbow"]={year="2026",event="Halloween"},["EmberbowBlue"]={year="2026",event="Halloween"},["EmberbowBronze"]={year="2026",event="Halloween"},["EmberbowChroma"]={year="2026",event="Halloween"},["EmberbowGold"]={year="2026",event="Halloween"},["EmberbowSilver"]={year="2026",event="Halloween"},["Embergun_G_2026"]={year="2026",event="Halloween"},
-		["Emberknife_K_2026"]={year="2026",event="Halloween"},["Emberscythe"]={year="2026",event="Halloween"},["EmberscytheChroma"]={year="2026",event="Halloween"},["Embersickle"]={year="2026",event="Halloween"},["EmbersickleChroma"]={year="2026",event="Halloween"},["Energized_G_2025"]={year="2025",event="Halloween"},["Energized_K_2025"]={year="2025",event="Halloween"},["EternalCane"]={year="2019",event="Christmas"},
-		["Eyeball_K_2022"]={year="2022",event="Halloween"},["Eyes_G_2020"]={year="2020",event="Halloween"},["Eyes_G_2025"]={year="2025",event="Halloween"},["Eyes_K_2020"]={year="2020",event="Halloween"},["FallCamo_G_2021"]={year="2021",event="Halloween"},["Fall_G_2025"]={year="2025",event="Halloween"},["Fireplace_K_2023"]={year="2023",event="Christmas"},["Floral_G_2026"]={year="2026",event="Summer"},
-		["Forest_G_2024"]={year="2024",event="Christmas"},["Frostbite"]={year="2019",event="Christmas"},["Frosted_G_2019"]={year="2019",event="Christmas"},["Frosted_K_2019"]={year="2019",event="Christmas"},["Frostfade_G_2023"]={year="2023",event="Christmas"},["Frostfade_K_2023"]={year="2023",event="Christmas"},["Frostflame_G_2024"]={year="2024",event="Christmas"},["Frostflame_K_2024"]={year="2024",event="Christmas"},
-		["Frostsaber"]={year="2017",event="Christmas"},["Frosty"]={year="2017",event="Christmas"},["Frozen_G_2019"]={year="2019",event="Christmas"},["Frozen_G_2022"]={year="2022",event="Christmas"},["Frozen_G_2023"]={year="2023",event="Christmas"},["Frozen_G_2025"]={year="2025",event="Christmas"},["Frozen_K_2019"]={year="2019",event="Christmas"},["Frozen_K_2022"]={year="2022",event="Christmas"},
-		["Frozen_K_2023"]={year="2023",event="Christmas"},["Frozen_K_2025"]={year="2025",event="Christmas"},["Ghastly_G_2023"]={year="2023",event="Halloween"},["Ghastly_K_2023"]={year="2023",event="Halloween"},["GhostG2018"]={year="2018",event="Halloween"},["GhostK2018"]={year="2018",event="Halloween"},["GhostRbx_K_2022"]={year="2022",event="Halloween"},["Ghost_G_2026"]={year="2026",event="Roblox20"},
-		["Ghostblade"]={year="2019",event="Halloween"},["Ghostfire_G_2022"]={year="2022",event="Halloween"},["Ghosts_G_2020"]={year="2020",event="Halloween"},["Ghosts_G_2021"]={year="2021",event="Halloween"},["Ghosts_K_2020"]={year="2020",event="Halloween"},["Ghosts_K_2021"]={year="2021",event="Halloween"},["Ghosts_K_2023"]={year="2023",event="Halloween"},["Ghosts_K_2024"]={year="2024",event="Halloween"},
-		["Ghosty"]={year="2016",event="Halloween"},["Gift_G_2020"]={year="2020",event="Christmas"},["Gift_K_2020"]={year="2020",event="Christmas"},["Giftbag_G_2020"]={year="2020",event="Christmas"},["Giftbag_K_2020"]={year="2020",event="Christmas"},["Gifts_G_2019"]={year="2019",event="Christmas"},["Gifts_K_2019"]={year="2019",event="Christmas"},["Gifts_K_2024"]={year="2024",event="Christmas"},
-		["Giftwrap_K_2021"]={year="2021",event="Christmas"},["Ginger"]={year="2015",event="Christmas"},["GingerGun"]={year="2015",event="Christmas"},["GingerLuger"]={year="2018",event="Christmas"},["Ginger_G_2018"]={year="2018",event="Christmas"},["Ginger_K_2018"]={year="2018",event="Christmas"},["Gingerblade"]={year="2018",event="Christmas"},["GingerbladeChroma"]={year="2018",event="Christmas"},
-		["Gingerbread2017"]={year="2017",event="Christmas"},["Gingerbread_G_2019"]={year="2019",event="Christmas"},["Gingerbread_G_2020"]={year="2020",event="Christmas"},["Gingerbread_G_2021"]={year="2021",event="Christmas"},["Gingerbread_G_2022"]={year="2022",event="Christmas"},["Gingerbread_G_2025"]={year="2025",event="Christmas"},["Gingerbread_K_2019"]={year="2019",event="Christmas"},["Gingerbread_K_2020"]={year="2020",event="Christmas"},
-		["Gingerbread_K_2022"]={year="2022",event="Christmas"},["Gingerbread_K_2025"]={year="2025",event="Christmas"},["Gingercookie_G_2025"]={year="2025",event="Christmas"},["Gingercookie_K_2025"]={year="2025",event="Christmas"},["Gingerheart_K_2024"]={year="2024",event="Christmas"},["Gingermint_G"]={year="2022",event="Christmas"},["Gingermint_K"]={year="2022",event="Christmas"},["Gingermint_KChroma"]={year="2022",event="Christmas"},
-		["Gingerscope"]={year="2023",event="Christmas"},["Gingerscope_Blue"]={year="2023",event="Christmas"},["Gingerscope_Bronze"]={year="2023",event="Christmas"},["Gingerscope_Gold"]={year="2023",event="Christmas"},["Gingerscope_Silver"]={year="2023",event="Christmas"},["Gingerscythe"]={year="2023",event="Christmas"},["Gingerscythe_Ancient"]={year="2023",event="Christmas"},["Gingerscythe_Blue"]={year="2023",event="Christmas"},
-		["Gingerscythe_Bronze"]={year="2023",event="Christmas"},["Gingerscythe_Godly"]={year="2023",event="Christmas"},["Gingerscythe_Gold"]={year="2023",event="Christmas"},["Gingerscythe_Legendary"]={year="2023",event="Christmas"},["Gingerscythe_Silver"]={year="2023",event="Christmas"},["Glow_G_2026"]={year="2026",event="Halloween"},["Glowy_K_2023"]={year="2023",event="Halloween"},["GoldCandy"]={year="2017",event="Christmas"},
-		["GoldHallow"]={year="2018",event="Halloween"},["GoldHarvester"]={year="2021",event="Halloween"},["GoldIceblaster"]={year="2020",event="Christmas"},["GoldIcebreaker"]={year="2020",event="Christmas"},["GoldSugar"]={year="2018",event="Christmas"},["GoldVampiresEdge"]={year="2020",event="Halloween"},["Golden_K_2026"]={year="2026",event="Roblox20"},["Gothic_G_2021"]={year="2021",event="Halloween"},
-		["Gothic_K_2021"]={year="2021",event="Halloween"},["GraveG"]={year="2018",event="Halloween"},["GraveK"]={year="2018",event="Halloween"},["GreenCamo_K_2022"]={year="2022",event="Halloween"},["GreenFire"]={year="2017",event="Christmas"},["GreenLuger"]={year="2015",event="Christmas"},["GreenMarble"]={year="2017",event="Halloween"},["Hallow"]={year="2016",event="Halloween"},
-		["Hallowgun"]={year="2020",event="Halloween"},["HallowsBlade"]={year="2017",event="Halloween"},["Hallowscythe"]={year="2020",event="Halloween"},["Handsaw"]={year="2015",event="Christmas"},["Harvester"]={year="2021",event="Halloween"},["HauntedG"]={year="2018",event="Halloween"},["HauntedHouse_K_2025"]={year="2025",event="Halloween"},["HauntedHouse_K_2026"]={year="2026",event="Halloween"},
-		["HauntedK"]={year="2018",event="Halloween"},["Haunted_K_2021"]={year="2021",event="Halloween"},["Hazard_G_2022"]={year="2022",event="Halloween"},["Hazard_K_2022"]={year="2022",event="Halloween"},["HeartWand"]={year="2026",event="Valentines"},["HeartWandChroma"]={year="2026",event="Valentines"},["Heartbreak_G_2026"]={year="2026",event="Valentines"},["Hearts_K_2026"]={year="2026",event="Valentines"},
-		["Hexed_K_2026"]={year="2026",event="Halloween"},["Holly_G_2018"]={year="2018",event="Christmas"},["Holly_K_2018"]={year="2018",event="Christmas"},["Hologram_G_2025"]={year="2025",event="Halloween"},["Hologram_K_2025"]={year="2025",event="Halloween"},["HotChocolate_K_2024"]={year="2024",event="Christmas"},["Hunter_K_2022"]={year="2022",event="Halloween"},["IceCamo_G_2021"]={year="2021",event="Christmas"},
-		["IceDragon"]={year="2016",event="Christmas"},["IceHammer"]={year="2022",event="Christmas"},["IceHammerBronze"]={year="2022",event="Christmas"},["IceHammerGold"]={year="2022",event="Christmas"},["IceHammerRed"]={year="2022",event="Christmas"},["IceHammerSilver"]={year="2022",event="Christmas"},["IceHammer_Ancient"]={year="2022",event="Christmas"},["IceHammer_Godly"]={year="2022",event="Christmas"},
-		["IceHammer_Legendary"]={year="2022",event="Christmas"},["IceShard"]={year="2017",event="Christmas"},["Icebeam"]={year="2021",event="Christmas"},["Iceblaster"]={year="2020",event="Christmas"},["Icebreaker"]={year="2020",event="Christmas"},["Icecracker_K_2020"]={year="2020",event="Christmas"},["Icecream"]={year="2026",event="Summer"},["IcecreamChroma"]={year="2026",event="Summer"},
-		["Icedriller_G_2020"]={year="2020",event="Christmas"},["Iceflake"]={year="2021",event="Christmas"},["Icepiercer"]={year="2022",event="Christmas"},["IcepiercerBronze"]={year="2022",event="Christmas"},["IcepiercerGold"]={year="2022",event="Christmas"},["IcepiercerRed"]={year="2022",event="Christmas"},["IcepiercerSilver"]={year="2022",event="Christmas"},["Icewing"]={year="2018",event="Christmas"},
-		["Icicles_G_2018"]={year="2018",event="Christmas"},["Icicles_K_2018"]={year="2018",event="Christmas"},["Igloo_G_2024"]={year="2024",event="Christmas"},["Igloo_K_2024"]={year="2024",event="Christmas"},["Immortal"]={year="2026",event="Halloween"},["ImmortalChroma"]={year="2026",event="Halloween"},["Infected_G_2022"]={year="2022",event="Halloween"},["Infected_K_2022"]={year="2022",event="Halloween"},
-		["Jack"]={year="2015",event="Halloween"},["Jack_K_2022"]={year="2022",event="Halloween"},["Jinglegun"]={year="2020",event="Christmas"},["Kraken_K_2024"]={year="2024",event="Halloween"},["Laser_K_2026"]={year="2026",event="Roblox20"},["Lava_G_2025"]={year="2025",event="Summer"},["Lava_K_2025"]={year="2025",event="Summer"},["Leaves_G_2024"]={year="2024",event="Halloween"},
-		["Leaves_K_2023"]={year="2023",event="Halloween"},["Leaves_K_2025"]={year="2025",event="Summer"},["Lights_G_2019"]={year="2019",event="Christmas"},["Lights_G_2025"]={year="2025",event="Christmas"},["Lights_K_2019"]={year="2019",event="Christmas"},["Lights_K_2025"]={year="2025",event="Christmas"},["Logchopper"]={year="2019",event="Christmas"},["LogchopperBlue"]={year="2019",event="Christmas"},
-		["LogchopperBronze"]={year="2019",event="Christmas"},["LogchopperGold"]={year="2019",event="Christmas"},["LogchopperSilver"]={year="2019",event="Christmas"},["Logcutter_K_2024"]={year="2024",event="Christmas"},["Lugercane"]={year="2019",event="Christmas"},["MagmaK"]={year="2017",event="Halloween"},["Magma_G_2021"]={year="2021",event="Halloween"},["Magma_K_2021"]={year="2021",event="Halloween"},
-		["Makeshift"]={year="2022",event="Halloween"},["Meltdown_K_2023"]={year="2023",event="Halloween"},["Minty"]={year="2019",event="Christmas"},["MintyBlue"]={year="2019",event="Christmas"},["MintyBronze"]={year="2019",event="Christmas"},["MintyGold"]={year="2019",event="Christmas"},["MintySilver"]={year="2019",event="Christmas"},["Mistletoe_G_2022"]={year="2022",event="Christmas"},
-		["Mistletoe_K_2022"]={year="2022",event="Christmas"},["Monster"]={year="2019",event="Halloween"},["Monster_K_2024"]={year="2024",event="Halloween"},["Moon_K_2021"]={year="2021",event="Halloween"},["Moonlight_G_2022"]={year="2022",event="Halloween"},["Moons"]={year="2016",event="Halloween"},["Moons_K_2024"]={year="2024",event="Halloween"},["Mortal"]={year="2026",event="Halloween"},
-		["MortalChroma"]={year="2026",event="Halloween"},["Mummified"]={year="2019",event="Halloween"},["Mummy"]={year="2015",event="Halloween"},["MummyG2018"]={year="2018",event="Halloween"},["MummyK"]={year="2017",event="Halloween"},["MummyK2018"]={year="2018",event="Halloween"},["Mummy_G_2020"]={year="2020",event="Halloween"},["Mummy_K_2020"]={year="2020",event="Halloween"},
-		["Neon_G_2023"]={year="2023",event="Christmas"},["Neon_G_2025"]={year="2025",event="Summer"},["Neopolitan_K_2026"]={year="2026",event="Summer"},["Nutcracker"]={year="2015",event="Christmas"},["OrangeMarble"]={year="2016",event="Halloween"},["Ornament1"]={year="2015",event="Christmas"},["Ornament1Gun"]={year="2015",event="Christmas"},["Ornament2"]={year="2015",event="Christmas"},
-		["Ornament2Gun"]={year="2015",event="Christmas"},["Ornaments_G_2020"]={year="2020",event="Christmas"},["Ornaments_K_2020"]={year="2020",event="Christmas"},["Ornaments_K_2025"]={year="2025",event="Christmas"},["Paws_G_2026"]={year="2026",event="Valentines"},["Penguin_K_2025"]={year="2025",event="Christmas"},["Peppermint"]={year="2020",event="Christmas"},["Peppermint_G_2025"]={year="2025",event="Christmas"},
-		["Peppermint_K_2025"]={year="2025",event="Christmas"},["Phantom"]={year="2017",event="Halloween"},["Phantom2022"]={year="2022",event="Halloween"},["Phaser_K_2026"]={year="2026",event="Roblox20"},["Pier_K_2026"]={year="2026",event="Summer"},["Pine_G_2019"]={year="2019",event="Christmas"},["Pine_K_2019"]={year="2019",event="Christmas"},["Plaid_G_2026"]={year="2026",event="Valentines"},
-		["PolarBear_K_2025"]={year="2025",event="Christmas"},["Pool_K_2025"]={year="2025",event="Summer"},["PopArt_G_2025"]={year="2025",event="Summer"},["PopArt_K_2025"]={year="2025",event="Summer"},["Portal_G_2020"]={year="2020",event="Halloween"},["Portal_K_2020"]={year="2020",event="Halloween"},["Potion"]={year="2017",event="Halloween"},["PotionG2018"]={year="2018",event="Halloween"},
-		["PotionK2018"]={year="2018",event="Halloween"},["Present"]={year="2017",event="Christmas"},["Present_K_2023"]={year="2023",event="Christmas"},["Prince_G_2026"]={year="2026",event="Roblox20"},["PumpkinPatch"]={year="2019",event="Halloween"},["PumpkinPatch_G_2025"]={year="2025",event="Halloween"},["PumpkinPatch_K_2025"]={year="2025",event="Halloween"},["Pumpkin_G_2023"]={year="2023",event="Halloween"},
-		["Pumpkin_K_2020"]={year="2020",event="Halloween"},["Pumpking"]={year="2017",event="Halloween"},["RIP"]={year="2019",event="Halloween"},["Raven_K_2026"]={year="2026",event="Halloween"},["Raygun"]={year="2025",event="Halloween"},["RaygunBronze"]={year="2025",event="Halloween"},["RaygunChroma"]={year="2025",event="Halloween"},["RaygunGold"]={year="2025",event="Halloween"},
-		["RaygunRed"]={year="2025",event="Halloween"},["RaygunSilver"]={year="2025",event="Halloween"},["RbxScary_K_2023"]={year="2023",event="Halloween"},["Reaver"]={year="2021",event="Halloween"},["Reaver_Ancient"]={year="2021",event="Halloween"},["Reaver_Godly"]={year="2021",event="Halloween"},["Reaver_Legendary"]={year="2021",event="Halloween"},["RedFire"]={year="2017",event="Christmas"},
-		["RedHallow"]={year="2018",event="Halloween"},["RedIceblaster"]={year="2020",event="Christmas"},["RedIcebreaker"]={year="2020",event="Christmas"},["RedLuger"]={year="2015",event="Christmas"},["Reindeer_K_2024"]={year="2024",event="Christmas"},["Reindeer_K_2025"]={year="2025",event="Christmas"},["Retro_K_2025"]={year="2025",event="Summer"},["Ribbon_K_2023"]={year="2023",event="Christmas"},
-		["Ribbons_K_2021"]={year="2021",event="Christmas"},["Ripper_G_2020"]={year="2020",event="Halloween"},["Ripper_K_2020"]={year="2020",event="Halloween"},["Ritual_G_2024"]={year="2024",event="Halloween"},["Runic_K_2022"]={year="2022",event="Halloween"},["Sand_K_2026"]={year="2026",event="Summer"},["Sands"]={year="2026",event="Summer"},["SandsChroma"]={year="2026",event="Summer"},
-		["Santa"]={year="2015",event="Christmas"},["Santa2017"]={year="2017",event="Christmas"},["SantaGun"]={year="2015",event="Christmas"},["Santa_G_2018"]={year="2018",event="Christmas"},["Santa_G_2023"]={year="2023",event="Christmas"},["Santa_K_2018"]={year="2018",event="Christmas"},["SantasMagic"]={year="2019",event="Christmas"},["SantasSpirit"]={year="2020",event="Christmas"},
-		["Scarytree_K_2026"]={year="2026",event="Halloween"},["Scratch"]={year="2016",event="Halloween"},["ScratchBlue"]={year="2017",event="Halloween"},["Scythe"]={year="2018",event="Halloween"},["Serpent_K_2026"]={year="2026",event="Halloween"},["Shadow_G_2026"]={year="2026",event="Roblox20"},["SharkSeeker"]={year="2021"},["SilentNight_G_2020"]={year="2020",event="Christmas"},
-		["SilentNight_K_2020"]={year="2020",event="Christmas"},["SilverCandy"]={year="2017",event="Christmas"},["SilverHallow"]={year="2018",event="Halloween"},["SilverHarvester"]={year="2021",event="Halloween"},["SilverIceblaster"]={year="2020",event="Christmas"},["SilverIcebreaker"]={year="2020",event="Christmas"},["SilverSugar"]={year="2018",event="Christmas"},["SilverVampiresEdge"]={year="2020",event="Halloween"},
-		["Skelly_K_2026"]={year="2026",event="Halloween"},["Skull_K_2023"]={year="2023",event="Halloween"},["Skulls"]={year="2019",event="Halloween"},["Skulls_K_2021"]={year="2021",event="Halloween"},["Skulls_K_2026"]={year="2026",event="Halloween"},["Skyline_K_2025"]={year="2025",event="Summer"},["Slashed_K_2020"]={year="2020",event="Halloween"},["Sleigh_K_2024"]={year="2024",event="Christmas"},
-		["SlimeG"]={year="2018",event="Halloween"},["SlimeK"]={year="2018",event="Halloween"},["SlimyK"]={year="2019",event="Halloween"},["SnakebiteG"]={year="2019",event="Halloween"},["SnakebiteK"]={year="2019",event="Halloween"},["SnowDagger"]={year="2025",event="Christmas"},["SnowDaggerBronze"]={year="2025",event="Christmas"},["SnowDaggerChroma"]={year="2025",event="Christmas"},
-		["SnowDaggerGold"]={year="2025",event="Christmas"},["SnowDaggerRed"]={year="2025",event="Christmas"},["SnowDaggerSilver"]={year="2025",event="Christmas"},["Snowball_G_2025"]={year="2025",event="Christmas"},["Snowball_K_2025"]={year="2025",event="Christmas"},["Snowcannon"]={year="2025",event="Christmas"},["SnowcannonBronze"]={year="2025",event="Christmas"},["SnowcannonChroma"]={year="2025",event="Christmas"},
-		["SnowcannonGold"]={year="2025",event="Christmas"},["SnowcannonRed"]={year="2025",event="Christmas"},["SnowcannonSilver"]={year="2025",event="Christmas"},["Snowfall_K_2023"]={year="2023",event="Christmas"},["Snowflake"]={year="2017",event="Christmas"},["Snowflake_G_2018"]={year="2018",event="Christmas"},["Snowflake_G_2022"]={year="2022",event="Christmas"},["Snowflake_G_2023"]={year="2023",event="Christmas"},
-		["Snowflake_K_2018"]={year="2018",event="Christmas"},["Snowflake_K_2022"]={year="2022",event="Christmas"},["Snowflakes_G_2019"]={year="2019",event="Christmas"},["Snowflakes_K_2019"]={year="2019",event="Christmas"},["Snowflakes_K_2020"]={year="2020",event="Christmas"},["Snowglobe_K_2023"]={year="2023",event="Christmas"},["Snowman"]={year="2015",event="Christmas"},["SnowmanGun"]={year="2015",event="Christmas"},
-		["Snowman_G_2018"]={year="2018",event="Christmas"},["Snowman_G_2021"]={year="2021",event="Christmas"},["Snowman_G_2022"]={year="2022",event="Christmas"},["Snowman_G_2023"]={year="2023",event="Christmas"},["Snowman_K_2018"]={year="2018",event="Christmas"},["Snowman_K_2021"]={year="2021",event="Christmas"},["Snowman_K_2022"]={year="2022",event="Christmas"},["Snowman_K_2024"]={year="2024",event="Christmas"},
-		["Snowstorm"]={year="2025",event="Christmas"},["SnowstormChroma"]={year="2025",event="Christmas"},["Snowy"]={year="2015",event="Christmas"},["Snowy2017"]={year="2017",event="Christmas"},["Soda_G_2025"]={year="2025",event="Summer"},["Soda_K_2025"]={year="2025",event="Summer"},["Spearmint_G_2025"]={year="2025",event="Christmas"},["Spearmint_K_2025"]={year="2025",event="Christmas"},
-		["Spectral_G_2021"]={year="2021",event="Halloween"},["Spectral_K_2021"]={year="2021",event="Halloween"},["Spectre2022"]={year="2022",event="Halloween"},["Spider"]={year="2015",event="Halloween"},["Spider_K_2023"]={year="2023",event="Halloween"},["Starry_G_2020"]={year="2020",event="Halloween"},["Starry_G_2021"]={year="2021",event="Christmas"},["Starry_K_2021"]={year="2021",event="Christmas"},
-		["Starry_K_2026"]={year="2026",event="Valentines"},["Stars_G_2023"]={year="2023",event="Christmas"},["Stars_K_2023"]={year="2023",event="Christmas"},["Steel_G_2023"]={year="2023",event="Halloween"},["Steel_K_2023"]={year="2023",event="Halloween"},["StickersH_K_2025"]={year="2025",event="Halloween"},["StickersT2025"]={year="2025"},["StickersX25"]={year="2025"},
-		["StickersX_G_2022"]={year="2022",event="Christmas"},["StickersX_G_2025"]={year="2025",event="Christmas"},["StickersX_K_2022"]={year="2022",event="Christmas"},["StickersX_K_2025"]={year="2025",event="Christmas"},["Stickers_G_2021"]={year="2021",event="Halloween"},["Stickers_G_2024"]={year="2024",event="Halloween"},["Stickers_G_2025"]={year="2025",event="Summer"},["Stickers_K_2021"]={year="2021",event="Halloween"},
-		["Stickers_K_2022"]={year="2022",event="Halloween"},["Stickers_K_2024"]={year="2024",event="Halloween"},["Stickers_K_2025"]={year="2025",event="Summer"},["Stickers_X_G_2024"]={year="2024",event="Christmas"},["Stickers_X_K_2024"]={year="2024",event="Christmas"},["Stockings_G_2022"]={year="2022",event="Christmas"},["Stockings_G_2024"]={year="2024",event="Christmas"},["Stockings_K_2020"]={year="2020",event="Christmas"},
-		["Stockings_K_2022"]={year="2022",event="Christmas"},["Storm_K_2024"]={year="2024",event="Halloween"},["Strawberries_G_2026"]={year="2026",event="Valentines"},["Strawberries_K_2026"]={year="2026",event="Valentines"},["Striped_G_2025"]={year="2025",event="Summer"},["Striped_K_2025"]={year="2025",event="Summer"},["Sugar"]={year="2015",event="Christmas"},["SunsetGun"]={year="2025",event="Summer"},
-		["SunsetGunChroma"]={year="2025",event="Summer"},["SunsetKnife"]={year="2025",event="Summer"},["SunsetKnifeChroma"]={year="2025",event="Summer"},["Sunset_G_2026"]={year="2026",event="Summer"},["Survivors_K_2022"]={year="2022",event="Halloween"},["Sweater"]={year="2017",event="Christmas"},["Sweater_G_2018"]={year="2018",event="Christmas"},["Sweater_G_2025"]={year="2025",event="Christmas"},
-		["Sweater_K_2018"]={year="2018",event="Christmas"},["Sweater_K_2025"]={year="2025",event="Christmas"},["Sweet"]={year="2026",event="Valentines"},["SweetChroma"]={year="2026",event="Valentines"},["Sweet_K_2026"]={year="2026",event="Valentines"},["Swirl_K_2021"]={year="2021",event="Christmas"},["SwirlyAxe"]={year="2021",event="Christmas"},["SwirlyAxeBlue"]={year="2021",event="Christmas"},
-		["SwirlyAxeBronze"]={year="2021",event="Christmas"},["SwirlyAxeGold"]={year="2021",event="Christmas"},["SwirlyAxeSilver"]={year="2021",event="Christmas"},["SwirlyBlade"]={year="2021",event="Christmas"},["SwirlyGun"]={year="2021",event="Christmas"},["SwirlyGunBlue"]={year="2021",event="Christmas"},["SwirlyGunBronze"]={year="2021",event="Christmas"},["SwirlyGunChroma"]={year="2021",event="Christmas"},
-		["SwirlyGunGold"]={year="2021",event="Christmas"},["SwirlyGunSilver"]={year="2021",event="Christmas"},["Synthwave"]={year="2025",event="Summer"},["Synthwave_Ancient"]={year="2025",event="Summer"},["Synthwave_Blue"]={year="2025",event="Summer"},["Synthwave_Bronze"]={year="2025",event="Summer"},["Synthwave_Godly"]={year="2025",event="Summer"},["Synthwave_Gold"]={year="2025",event="Summer"},
-		["Synthwave_Legendary"]={year="2025",event="Summer"},["Synthwave_Silver"]={year="2025",event="Summer"},["Tourist_K_2026"]={year="2026",event="Summer"},["ToxicG"]={year="2018",event="Halloween"},["ToxicK"]={year="2018",event="Halloween"},["TravelerAxe"]={year="2023",event="Halloween"},["TravelerAxeBronze"]={year="2023",event="Halloween"},["TravelerAxeGold"]={year="2023",event="Halloween"},
-		["TravelerAxeRed"]={year="2023",event="Halloween"},["TravelerAxeSilver"]={year="2023",event="Halloween"},["TravelerGun"]={year="2023",event="Halloween"},["TravelerGunChroma"]={year="2023",event="Halloween"},["Traveler_G_2023"]={year="2023",event="Halloween"},["Traveler_K_2023"]={year="2023",event="Halloween"},["Treat"]={year="2026",event="Valentines"},["TreatChroma"]={year="2026",event="Valentines"},
-		["Treats_G_2025"]={year="2025",event="Halloween"},["Treats_K_2025"]={year="2025",event="Halloween"},["Tree"]={year="2015",event="Christmas"},["Tree2017"]={year="2017",event="Christmas"},["TreeGun"]={year="2015",event="Christmas"},["TreeGun2023"]={year="2023",event="Christmas"},["TreeGun2023Chroma"]={year="2023",event="Christmas"},["TreeKnife2023"]={year="2023",event="Christmas"},
-		["TreeKnife2023Chroma"]={year="2023",event="Christmas"},["Tree_G_2022"]={year="2022",event="Christmas"},["Tree_K_2021"]={year="2021",event="Christmas"},["Tree_K_2022"]={year="2022",event="Christmas"},["Tree_K_2023"]={year="2023",event="Christmas"},["Trees_K_2020"]={year="2020",event="Christmas"},["Tropical_K_2025"]={year="2025",event="Summer"},["Tulip"]={year="2016",event="Christmas"},
-		["Turtles_K_2026"]={year="2026",event="Summer"},["UFOKnife"]={year="2025",event="Halloween"},["UFOKnifeChroma"]={year="2025",event="Halloween"},["UFOs_G_2025"]={year="2025",event="Halloween"},["UFOs_K_2025"]={year="2025",event="Halloween"},["Vampire"]={year="2016",event="Halloween"},["VampireAxe"]={year="2024",event="Halloween"},["VampireAxe_Bronze"]={year="2024",event="Halloween"},
-		["VampireAxe_Gold"]={year="2024",event="Halloween"},["VampireAxe_Purple"]={year="2024",event="Halloween"},["VampireAxe_Silver"]={year="2024",event="Halloween"},["VampireG2018"]={year="2018",event="Halloween"},["VampireGun"]={year="2024",event="Halloween"},["VampireGunChroma"]={year="2024",event="Halloween"},["VampireK2018"]={year="2018",event="Halloween"},["Vampire_G_2022"]={year="2022",event="Halloween"},
-		["Vampire_K_2022"]={year="2022",event="Halloween"},["VampiresEdge"]={year="2020",event="Halloween"},["Vines_G_2023"]={year="2023",event="Halloween"},["Vines_K_2023"]={year="2023",event="Halloween"},["Watcher_G_2021"]={year="2021",event="Halloween"},["Watcher_K_2021"]={year="2021",event="Halloween"},["Web"]={year="2015",event="Halloween"},["WebbedG"]={year="2019",event="Halloween"},
-		["WebbedK"]={year="2019",event="Halloween"},["Webs"]={year="2017",event="Halloween"},["Webs_G_2022"]={year="2022",event="Halloween"},["WintersEdge"]={year="2017",event="Christmas"},["Witch"]={year="2016",event="Halloween"},["WitchBrew_K_2024"]={year="2024",event="Halloween"},["Witch_K_2022"]={year="2022",event="Halloween"},["Witched"]={year="2019",event="Halloween"},
-		["Wolf"]={year="2016",event="Halloween"},["Wolf_G_2026"]={year="2026",event="Halloween"},["Wood_K_2023"]={year="2023",event="Halloween"},["WraithGun"]={year="2024",event="Halloween"},["WraithKnife"]={year="2024",event="Halloween"},["Wraith_G_2022"]={year="2022",event="Halloween"},["Wraith_K_2022"]={year="2022",event="Halloween"},["Wrapped"]={year="2015",event="Christmas"},
-		["WrappedGun"]={year="2015",event="Christmas"},["Wrapped_G_2018"]={year="2018",event="Christmas"},["Wrapped_G_2024"]={year="2024",event="Christmas"},["Wrapped_K_2018"]={year="2018",event="Christmas"},["Wrapped_K_2022"]={year="2022",event="Christmas"},["Wrapped_K_2024"]={year="2024",event="Christmas"},["Wreaths_K_2024"]={year="2024",event="Christmas"},["XenoGun"]={year="2025",event="Halloween"},
-		["XenoKnife"]={year="2025",event="Halloween"},["Xeno_G_2025"]={year="2025",event="Halloween"},["Xeno_K_2025"]={year="2025",event="Halloween"},["Xmas"]={year="2015",event="Christmas"},["XmasStickers_G_2021"]={year="2021",event="Christmas"},["XmasStickers_K_2021"]={year="2021",event="Christmas"},["Zombie"]={year="2017",event="Halloween"},["ZombieBat"]={year="2022",event="Halloween"},
-		["ZombieG2018"]={year="2018",event="Halloween"},["ZombieK2018"]={year="2018",event="Halloween"},["Zombie_K_2021"]={year="2021",event="Halloween"},["Zombie_K_2023"]={year="2023",event="Halloween"},["ZombifiedG"]={year="2019",event="Halloween"},["ZombifiedK"]={year="2019",event="Halloween"},["Zombified_K_2022"]={year="2022",event="Halloween"},["molten"]={year="2022",event="Halloween"},
+		["AuroraGun"]={year="2024",event="Christmas"},
+		["AuroraKnife"]={year="2024",event="Christmas"},
+		["BattleAxe"]={year="2017",event="Halloween"},
+		["BattleAxe2"]={year="2018",event="Halloween"},
+		["Bauble"]={year="2024",event="Christmas"},
+		["BaubleChroma"]={year="2024",event="Christmas"},
+		["BaubleKnife"]={year="2025",event="Christmas"},
+		["BaubleKnifeChroma"]={year="2025",event="Christmas"},
+		["BlizzardChroma"]={year="2025",event="Christmas"},
+		["Boneblade"]={year="2018",event="Halloween"},
+		["BonebladeChroma"]={year="2018",event="Halloween"},
+		["Candleflame"]={year="2021",event="Halloween"},
+		["CandleflameChroma"]={year="2021",event="Halloween"},
+		["Candy"]={year="2015",event="Christmas"},
+		["Celestial"]={year="2024",event="Christmas"},
+		["Chill"]={year="2015",event="Christmas"},
+		["Constellation"]={year="2024",event="Christmas"},
+		["ConstellationChroma"]={year="2024",event="Christmas"},
+		["Cookieblade"]={year="2020",event="Christmas"},
+		["Darkshot"]={year="2023",event="Halloween"},
+		["Darksword"]={year="2023",event="Halloween"},
+		["ElderwoodGun"]={year="2019",event="Halloween"},
+		["ElderwoodKnife"]={year="2022",event="Halloween"},
+		["ElderwoodKnifeChroma"]={year="2022",event="Halloween"},
+		["ElderwoodScythe"]={year="2019",event="Halloween"},
+		["EternalCane"]={year="2019",event="Christmas"},
+		["Frostbite"]={year="2019",event="Christmas"},
+		["Frostsaber"]={year="2017",event="Christmas"},
+		["Ghostblade"]={year="2019",event="Halloween"},
+		["GingerLuger"]={year="2018",event="Christmas"},
+		["Gingerblade"]={year="2018",event="Christmas"},
+		["GingerbladeChroma"]={year="2018",event="Christmas"},
+		["Gingermint_G"]={year="2022",event="Christmas"},
+		["Gingermint_K"]={year="2022",event="Christmas"},
+		["Gingermint_KChroma"]={year="2022",event="Christmas"},
+		["Gingerscope"]={year="2023",event="Christmas"},
+		["GreenLuger"]={year="2015",event="Christmas"},
+		["Hallow"]={year="2016",event="Halloween"},
+		["Hallowgun"]={year="2020",event="Halloween"},
+		["HallowsBlade"]={year="2017",event="Halloween"},
+		["Hallowscythe"]={year="2020",event="Halloween"},
+		["Handsaw"]={year="2015",event="Christmas"},
+		["Harvester"]={year="2021",event="Halloween"},
+		["HeartWand"]={year="2026",event="Valentines"},
+		["HeartWandChroma"]={year="2026",event="Valentines"},
+		["IceDragon"]={year="2016",event="Christmas"},
+		["IceShard"]={year="2017",event="Christmas"},
+		["Icebeam"]={year="2021",event="Christmas"},
+		["Iceblaster"]={year="2020",event="Christmas"},
+		["Icebreaker"]={year="2020",event="Christmas"},
+		["Iceflake"]={year="2021",event="Christmas"},
+		["Icepiercer"]={year="2022",event="Christmas"},
+		["Icewing"]={year="2018",event="Christmas"},
+		["Jinglegun"]={year="2020",event="Christmas"},
+		["Logchopper"]={year="2019",event="Christmas"},
+		["Lugercane"]={year="2019",event="Christmas"},
+		["Makeshift"]={year="2022",event="Halloween"},
+		["Minty"]={year="2019",event="Christmas"},
+		["Peppermint"]={year="2020",event="Christmas"},
+		["Phantom2022"]={year="2022",event="Halloween"},
+		["Pumpking"]={year="2017",event="Halloween"},
+		["Raygun"]={year="2025",event="Halloween"},
+		["RaygunChroma"]={year="2025",event="Halloween"},
+		["RedLuger"]={year="2015",event="Christmas"},
+		["Scythe"]={year="2018",event="Halloween"},
+		["SnowDagger"]={year="2025",event="Christmas"},
+		["SnowDaggerChroma"]={year="2025",event="Christmas"},
+		["Snowcannon"]={year="2025",event="Christmas"},
+		["SnowcannonChroma"]={year="2025",event="Christmas"},
+		["Snowflake"]={year="2017",event="Christmas"},
+		["SnowstormChroma"]={year="2025",event="Christmas"},
+		["Spectre2022"]={year="2022",event="Halloween"},
+		["Spider"]={year="2015",event="Halloween"},
+		["Sugar"]={year="2015",event="Christmas"},
+		["SunsetGun"]={year="2025",event="Summer"},
+		["SunsetGunChroma"]={year="2025",event="Summer"},
+		["SunsetKnife"]={year="2025",event="Summer"},
+		["SunsetKnifeChroma"]={year="2025",event="Summer"},
+		["Sweet"]={year="2026",event="Valentines"},
+		["SweetChroma"]={year="2026",event="Valentines"},
+		["SwirlyAxe"]={year="2021",event="Christmas"},
+		["SwirlyBlade"]={year="2021",event="Christmas"},
+		["SwirlyGun"]={year="2021",event="Christmas"},
+		["SwirlyGunChroma"]={year="2021",event="Christmas"},
+		["TravelerAxe"]={year="2023",event="Halloween"},
+		["TravelerGun"]={year="2023",event="Halloween"},
+		["TravelerGunChroma"]={year="2023",event="Halloween"},
+		["TreatChroma"]={year="2026",event="Valentines"},
+		["TreeGun2023"]={year="2023",event="Christmas"},
+		["TreeGun2023Chroma"]={year="2023",event="Christmas"},
+		["TreeKnife2023"]={year="2023",event="Christmas"},
+		["TreeKnife2023Chroma"]={year="2023",event="Christmas"},
+		["UFOKnife"]={year="2025",event="Halloween"},
+		["UFOKnifeChroma"]={year="2025",event="Halloween"},
+		["VampireAxe"]={year="2024",event="Halloween"},
+		["VampireGun"]={year="2024",event="Halloween"},
+		["VampireGunChroma"]={year="2024",event="Halloween"},
+		["VampiresEdge"]={year="2020",event="Halloween"},
+		["WintersEdge"]={year="2017",event="Christmas"},
+		["WraithGun"]={year="2024",event="Halloween"},
+		["WraithKnife"]={year="2024",event="Halloween"},
+		["XenoGun"]={year="2025",event="Halloween"},
+		["XenoKnife"]={year="2025",event="Halloween"},
+		["Xmas"]={year="2015",event="Christmas"},
+		["ZombieBat"]={year="2022",event="Halloween"}
 	}
 	local function surface(parent,name,col)
 		return make("Frame",{Name=name,BackgroundColor3=col or C.Surface2,BorderSizePixel=0,ClipsDescendants=false,Parent=parent},{corner(10)})
@@ -22950,7 +22323,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local geometry
 	local heading=label(card,"ATELIER  /  COLLECTION",18,C.Text,true)
 	local toggle=btn(card,"Power",L("OFF","OFF"),function() setEnabled(not S.enabled) end)
-	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); restoreAll(); setEnabled(false); print("[SillyHub / Atelier] Restored all"); render(false) end)
+	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); table.clear(S.requested); table.clear(S.failures); restoreAll(); setEnabled(false); print("[SillyHub / Atelier] Restored all"); render(false) end)
 	local settings=btn(card,"Settings","⋯",function() UI.settings=not UI.settings; UI.filters=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
 	local search=make("TextBox",{Name="SkinSearch",Text=S.query,PlaceholderText=L("Pesquisar skins…","Search skins…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(8),stroke(C.Stroke,1,.35),pad(10,0,10,0)})
 	if Ext.avatarSearchFeedback then Ext.avatarSearchFeedback(search,accent) end
@@ -22987,8 +22360,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end)
 	local presetLoad=btn(tools,"LoadPreset",L("Usar conjunto","Use set"),function()
 		local p=UI.presets[UI.slot]; if not p then return end
-		for _,kind in ipairs(kinds) do local k=p[kind]; S.selected[kind]=validKey(k) and S.catalog[k].kind==kind and k or nil; if S.selected[kind] then remember(S.selected[kind]) end end
-		setEnabled(next(S.selected)~=nil); render(false)
+		for _,kind in ipairs(kinds) do local k=p[kind]; S.requested[kind]=nil; S.failures[kind]=nil; if validKey(k) and S.catalog[k].kind==kind then if S.selected[kind]~=k then queueSelection(S.catalog[k]) end else S.selected[kind]=nil; restoreKind(kind) end end
+		setEnabled(next(S.selected)~=nil or next(S.requested)~=nil); render(false)
 	end)
 	local presetClear=btn(tools,"ClearPreset",L("Apagar","Delete"),function() UI.presets[UI.slot]=nil; refreshSelection(); saveSoon() end)
 	local scroll=make("ScrollingFrame",{Name="CatalogueScroll",BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=12,ScrollBarImageColor3=accent,ScrollBarImageTransparency=.08,VerticalScrollBarInset=Enum.ScrollBarInset.None,ElasticBehavior=Enum.ElasticBehavior.WhenScrollable,Active=true,Parent=card})
@@ -23005,11 +22378,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local detailMeta=label(inspector,"",11,C.Sub)
 	local equip=btn(inspector,"Equip",L("Equipar","Equip"),function()
 		local skin=S.catalog[UI.focus or ""]; if not skin then return end
-		if S.enabled and S.selected[skin.kind]==skin.key then
-			S.selected[skin.kind]=nil; restoreKind(skin.kind); setEnabled(next(S.selected)~=nil); render(false); return
+		local req=S.requested[skin.kind]
+		if req and req.key==skin.key then S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; runUpdate(); render(false); return end
+		if S.selected[skin.kind]==skin.key then
+			if not S.enabled then setEnabled(true); render(false); return end
+			S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; S.selected[skin.kind]=nil; restoreKind(skin.kind); setEnabled(next(S.selected)~=nil or next(S.requested)~=nil); render(false); return
 		end
-		S.selected[skin.kind]=skin.key; remember(skin.key); UI.inspectOpen=false
-		print("[SillyHub / Atelier] Equip "..skin.key); setEnabled(true); render(false)
+		queueSelection(skin)
+		print("[SillyHub / Atelier] Request "..skin.key); setEnabled(true); render(false)
 	end)
 	local favorite=btn(inspector,"Favorite","♡",function()
 		if not validKey(UI.focus) then return end
@@ -23079,7 +22455,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		t.rare=label(t.frame,"",10,C.Sub,true)
 		t.star=label(t.frame,"",12,C.Gold,true); t.star.TextXAlignment=Enum.TextXAlignment.Right
 		t.mark=label(t.stage,"✓",13,accent,true); t.mark.TextXAlignment=Enum.TextXAlignment.Center
-		t.frame.Activated:Connect(function() if t.key and S.catalog[t.key] then UI.focus=t.key; UI.inspectOpen=true; refreshSelection(); if geometry and not geometry.wide then layout() else refreshTiles(true) end end end)
+		t.frame.Activated:Connect(function() if t.key and S.catalog[t.key] then UI.focus=t.key; UI.inspectOpen=true; refreshSelection(); if statusFor then statusFor(S.lastCount or 0) end; if geometry and not geometry.wide then layout() else refreshTiles(true) end end end)
 		return t
 	end
 	local function tileHide(t)
@@ -23098,7 +22474,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		t.edge.Thickness=1
 		t.stage.BackgroundColor3=C.Bg:Lerp(color,.12)
 		t.name.Text=skin.name; t.rare.Text=skin.rarity; t.rare.TextColor3=color
-		t.star.Text=UI.favorites[skin.key] and "♥" or ""; t.mark.Visible=active; t.mark.Text=(S.applied and S.applied[skin.key]) and "✓" or "…"
+		t.star.Text=UI.favorites[skin.key] and "♥" or ""; local pending=S.requested[skin.kind]; t.mark.Visible=active or pending and pending.key==skin.key or false; t.mark.Text=active and (S.applied and S.applied[skin.key]) and "✓" or "…"
 		local metaH=lh*2+6; place(t.frame,x,y,w,h); place(t.stage,5,5,w-10,h-metaH-6); place(t.name,7,h-metaH+2,w-14,lh); place(t.rare,7,h-lh-3,w-32,lh); place(t.star,w-24,h-lh-3,18,lh); place(t.mark,w-30,2,18,lh)
 	end
 	local function canvasScale()
@@ -23178,31 +22554,35 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local meta=skin and UI.meta[skin.key] or nil
 		detailMeta.Text=meta and table.concat({meta.year or "",meta.event and (eventLabels[meta.event] or meta.event) or ""},"  "):gsub("^%s+",""):gsub("%s+$","") or ""
 		local active=skin and S.selected[skin.kind]==skin.key
-		equip.Active=skin~=nil; equip.AutoButtonColor=false; paint(equip,skin~=nil,active and (S.enabled and ((S.applied and S.applied[key]) and L("Restaurar","Restore") or L("Cancelar","Cancel")) or L("Reativar","Enable")) or L("Equipar","Equip"))
+		local pending=skin and S.requested[skin.kind] and S.requested[skin.kind].key==key
+		equip.Active=skin~=nil; equip.AutoButtonColor=false; paint(equip,skin~=nil,pending and L("Cancelar pedido","Cancel request") or active and (S.enabled and L("Restaurar","Restore") or L("Reativar","Enable")) or (skin and not skin.template and not skin.MeshId and not skin.root and not capturedHeld[key] and L("Buscar modelo","Find model") or L("Equipar","Equip")))
 		favorite.Active=skin~=nil; paint(favorite,skin and UI.favorites[skin.key],skin and UI.favorites[skin.key] and "♥" or "♡")
 		
 		paint(toggle,S.enabled,S.enabled and "ON" or "OFF")
 		local p=UI.presets[UI.slot]; presetSlot.Text=L("Conjunto ","Set ")..UI.slot..(p and " •" or ""); presetLoad.Active=p~=nil; presetClear.Active=p~=nil; presetLoad.TextTransparency=p and 0 or .5; presetClear.TextTransparency=p and 0 or .5
 	end
 	statusFor=function(n)
-		local msg=not S.enabled and L("Desativado · seleção preservada","Off · selection retained") or n>0 and L("Aparência local ativa","Local appearance active") or L("Aguardando arma compatível…","Waiting for compatible weapon…")
-		if S.enabled then
-			for _,kind in ipairs(kinds) do
-				local skin=S.catalog[S.selected[kind] or ""]
-				if skin then
-					if skin.replicaError then msg=L("Falha na aplicação: ","Apply failed: ")..skin.name; break
-					elseif skin.pending and not skin.template then msg=L("Carregando modelo…","Loading model…"); break
-					elseif skin.attempted and not skin.template then msg=L("Modelo indisponível: ","Model unavailable: ")..skin.name; break
-					elseif skin.template and not skin.heldTemplate and skin.template.complex then msg=L("Encaixe aproximado: ","Approximate fit: ")..skin.name; break
-					elseif skin.template and skin.template.partial then msg=L("Modelo parcial: ","Partial model: ")..skin.name; break end
-				end
-			end
+		local focus=S.catalog[UI.focus or ""]
+		local msg,good
+		local function failureFor(kind)
+			local f=S.failures[kind]; if not f then return end
+			local skin=S.catalog[f.key]; return L("Não aplicada: ","Not applied: ")..(skin and skin.name or f.key)..L(" · anterior mantida"," · previous retained")
 		end
-		if S.enabled and n>0 and msg==L("Aparência local ativa","Local appearance active") then
-			for _,snap in pairs(S.original) do if snap.approximate then msg=L("Ativa · encaixe aproximado","Active · approximate fit"); break end end
+		if focus and not focus.template and not focus.MeshId and not focus.root and not capturedHeld[focus.key]
+			and not S.requested[focus.kind] and not S.failures[focus.kind] then
+			msg=L("Sem geometria local · buscar modelo","No local geometry · find model")
+		elseif not S.enabled then msg=L("Desativado · seleção preservada","Off · selection retained")
+		elseif focus and S.requested[focus.kind] and S.requested[focus.kind].key==focus.key then
+			msg=focus.template and L("Aguardando arma…","Waiting for weapon…") or L("Carregando modelo…","Loading model…")
+		elseif focus and S.failures[focus.kind] and S.failures[focus.kind].key==focus.key then msg=failureFor(focus.kind)
+		elseif focus and S.applied and S.applied[focus.key] then msg=L("Aplicada: ","Applied: ")..focus.name; good=true
+		elseif focus and S.selected[focus.kind]==focus.key and focus.replicaError then msg=L("Falha ao reaplicar: ","Reapply failed: ")..focus.name
+		else
+			for _,kind in ipairs(kinds) do if S.requested[kind] then msg=L("Carregando modelo…","Loading model…"); break end end
+			if not msg then msg=n>0 and L("Aparência local ativa","Local appearance active") or L("Aguardando arma compatível…","Waiting for compatible weapon…"); good=n>0 end
 		end
 		if status.Text~=msg then status.Text=msg end
-		status.TextColor3=S.enabled and n>0 and msg==L("Aparência local ativa","Local appearance active") and C.Good or C.Sub
+		status.TextColor3=good and C.Good or C.Sub
 	end
 	runUpdate=function()
 		local ok,n=pcall(update)
@@ -23213,16 +22593,19 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 		S.updateError=nil
 		local applied={}; if S.enabled then for _,snap in pairs(S.original) do if S.selected[snap.kind]==snap.key then applied[snap.key]=true end end end
+		if S.committed then for _,key in ipairs(S.committed) do remember(key) end; S.committed=nil; saveSoon() end
 		local old=S.applied or {}; local changed=false
 		for k in pairs(applied) do if not old[k] then changed=true end end
 		for k in pairs(old) do if not applied[k] then changed=true end end
-		S.applied=applied; statusFor(n)
-		if changed then refreshSelection(); refreshTiles(true) end
+		S.applied=applied; S.lastCount=n; statusFor(n)
+		local rk=S.requested.Knife and S.requested.Knife.key; local rg=S.requested.Gun and S.requested.Gun.key
+		if changed or S.lastKnifeRequest~=rk or S.lastGunRequest~=rg then refreshSelection(); refreshTiles(true) end
+		S.lastKnifeRequest=rk; S.lastGunRequest=rg
 		return n
 	end
 	setEnabled=function(on)
 		S.enabled=on
-		if not on then restoreAll() end
+		if not on then table.clear(S.requested); table.clear(S.failures); restoreAll() end
 		refreshSelection(); runUpdate(); pruneTemplates()
 	end
 	local rank={Unique=1,Chroma=2,Ancient=3,Godly=4,Vintage=5,Legendary=6,Rare=7,Uncommon=8,Common=9}
@@ -23371,12 +22754,12 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local ok,sync=pcall(function() return require(game:GetService("ReplicatedStorage").Database.Sync) end)
 		if not ok or type(sync)~="table" or type(sync.Weapons)~="table" then return false end
 		for key,meta in pairs(sync.Weapons) do
-			if type(key)=="string" and type(meta)=="table" and (meta.ItemType=="Knife" or meta.ItemType=="Gun") then
+			if type(key)=="string" and allowed[key] and type(meta)=="table" and (meta.ItemType=="Knife" or meta.ItemType=="Gun") then
 				local skin=S.catalog[key] or {key=key}
 				local id=readAssetId(meta.ItemID)
 				if id and skin.itemId and id~=skin.itemId and id~=readAssetId(skin.image) and skin.itemId~=readAssetId(meta.Image) and skin.itemId~=readAssetId(meta.DisplayID) then
-					for anchor,snap in pairs(S.original) do if snap.key==key then restoreReplica(snap); S.original[anchor]=nil end end
-					releaseSkinTemplates(skin); capturedHeld[key]=nil; skin={key=key}
+					if not skin.scanCandidate and not skin.template and S.selected[skin.kind]~=key and not skin.pending then releaseSkinTemplates(skin); capturedHeld[key]=nil; skin={key=key}
+					else warn("[SillyHub / Atelier] Catalogue ID changed for "..key.."; retaining active geometry") end
 				end
 				applyMetadata(skin,{kind=meta.ItemType,itemId=id,name=meta.ItemName or meta.Name,rarity=meta.Rarity,image=meta.Image,chroma=meta.Chroma==true,displayId=readAssetId(meta.DisplayID),throwingId=readAssetId(meta.ThrowingHandle),angles=metaVector(meta.Angles),positionOffset=metaVector(meta.Offset)})
 				S.catalog[key]=skin
@@ -23394,25 +22777,47 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			local live=mergeLive()
 			if S.closed or Destroyed then return end
 			indexIds(); S.revision=S.revision+1; render()
-			local ok,raw=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua") end)
+			local urls={"https://raw.githubusercontent.com/Lutosys/opensrc/refs/heads/main/mm2meshes.lua","https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua"}
+			local cacheFile="SillyAtelier_MM2Models_v1.lua.txt"
+			local parsed,raw,sourceKind,lastError,modelCount
+			local function accept(body,origin)
+				if type(body)~="string" or not body:find("Meta = {",1,true) then lastError="invalid source response"; return false end
+				local ok,records=pcall(decodeDump,body)
+				if not ok or type(records)~="table" then lastError=tostring(records); return false end
+				local count=0; for _,record in pairs(records) do if record.MeshId and record.root then count=count+1 end end
+				if count==0 then lastError="no parsed geometry"; return false end
+				parsed,raw,sourceKind,modelCount=records,body,origin,count; return true
+			end
+			for _,url in ipairs(urls) do
+				if S.closed or Destroyed then return end
+				local ok,body=pcall(function() return game:HttpGet(url) end)
+				if ok and accept(body,"HTTP") then break end
+				if not ok then lastError=tostring(body) end
+				if Ext.httpGet then local good,res,reason=pcall(Ext.httpGet,url); if good and accept(res,"HTTP bridge") then break else lastError=tostring(reason or res or lastError) end end
+			end
 			if S.closed or Destroyed then return end
-			local parsed
-			if ok then local valid,value=pcall(decodeDump,raw); if valid then parsed=value else warn("[SillyHub / Atelier] Community parser: "..tostring(value)) end
-			else warn("[SillyHub / Atelier] Community source unavailable: "..tostring(raw)) end
-			if parsed then local n=0; for _ in pairs(parsed) do n=n+1 end; print("[SillyHub / Atelier] Community records: "..n) end
+			if not parsed and Env.canSave then
+				local ok,body=pcall(function() if Env.isfile(cacheFile) then return Env.readfile(cacheFile) end end)
+				if ok and body then accept(body,"disk cache") end
+			end
+			if parsed then
+				print("[SillyHub / Atelier] Community geometry: "..modelCount.." ("..sourceKind..")")
+				if Env.canSave and sourceKind~="disk cache" then pcall(Env.writefile,cacheFile,raw) end
+			else warn("[SillyHub / Atelier] Community source unavailable: "..tostring(lastError)) end
 			if parsed then
 				S.modelRevision=S.modelRevision+1
 				for key,skin in pairs(parsed) do
 					local existing=S.catalog[key]
 					if existing then
 						-- Identity mismatch: do not graft an old model onto a new item ID.
-						if (existing.itemId==skin.itemId or existing.displayId==skin.itemId or key=="Icewing" and skin.itemId=="2669997196") and existing.kind==skin.kind then
+						if (existing.itemId==skin.itemId or existing.displayId==skin.itemId or readAssetId(existing.image)==skin.itemId or existing.itemId==readAssetId(skin.image) or (readAssetId(existing.image) and readAssetId(existing.image)==readAssetId(skin.image) and (sharedIds[existing.itemId] or 0)<=1) or key=="Icewing" and skin.itemId=="2669997196") and existing.kind==skin.kind then
 							existing.sourceName=skin.sourceName
 							existing.name=displayName(existing.liveName or skin.sourceName,key); if key=="EmptybringerChroma" then existing.name="Emptybringer" end; if existing.rarity=="Chroma" and not existing.name:lower():find("^chroma%s") then existing.name="Chroma "..existing.name end
 							existing.dumpImage=skin.dumpImage or skin.image
 							if not existing.image or existing.image=="" then existing.image=skin.image end
 							-- A refresh is additive: never replace a working or identity-linked local model.
-							if not existing.MeshId and not existing.root and skin.MeshId then
+							if ((not existing.MeshId and not existing.root) or (existing.scanCandidate and skin.complete and not existing.template and not existing.pending and S.selected[existing.kind]~=key)) and skin.MeshId then
+								existing.scanCandidate=nil; existing.scanFallback=nil
 								for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
 									if skin[field]~=nil then existing[field]=skin[field] end
 								end
@@ -23421,16 +22826,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 							end
 						if not existing.template and not existing.pending then existing.attempted=false end
 						end
-					else S.catalog[key]=skin end
+					elseif allowed[key] then S.catalog[key]=skin end
 				end
 			end
 			-- Failed asset requests can be retried manually via Refresh.
-			for _,skin in pairs(S.catalog) do if not skin.pending then skin.attempted=false; skin.nextRetry=nil; skin.assetTried=false end end
+			local total,models=0,0; for _,skin in pairs(S.catalog) do total=total+1; if skin.MeshId or skin.root or capturedHeld[skin.key] then models=models+1 end; if not skin.pending then skin.attempted=false; skin.nextRetry=nil; skin.nextAssetRetry=nil; skin.assetTried=false end end
+			S.geometryCoverage=models; S.geometryTotal=total; print("[SillyHub / Atelier] Known geometry: "..models.."/"..total.." (remaining items require native or asset discovery)")
 			indexIds(); S.loading=false; S.loaded=true; S.revision=S.revision+1
-			if live and parsed and next(parsed) then source.Text=L("Catálogo do jogo + modelos comunitários","Live catalog + community models")
-			elseif live then source.Text=L("Catálogo do jogo · modelos sob demanda","Live catalog · on-demand models")
-			elseif parsed and next(parsed) then source.Text=L("Catálogo comunitário","Community catalog")
-			else source.Text=L("Catálogo local · build 1468","Local catalog · build 1468") end
+			source.Text=L("Geometria conhecida: ","Known geometry: ")..models.."/"..total..(parsed and " · "..sourceKind or L(" · fonte offline"," · source offline"))
 			render(); if S.warmAssets then S.warmAssets() end
 		end)
 	end
