@@ -20865,13 +20865,25 @@ Ext.mm2Sheriff = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.da
 	or G.mm2SheriffPreferences(G.SaveData and G.SaveData.mm2Sheriff)
 -- MM2 skin studio: independent cosmetic controller and lazy-loaded catalogue.
 function Ext.buildMM2SkinStudio(panel, accent)
-	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, original={}, catalog={}, rows={}, loaded=false, loading=false, closed=false}
+	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, original={}, catalog={}, rows={}, cached={}, revision=0, loaded=false, loading=false, closed=false}
 	local pt=Prefs.lang~="en"
 	local function L(a,b) return pt and a or b end
 	local kinds={"Knife","Gun"}
-	local rarities={"All","Chroma","Ancient","Godly","Legendary","Rare","Uncommon","Common","Classic","Unique"}
-	local rarityColors={Chroma=Color3.fromRGB(244,174,105),Ancient=Color3.fromRGB(173,133,255),Godly=Color3.fromRGB(247,133,190),Legendary=Color3.fromRGB(255,125,125),Rare=Color3.fromRGB(113,170,255),Uncommon=Color3.fromRGB(117,210,150),Common=C.Sub,Classic=C.Gold,Unique=C.Gold}
+	local rarities={"All","Unique","Chroma","Ancient","Godly","Vintage","Legendary","Exclusive"}
+	local rarityColors={Chroma=Color3.fromRGB(244,174,105),Ancient=Color3.fromRGB(173,133,255),Godly=Color3.fromRGB(247,133,190),Legendary=Color3.fromRGB(255,125,125),Rare=Color3.fromRGB(113,170,255),Uncommon=Color3.fromRGB(117,210,150),Common=C.Sub,Classic=C.Gold,Vintage=C.Gold,Unique=C.Gold,Exclusive=C.Gold}
 	local function asset(id) return "rbxassetid://"..id end
+	local premium={Unique=true,Chroma=true,Ancient=true,Godly=true,Vintage=true}
+	-- Curated collectible exceptions, not a claim about market value.
+	local exclusiveNames={jd=true,["cotton candy"]=true,["glitch"]=true,["glitch 1"]=true,["glitch 2"]=true,["glitch1"]=true,["glitch2"]=true,["cane"]=true,["latte"]=true,["traveler"]=true,["spectral"]=true}
+	local stockMeshes={["121944778"]=true,["957726558"]=true,["6600901997"]=true,["79401392"]=true,["6600918074"]=true}
+	local function displayName(name,key)
+		if type(name)=="string" and name:find("[%w\128-\255]") and not name:match("^%s*%?+%s*$") then return name end
+		local n=tostring(key):gsub("_([KG])_%d+$", ""):gsub("_%d%d%d%d$", ""):gsub("_", " "):gsub("(%l)(%u)", "%1 %2")
+		return n~="" and n or L("Sem nome", "Unnamed")
+	end
+	local function usableName(name)
+		return type(name)=="string" and name:find("[%w\128-\255]")~=nil and not name:match("^%s*%?+%s*$")
+	end
 	local function thumb(id) return "rbxthumb://type=Asset&id="..id.."&w=150&h=150" end
 	local function record(key,name,kind,rarity,id,mesh,texture,scale,offset)
 		return {key=key,name=name,kind=kind,rarity=rarity,image=thumb(id),itemId=id,MeshId=asset(mesh),TextureId=asset(texture),Scale=scale,Offset=offset or Vector3.zero}
@@ -20888,11 +20900,31 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		record("Elf_G_2023","Elf","Gun","Common","15635569893","79401392","15349698419",v(1.6,1.6,1.6)),
 		record("Pea","Pea","Gun","Common","238545971","79401392","162911948",v(1.5,1.5,1.5)),
 	}
-	for _,skin in ipairs(seed) do S.catalog[skin.key]=skin end
+	for _,skin in ipairs(seed) do if premium[skin.rarity] then S.catalog[skin.key]=skin end end
+	-- Lutosys/opensrc/mm2meshes.lua hierarchical Model, not stale Display records.
+	local function crossbow(key,id,mesh,tex,size,color,material,attach)
+		S.catalog[key]={key=key,name=key,sourceName=key,kind="Gun",rarity="Ancient",itemId=id,image=thumb(id),MeshId=asset(mesh),TextureId=asset(tex),root={class="MeshPart",name="GunDisplay",props={MeshId=asset(mesh),TextureID=asset(tex),Size=size,Color=color,Material=material,Transparency=0,Reflectance=0}},children={{class="Attachment",name="CustomAttachment",props={RelCF=attach}},{class="Beam",name="CustomBeam",props={}}}}
+	end
+	crossbow("Harvester","7800847534","7775027413","7775245551",v(2.24476,.65492,2.88),Color3.fromRGB(17,17,17),Enum.Material.Brick,CFrame.new(.12991,0,.07501,.00002,-.5,-.86603,1,-.00004,.00005,-.00006,-.86603,.5))
+	crossbow("Icepiercer","11874071041","11868991644","11869075814",v(2.46939,.75263,2.73835),Color3.fromRGB(163,162,165),Enum.Material.Plastic,CFrame.new(.12988,0,.07498,.00002,-.5,-.86603,1,-.00004,.00005,-.00006,-.86603,.5))
+	crossbow("Gingerscope","15666469505","15374602183","15409041564",v(.2697,1.2582,4.2087),Color3.fromRGB(143,34,34),Enum.Material.Brick,CFrame.new(.12991,-.00003,.075,1,0,0,0,.70713,.70708,0,-.70708,.70713))
+	S.catalog.Gingerscope.image=thumb("15666596216")
+	table.insert(S.catalog.Gingerscope.children,{class="MeshPart",name="Scope",props={MeshId=asset("15374679651"),TextureID="",Size=v(.18712,.18712,1.41355),Color=Color3.fromRGB(129,181,204),Material=Enum.Material.Glass,Transparency=.35,Reflectance=1,RelCF=CFrame.new(0,.48315,.20723)}})
 	-- Visual-only replicas: original Handle, Grip, joints and collision stay intact.
 	local function readAssetId(value)
 		if type(value)=="number" and value>0 and value<9e15 and value%1==0 then return string.format("%.0f",value) end
-		return tostring(value or ""):match("(%d+)%s*$")
+		local str=tostring(value or "")
+		return str:match("[?&][Ii][Dd]=(%d+)") or str:match("[?&]assetId=(%d+)") or str:match("^rbxthumb://.-id=(%d+)") or str:match("^rbxassetid://(%d+)%s*$") or str:match("^%s*(%d+)%s*$")
+	end
+	local function imageFor(value,itemId)
+		local id=readAssetId(value)
+		if type(value)=="string" and value:match("^rbxassetid://%d+%s*$") then return asset(id) end
+		return (id or itemId) and thumb(id or itemId) or ""
+	end
+	local function eligible(skin)
+		if premium[skin.rarity] then return true end
+		if exclusiveNames[skin.name:lower()] then return true end
+		return skin.rarity=="Legendary" and skin.MeshId and not stockMeshes[readAssetId(skin.MeshId)] or false
 	end
 	local function parseValue(field,s)
 		local function numbers(str,n)
@@ -20927,12 +20959,15 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if type(raw)~="string" or #raw>12000000 then return nil end
 		local result,e,section={},nil,nil
 		local function finish()
-			if not e or not e.name or not e.id or (e.kind~="Knife" and e.kind~="Gun") then return end
+			if not e or not e.id or (e.kind~="Knife" and e.kind~="Gun") then return end
 			-- Prefer the hierarchical Model; Display can have stale geometry (Icepiercer).
 			local root=e.modelRoot
 			local children=e.modelChildren
 			if not root or not root.class then root=e.display[1]; children={}; for i=2,#e.display do children[#children+1]=e.display[i] end end
-			local skin={key=e.key,name=e.name,kind=e.kind,rarity=e.rarity or "Common",image=thumb(e.id),itemId=e.id,root=root,children=children,complete=e.complete}
+			local rarity=e.rarity=="Classic" and "Vintage" or e.rarity or "Common"
+			local name=displayName(e.name,e.key)
+			if name:lower():find("^chroma%s") or e.chroma then rarity="Chroma" end
+			local skin={key=e.key,name=name,sourceName=e.name,kind=e.kind,rarity=rarity,image=imageFor(e.image,e.id),itemId=e.id,root=root,children=children,complete=e.complete}
 			if root and root.props then
 				local p=root.props
 				if root.class=="MeshPart" then skin.MeshId=p.MeshId; skin.TextureId=p.TextureID; skin.Size=p.Size end
@@ -20951,7 +20986,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				if line:match("^        Complete = true,") then e.complete=true end
 				if section=="Meta" then
 					local field,value=line:match('^            ([%w_]+) = "([^"\n]+)"')
-					if field=="ItemName" then e.name=value elseif field=="ItemType" then e.kind=value elseif field=="Rarity" then e.rarity=value end
+					if field=="ItemName" then e.name=value elseif field=="ItemType" then e.kind=value elseif field=="Rarity" then e.rarity=value elseif field=="Image" then e.image=value end
+					if line:match("^            Chroma = true,") then e.chroma=true end
 					local id=line:match("^            ItemID = (%d+)"); if id then e.id=id end
 				elseif section=="Display" or section=="Model" then
 					local indent,field,value=line:match("^( +)([%w_]+) = (.+)")
@@ -20986,6 +21022,18 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function configurePart(p)
 		p.Anchored=true; p.CanCollide=false; p.CanTouch=false; p.CanQuery=false; p.CastShadow=false
 	end
+	-- Template parts may be unparented while asynchronous asset requests yield.
+	-- Register them with the session owner immediately, so cancellation cannot orphan them.
+	local function ownTemplatePart(obj)
+		session.transients[obj]=true
+		return obj
+	end
+	local function releaseTemplatePart(obj)
+		if session.transients[obj] then
+			session.transients[obj]=nil
+			pcall(function() obj:Destroy() end)
+		end
+	end
 	local function makePart(node)
 		if not node or not node.props then return end
 		local p=node.props; local obj
@@ -20997,8 +21045,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			if ok and typeof(part)=="Instance" and part:IsA("MeshPart") then obj=part else return end
 			if p.TextureID~=nil then pcall(function() obj.TextureID=p.TextureID end) end
 		else return end
-		configurePart(obj); applyProps(obj,p,visualProps)
-		if p.Size then obj.Size=p.Size end
+		if S.closed or Destroyed then obj:Destroy(); return end
+		ownTemplatePart(obj)
+		local ok=pcall(function()
+			configurePart(obj); applyProps(obj,p,visualProps)
+			if p.Size then obj.Size=p.Size end
+		end)
+		if not ok then releaseTemplatePart(obj); return end
 		return obj
 	end
 	local function addMesh(part,p)
@@ -21007,19 +21060,24 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		applyProps(m,p,meshProps); m.Parent=part; return true
 	end
 	local function destroyTemplate(t)
-		if t then for _,part in ipairs(t.parts) do part.obj:Destroy() end end
+		if t then for _,part in ipairs(t.parts) do releaseTemplatePart(part.obj) end end
 	end
 	local function fromDump(skin)
-		local template={parts={},sounds={},source="dump"}
+		local template={parts={},sounds={},source="dump",displayAttachment=nil}
 		local root=skin.root
 		if root then
 			template.complex=root.class=="MeshPart"
+			template.displayModel=root.name==skin.kind.."Display"
 			local part=makePart(root); if not part then return end
 			template.parts[1]={obj=part,rel=CFrame.identity}
 			local rootMesh=false
 			for _,node in ipairs(skin.children or {}) do
 				if node.class=="SpecialMesh" then
 					if not rootMesh and root.class=="Part" then rootMesh=addMesh(part,node.props) end
+				elseif node.class=="Attachment" and node.props.RelCF then
+					if node.name=="CustomAttachment" or (node.name=="Attachment" and not template.displayAttachment) then
+						template.displayAttachment=node.props.RelCF
+					end
 				elseif node.class=="Beam" or node.class=="ParticleEmitter" or node.class=="Trail" then template.partial=true
 				elseif node.class=="Part" or node.class=="MeshPart" then
 					-- A missing transform is not silently interpreted as zero.
@@ -21032,9 +21090,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			if root.class=="Part" and not rootMesh then destroyTemplate(template); return end
 		else
 			if not skin.MeshId then return end
-			local part=Instance.new("Part"); configurePart(part); part.Size=v(1,1,1)
-			if not addMesh(part,skin) then part:Destroy(); return end
+			local part=ownTemplatePart(Instance.new("Part")); configurePart(part); part.Size=v(1,1,1)
+			if not addMesh(part,skin) then releaseTemplatePart(part); return end
 			template.parts[1]={obj=part,rel=CFrame.identity}
+			template.displayModel=true
 		end
 		return template
 	end
@@ -21042,6 +21101,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if not skin.itemId then return end
 		local ok,roots=pcall(function() return game:GetObjects(asset(skin.itemId)) end)
 		if not ok or type(roots)~="table" then return end
+		if S.closed or Destroyed then
+			for _,obj in ipairs(roots) do pcall(function() obj:Destroy() end) end
+			return
+		end
 		local template={parts={},sounds={},source="asset"}
 		local success=pcall(function()
 			local root,tool
@@ -21055,23 +21118,32 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				end
 			end
 			if not root then return end
-			if not tool and skin.MeshId then
+			-- Validate geometry and texture even if GetObjects returns a Tool.
+			if skin.MeshId then
 				local m=root:IsA("MeshPart") and root or root:FindFirstChildOfClass("SpecialMesh")
 				if not m or readAssetId(m.MeshId)~=readAssetId(skin.MeshId) then return end
+				local tex=m:IsA("MeshPart") and m.TextureID or m.TextureId
+				if skin.TextureId and readAssetId(tex)~=readAssetId(skin.TextureId) then return end
 			end
 			if tool then template.grip=tool.Grip end
+			template.displayModel=root.Name==skin.kind.."Display" and not tool
+			local att=root:FindFirstChild("CustomAttachment") or root:FindFirstChild("Attachment")
+			if att and att:IsA("Attachment") then template.displayAttachment=att.CFrame end
 			local container=tool or root
 			local parts={root}; for _,obj in ipairs(container:GetDescendants()) do if obj:IsA("BasePart") and obj~=root then parts[#parts+1]=obj end end
 			if #parts>64 then return end
 			template.complex=root:IsA("MeshPart") or #parts>1
 			for _,original in ipairs(parts) do
 				local copy=original:Clone(); if not copy then error("asset clone unavailable") end
+				ownTemplatePart(copy)
+				local entry={obj=copy,rel=CFrame.identity}
+				template.parts[#template.parts+1]=entry
 				-- No script, remote, constraint, attachment, or executable content is parented.
 				for _,ch in ipairs(copy:GetChildren()) do
 					if ch:IsA("SpecialMesh") or ch:IsA("SurfaceAppearance") or ch:IsA("Decal") or ch:IsA("Texture") then ch:ClearAllChildren() else ch:Destroy() end
 				end
 				configurePart(copy)
-				template.parts[#template.parts+1]={obj=copy,rel=root.CFrame:ToObjectSpace(original.CFrame)}
+				entry.rel=root.CFrame:ToObjectSpace(original.CFrame)
 			end
 			for _,obj in ipairs(container:GetDescendants()) do
 				if obj:IsA("Sound") and readAssetId(obj.SoundId) and template.sounds[obj.Name]==nil then template.sounds[obj.Name]=obj.SoundId end
@@ -21081,14 +21153,44 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if not success or #template.parts==0 then destroyTemplate(template); return end
 		return template
 	end
+	local function releaseSkinTemplates(skin)
+		if skin.displayTemplate then destroyTemplate(skin.displayTemplate) end
+		if skin.heldTemplate and skin.heldTemplate~=skin.displayTemplate then destroyTemplate(skin.heldTemplate) end
+		skin.template=nil; skin.displayTemplate=nil; skin.heldTemplate=nil
+		S.cached[skin]=nil
+	end
+	local function pruneTemplates()
+		-- Keep selected templates and a bounded recent cache (8 inactive skins).
+		-- Eviction changes only reload latency; it does not change catalogue metadata.
+		local inactive={}
+		for skin in pairs(S.cached) do
+			if S.selected[skin.kind]~=skin.key and not skin.pending then inactive[#inactive+1]=skin end
+		end
+		if #inactive<=8 then return end
+		table.sort(inactive,function(a,b) return (a.usedAt or 0)<(b.usedAt or 0) end)
+		for i=1,#inactive-8 do
+			local skin=inactive[i]
+			releaseSkinTemplates(skin); skin.attempted=false
+		end
+	end
 	local function requestTemplate(skin)
+		skin.usedAt=os.clock()
 		if skin.template or skin.pending or skin.attempted then return end
 		skin.pending=true
 		G.spawn(function()
-			local ok,t=pcall(fromAsset,skin); if not ok then t=nil end
-			if not t then local valid,value=pcall(fromDump,skin); if valid then t=value end end
+			local ok,t=pcall(fromDump,skin); if not ok then t=nil end
 			if S.closed or Destroyed or S.catalog[skin.key]~=skin then destroyTemplate(t); return end
-			skin.template=t; skin.pending=false; skin.attempted=true
+			local valid,a=pcall(fromAsset,skin); if not valid then a=nil end
+			if S.closed or Destroyed or S.catalog[skin.key]~=skin then destroyTemplate(t); destroyTemplate(a); return end
+			-- The hierarchical dump is a display model; a Tool asset is a held model.
+			-- Never use a held model as the body display without an observed attachment.
+			local display=t or (a and a.displayModel and a)
+			local held=a and a.grip and a or nil
+			if a and a~=display and a~=held then destroyTemplate(a) end
+			skin.template=display or held; skin.displayTemplate=display; skin.heldTemplate=held
+			skin.pending=false; skin.attempted=true
+			if skin.template then S.cached[skin]=true end
+			pruneTemplates()
 		end)
 	end
 	local function restoreReplica(snap)
@@ -21100,15 +21202,30 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for _,snap in pairs(S.original) do restoreReplica(snap) end
 		table.clear(S.original)
 	end
-	local function gripFor(skin,tool)
-		if skin.template.grip then return skin.template.grip end
-		if skin.kind~="Gun" then return tool.Grip end
-		-- Community grip families are approximations; original Tool.Grip is never written.
-		local id=readAssetId(skin.MeshId)
-		if id=="79401392" then return CFrame.new(0,-.7,-.3)*CFrame.Angles(math.pi/2,0,0) end
-		if id=="6600918074" then return CFrame.new(1,-.36,0)*CFrame.Angles(0,math.pi/2,0) end
-		if skin.template.complex then return nil end
-		return CFrame.new(0,-.5,.7)
+	local function nativeMesh(part)
+		return part:IsA("MeshPart") and part or part:FindFirstChildOfClass("SpecialMesh")
+	end
+	local function displayOffset(anchor,template)
+		local att
+		local joint=anchor:FindFirstChildOfClass("RigidConstraint")
+		if joint then
+			if joint.Attachment0 and joint.Attachment0.Parent==anchor then att=joint.Attachment0
+			elseif joint.Attachment1 and joint.Attachment1.Parent==anchor then att=joint.Attachment1 end
+		end
+		att=att or anchor:FindFirstChild("CustomAttachment") or anchor:FindFirstChild("Attachment")
+		if template.displayAttachment and att and att:IsA("Attachment") then
+			return att.CFrame*template.displayAttachment:Inverse()
+		end
+		-- Without a target attachment, only the ordinary single-mesh display is usable.
+		if template.complex then return nil end
+		return CFrame.identity
+	end
+	local function gripFor(skin,tool,handle)
+		if skin.heldTemplate then return skin.heldTemplate,skin.heldTemplate.grip end
+		local mesh=nativeMesh(handle)
+		local t=skin.displayTemplate
+		if t and not t.complex and mesh and skin.MeshId and readAssetId(mesh.MeshId)==readAssetId(skin.MeshId) then return t,tool.Grip end
+		return nil,nil
 	end
 	local function collect(kind,targets)
 		local char=LocalPlayer.Character
@@ -21118,21 +21235,26 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local ref=char:FindFirstChild("DisplayRef"..kind)
 		local display=ref and ref:IsA("ObjectValue") and ref.Value
 		local folder=Workspace:FindFirstChild("WeaponDisplays")
-		if display and display:IsA("BasePart") and folder and display:IsDescendantOf(folder) and display.Name==kind.."Display" then targets[display]={skin=skin} end
+		if display and display:IsA("BasePart") and folder and display:IsDescendantOf(folder) and display.Name==kind.."Display" and skin.displayTemplate then
+			local offset=displayOffset(display,skin.displayTemplate)
+			if offset then targets[display]={skin=skin,template=skin.displayTemplate,offset=offset} end
+		end
 		for _,tool in ipairs(char:GetChildren()) do
 			if tool:IsA("Tool") and (tool:GetAttribute("ItemType")==kind or tool.Name==kind) then
 				local handle=tool:FindFirstChild("Handle")
-				local grip=gripFor(skin,tool)
-				if handle and handle:IsA("BasePart") and grip then targets[handle]={skin=skin,tool=tool,grip=grip} end
+				if handle and handle:IsA("BasePart") then
+					local template,grip=gripFor(skin,tool,handle)
+					if template and grip then targets[handle]={skin=skin,template=template,tool=tool,grip=grip} end
+				end
 			end
 		end
 	end
 	local function newReplica(anchor,target)
-		local snap={key=target.skin.key,parts={},hidden={},sounds={},anchor=anchor,tool=target.tool,grip=target.grip}
+		local snap={key=target.skin.key,template=target.template,parts={},hidden={},sounds={},anchor=anchor,tool=target.tool,grip=target.grip,offset=target.offset}
 		local ok=pcall(function()
-			for _,entry in ipairs(target.skin.template.parts) do
+			for _,entry in ipairs(target.template.parts) do
 				local p=entry.obj:Clone(); configurePart(p)
-				p.Name="SillyWeaponCosmetic"; local cf=anchor.CFrame
+				p.Name="SillyWeaponCosmetic"; local cf=anchor.CFrame*(target.offset or CFrame.identity)
 				if target.tool and target.grip then cf=cf*target.tool.Grip*target.grip:Inverse() end
 				p.CFrame=cf*entry.rel
 				snap.parts[#snap.parts+1]={obj=p,rel=entry.rel}; p.Parent=Workspace.CurrentCamera or Workspace
@@ -21141,7 +21263,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			for _,obj in ipairs(objects) do snap.hidden[obj]=obj.LocalTransparencyModifier; obj.LocalTransparencyModifier=1 end
 			if target.tool then
 				for _,obj in ipairs(target.tool:GetDescendants()) do
-					local id=obj:IsA("Sound") and target.skin.template.sounds[obj.Name]
+					local id=obj:IsA("Sound") and target.template.sounds[obj.Name]
 					if id then snap.sounds[obj]={base=obj.SoundId,applied=id}; obj.SoundId=id end
 				end
 			end
@@ -21155,7 +21277,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for anchor,snap in pairs(S.original) do
 			local t=targets[anchor]
 			local valid=true; for _,entry in ipairs(snap.parts) do if not entry.obj.Parent then valid=false; break end end
-			if not t or t.skin.key~=snap.key or t.tool~=snap.tool or not valid then restoreReplica(snap); S.original[anchor]=nil end
+			if not t or t.skin.key~=snap.key or t.template~=snap.template or t.tool~=snap.tool or not valid then restoreReplica(snap); S.original[anchor]=nil end
 		end
 		local count=0
 		for anchor,target in pairs(targets) do
@@ -21169,7 +21291,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if S.closed or not S.enabled then return end
 		for anchor,snap in pairs(S.original) do
 			if anchor.Parent then
-				local cf=anchor.CFrame
+				local cf=anchor.CFrame*(snap.offset or CFrame.identity)
 				if snap.tool and snap.tool.Parent and snap.grip then cf=cf*snap.tool.Grip*snap.grip:Inverse() end
 				local hidden=anchor.Transparency>=1 or (snap.hidden[anchor] or 0)>=1
 				for _,entry in ipairs(snap.parts) do
@@ -21198,14 +21320,16 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local toggle=Button(hero,{text=L("Desligado","Off"),style="ghost",accent=accent,size=UDim2.fromOffset(120,42)})
 	local status=label(hero,L("Escolha uma skin para começar.","Select a skin to begin."),11,C.Sub)
 	local selection={}
+	local queuePreview, invalidatePreview
 	for _,kind in ipairs(kinds) do
 		local f=surface(card,kind.."Selection")
-		local img=make("ImageLabel",{BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Parent=f})
+		local imageStage=make("Frame",{BackgroundTransparency=1,ClipsDescendants=true,Parent=f})
+		local img=make("ImageLabel",{BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Size=UDim2.fromScale(1,1),Parent=imageStage})
 		local caption=label(f,kind=="Knife" and L("FACA","KNIFE") or L("ARMA","GUN"),10,accent,true)
 		local name=label(f,L("Original","Original"),15,C.Text,true)
 		local rare=label(f,L("Sem alterações","Unchanged"),10,C.Sub)
 		local reset=Button(f,{text=L("Restaurar","Restore"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(90,35),textSize=11})
-		selection[kind]={frame=f,img=img,caption=caption,name=name,rare=rare,reset=reset}
+		selection[kind]={frame=f,imageStage=imageStage,img=img,caption=caption,name=name,rare=rare,reset=reset}
 	end
 	local title=label(card,L("Catálogo de armas","Weapon catalog"),19,C.Text,true)
 	local count=label(card,"",11,C.Sub)
@@ -21229,11 +21353,19 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local nextBtn=Button(card,{text="›",style="ghost",accent=accent,size=UDim2.fromOffset(48,44),textSize=19})
 	local pages=label(card,"1 / 1",13,C.Sub,true); pages.TextXAlignment=Enum.TextXAlignment.Center
 	local restore=Button(card,{text=L("Restaurar tudo","Restore all"),style="ghost",accent=C.Sub,size=UDim2.fromOffset(100,44)})
-	local note=label(card,L("Aparência local • áudio e empunhadura dependem do asset. Alguns modelos podem estar indisponíveis.","Local appearance • audio and grip depend on the asset. Some models may be unavailable."),11,C.Dim)
+	local note=label(card,L("Coleção premium • prévia 3D quando a imagem falha. Sem encaixe confirmado, preservamos a arma original.","Premium collection • 3D preview when images fail. Without verified fit, the original weapon stays visible."),11,C.Dim)
 	local function refreshSelection()
 		for _,kind in ipairs(kinds) do
 			local ui=selection[kind]; local skin=S.catalog[S.selected[kind] or ""]
-			ui.img.Image=skin and skin.image or ""; ui.name.Text=skin and skin.name or L("Original","Original")
+			local image=skin and skin.image or ""
+			if ui.previewKey~=(skin and skin.key or "") or ui.img.Image~=image then
+				ui.previewKey=skin and skin.key or ""
+				if invalidatePreview then invalidatePreview(ui.imageStage) end
+				for _,child in ipairs(ui.imageStage:GetChildren()) do if child~=ui.img then child:Destroy() end end
+				ui.img.Image=image; ui.img.Visible=true
+				if skin and queuePreview then queuePreview(ui.imageStage,ui.img,skin) end
+			end
+			ui.name.Text=skin and skin.name or L("Original","Original")
 			ui.rare.Text=skin and skin.rarity or L("Sem alterações","Unchanged")
 			ui.rare.TextColor3=skin and (rarityColors[skin.rarity] or C.Sub) or C.Sub
 		end
@@ -21247,6 +21379,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				if skin then
 					if skin.pending then msg=L("Carregando modelo…","Loading model…"); break
 					elseif skin.attempted and not skin.template then msg=L("Modelo indisponível: ","Model unavailable: ")..skin.name; break
+					elseif skin.template and not skin.heldTemplate and skin.template.complex then msg=L("Encaixe na mão não confirmado: ","Hand fit unverified: ")..skin.name; break
 					elseif skin.template and skin.template.partial then msg=L("Modelo parcial: ","Partial model: ")..skin.name; break end
 				end
 			end
@@ -21257,11 +21390,54 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function setEnabled(on)
 		S.enabled=on
 		if not on then restoreAll() end
-		statusFor(update()); refreshSelection()
+		statusFor(update()); pruneTemplates(); refreshSelection()
 	end
 	local render,layout
 	local function selectSkin(skin)
+		if S.loading then return end
 		S.selected[skin.kind]=skin.key; setEnabled(true); render()
+	end
+	local previewQueue={}
+	local previewTokens=setmetatable({},{__mode="k"})
+	local previewWorker=false
+	invalidatePreview=function(stage) previewTokens[stage]=nil end
+	local function previewValid(job)
+		return not S.closed and not Destroyed and previewTokens[job.stage]==job.token
+			and job.stage.Parent and job.stage:IsDescendantOf(card)
+			and job.image.Parent==job.stage and job.image.Image==job.uri and not job.image.IsLoaded
+	end
+	queuePreview=function(stage,image,skin)
+		local token={}; previewTokens[stage]=token
+		previewQueue[#previewQueue+1]={stage=stage,image=image,skin=skin,uri=image.Image,token=token}
+		if previewWorker then return end
+		previewWorker=true
+		G.spawn(function()
+			task.wait(1.5)
+			while #previewQueue>0 and not S.closed and not Destroyed do
+				local job=table.remove(previewQueue,1)
+				if previewValid(job) then
+					local ok,t=pcall(fromDump,job.skin)
+					if not ok then t=nil end
+					if t and previewValid(job) then
+						local made,err=pcall(function()
+							local viewport=make("ViewportFrame",{Name="ModelPreview",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),Ambient=Color3.fromRGB(170,170,170),LightColor=Color3.fromRGB(255,255,255),LightDirection=v(-1,-2,-3),Parent=job.stage})
+							local model=Instance.new("Model"); model.Parent=viewport
+							for _,entry in ipairs(t.parts) do local part=entry.obj:Clone(); part.CFrame=entry.rel; part.Parent=model end
+							local cf,size=model:GetBoundingBox(); local radius=math.max(size.Magnitude/2,.1)
+							local camera=Instance.new("Camera"); camera.FieldOfView=40; camera.CFrame=CFrame.lookAt(cf.Position+v(1,.65,1).Unit*radius*3.4,cf.Position); camera.Parent=viewport; viewport.CurrentCamera=camera
+							job.image.Visible=false
+						end)
+						if not made then local old=job.stage:FindFirstChild("ModelPreview"); if old then old:Destroy() end end
+					end
+					if t then destroyTemplate(t) end
+					if previewValid(job) and not job.stage:FindFirstChild("ModelPreview") then
+						local fallback=label(job.stage,L("Sem prévia", "No preview"),11,C.Sub,true); fallback.Size=UDim2.fromScale(1,1); fallback.TextXAlignment=Enum.TextXAlignment.Center
+					end
+				end
+				task.wait()
+			end
+			previewWorker=false
+		end)
 	end
 	local function createTile(skin)
 		local color=rarityColors[skin.rarity] or C.Sub
@@ -21269,7 +21445,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local f=make("TextButton",{Name="SkinTile",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=grid},{corner(12),stroke(selected and accent or C.Stroke,selected and 2 or 1,selected and 0 or .25)})
 		local stage=make("Frame",{Position=UDim2.fromOffset(5,5),Size=UDim2.new(1,-10,0,76),BackgroundColor3=C.Bg:Lerp(color,.09),BorderSizePixel=0,Parent=f},{corner(8)})
 		make("UIGradient",{Rotation=90,Color=ColorSequence.new(C.Surface2:Lerp(color,.17),C.Bg),Parent=stage})
-		make("ImageLabel",{Image=skin.image,BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Position=UDim2.fromOffset(9,4),Size=UDim2.new(1,-18,1,-8),Parent=stage})
+		local image=make("ImageLabel",{Image=skin.image,BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Position=UDim2.fromOffset(9,4),Size=UDim2.new(1,-18,1,-8),Parent=stage})
+		queuePreview(stage,image,skin)
 		local n=label(f,skin.name,13,C.Text,true); n.Position=UDim2.fromOffset(8,83); n.Size=UDim2.new(1,-16,0,22)
 		local r=label(f,skin.rarity,10,color,true); r.Position=UDim2.fromOffset(8,107); r.Size=UDim2.new(1,-16,0,18)
 		if selected then
@@ -21279,6 +21456,14 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		return f
 	end
 	local columns=3; local pageSize=12; local filtered={}; local width=0
+	local filterRevision=-1
+	local filterCategory,filterRarity,filterQuery
+	local rank={Unique=1,Chroma=2,Ancient=3,Godly=4,Vintage=5,Legendary=6}
+	local function paintFilter()
+		local rarity=rarities[S.rarity]
+		filter.SetStyle("ghost",L("Raridade: ","Rarity: ")..(rarity=="All" and L("Todas","All") or rarity)..(rarityOpen and "  ▴" or "  ▾"))
+		for i,b in ipairs(rarityButtons) do b.SetStyle(i==S.rarity and "tinted" or "ghost") end
+	end
 	layout=function()
 		if S.closed then return end
 		local scale=math.max(.01,G.FitScale.Scale)
@@ -21295,7 +21480,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local selw=narrow and inner or math.floor((inner-gap)/2)
 		for i,kind in ipairs(kinds) do
 			local ui=selection[kind]; local sx=narrow and pad or pad+(i-1)*(selw+gap); local sy=narrow and y+(i-1)*112 or y
-			place(ui.frame,sx,sy,selw,104); place(ui.img,8,13,76,76)
+			place(ui.frame,sx,sy,selw,104); place(ui.imageStage,8,13,76,76)
 			place(ui.caption,92,7,selw-102,17); place(ui.name,92,25,selw-102,25); place(ui.rare,92,50,selw-102,17)
 			place(ui.reset.inst,92,68,math.min(120,selw-102),30)
 		end
@@ -21332,19 +21517,27 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	render=function()
 		if S.closed then return end
-		for _,tile in ipairs(S.rows) do tile:Destroy() end; table.clear(S.rows); table.clear(filtered)
+		for _,tile in ipairs(S.rows) do tile:Destroy() end; table.clear(S.rows)
+		for i=#previewQueue,1,-1 do if not previewValid(previewQueue[i]) then table.remove(previewQueue,i) end end
 		local rarity=rarities[S.rarity]
-		for _,skin in pairs(S.catalog) do
-			if skin.kind==S.category and (rarity=="All" or skin.rarity==rarity) and (skin.name:lower():find(S.query,1,true) or skin.key:lower():find(S.query,1,true)) then filtered[#filtered+1]=skin end
+		if filterRevision~=S.revision or filterCategory~=S.category or filterRarity~=S.rarity or filterQuery~=S.query then
+			table.clear(filtered)
+			for _,skin in pairs(S.catalog) do
+				if eligible(skin) and skin.kind==S.category and (rarity=="All" or skin.rarity==rarity or (rarity=="Exclusive" and exclusiveNames[skin.name:lower()])) and (skin.name:lower():find(S.query,1,true) or skin.key:lower():find(S.query,1,true)) then filtered[#filtered+1]=skin end
+			end
+			table.sort(filtered,function(a,b)
+				local ar,br=rank[a.rarity] or 7,rank[b.rarity] or 7
+				if ar~=br then return ar<br end
+				local an,bn=a.name:lower(),b.name:lower(); return an==bn and a.key<b.key or an<bn
+			end)
+			filterRevision=S.revision; filterCategory=S.category; filterRarity=S.rarity; filterQuery=S.query
 		end
-		table.sort(filtered,function(a,b) local an,bn=a.name:lower(),b.name:lower(); return an==bn and a.key<b.key or an<bn end)
 		local maxPage=math.max(1,math.ceil(#filtered/pageSize)); S.page=math.clamp(S.page,1,maxPage)
 		for i=(S.page-1)*pageSize+1,math.min(S.page*pageSize,#filtered) do S.rows[#S.rows+1]=createTile(filtered[i]) end
 		pages.Text=string.format("%d / %d",S.page,maxPage); count.Text=string.format("%d %s",#filtered,L("skins no catálogo","skins in catalog"))
 		prev.inst.Active=S.page>1; nextBtn.inst.Active=S.page<maxPage; prev.inst.TextTransparency=S.page>1 and 0 or .5; nextBtn.inst.TextTransparency=S.page<maxPage and 0 or .5
 		knifeButton.SetStyle(S.category=="Knife" and "tinted" or "ghost"); gunButton.SetStyle(S.category=="Gun" and "tinted" or "ghost")
-		filter.SetStyle("ghost",L("Raridade: ","Rarity: ")..(rarity=="All" and L("Todas","All") or rarity)..(rarityOpen and "  ▴" or "  ▾"))
-		for i,b in ipairs(rarityButtons) do b.SetStyle(i==S.rarity and "tinted" or "ghost") end
+		paintFilter()
 		refreshSelection(); layout()
 	end
 	local function mergeLive()
@@ -21356,13 +21549,21 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		for key,meta in pairs(sync.Weapons) do
 			if type(key)=="string" and type(meta)=="table" and (meta.ItemType=="Knife" or meta.ItemType=="Gun") then
 				local skin=S.catalog[key] or {key=key}
-				skin.name=tostring(meta.ItemName or meta.Name or key)
+				local liveId=readAssetId(meta.ItemID)
+				if liveId and skin.itemId and liveId~=skin.itemId then
+					for anchor,snap in pairs(S.original) do if snap.key==key then restoreReplica(snap); S.original[anchor]=nil end end
+					releaseSkinTemplates(skin)
+					skin={key=key}
+				end
+				local name=meta.ItemName or meta.Name
+				skin.liveName=usableName(name) and name or nil
+				skin.name=displayName(skin.liveName or skin.sourceName,key)
 				skin.kind=meta.ItemType
-				skin.rarity=meta.Chroma==true and "Chroma" or tostring(meta.Rarity or skin.rarity or "Common")
+				skin.rarity=(meta.Chroma==true or skin.name:lower():find("^chroma%s")) and "Chroma" or tostring(meta.Rarity or skin.rarity or "Common")
+				if skin.rarity=="Classic" then skin.rarity="Vintage" end
 				skin.itemId=readAssetId(meta.ItemID) or skin.itemId
-				local imageId=readAssetId(meta.Image) or skin.itemId
-				if imageId then skin.image=thumb(imageId) end
-				skin.image=skin.image or ""
+				if meta.Image~=nil then skin.image=imageFor(meta.Image,skin.itemId) end
+				skin.image=skin.image or imageFor(nil,skin.itemId)
 				S.catalog[key]=skin
 			end
 		end
@@ -21374,7 +21575,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		G.spawn(function()
 			local live=mergeLive()
 			if S.closed or Destroyed then return end
-			render()
+			S.revision=S.revision+1; render()
 			local ok,raw=pcall(function() return game:HttpGet("https://raw.githubusercontent.com/Lutosys/opensrc/main/mm2meshes.lua") end)
 			if S.closed or Destroyed then return end
 			local parsed
@@ -21383,16 +21584,22 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				for key,skin in pairs(parsed) do
 					local existing=S.catalog[key]
 					if existing then
-						for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
+						-- Identity mismatch: do not graft an old model onto a new item ID.
+						if existing.itemId==skin.itemId and existing.kind==skin.kind then
+							existing.sourceName=skin.sourceName
+							existing.name=displayName(existing.liveName or skin.sourceName,key)
+							if existing.image=="" then existing.image=skin.image end
+							for _,field in ipairs({"root","children","complete","MeshId","TextureId","Scale","Offset","VertexColor","Size"}) do
 							if skin[field]~=nil then existing[field]=skin[field] end
 						end
 						if not existing.template and not existing.pending then existing.attempted=false end
+						end
 					else S.catalog[key]=skin end
 				end
 			end
 			-- Failed asset requests can be retried manually via Refresh.
 			for _,skin in pairs(S.catalog) do if not skin.template and not skin.pending then skin.attempted=false end end
-			S.loading=false; S.loaded=true
+			S.loading=false; S.loaded=true; S.revision=S.revision+1
 			if live and parsed and next(parsed) then source.Text=L("Catálogo do jogo + modelos comunitários","Live catalog + community models")
 			elseif live then source.Text=L("Catálogo do jogo · modelos sob demanda","Live catalog · on-demand models")
 			elseif parsed and next(parsed) then source.Text=L("Catálogo comunitário","Community catalog")
@@ -21401,16 +21608,25 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end)
 	end
 	toggle.Activated:Connect(function() setEnabled(not S.enabled) end)
-	for _,kind in ipairs(kinds) do selection[kind].reset.Activated:Connect(function() S.selected[kind]=nil; statusFor(update()); render() end) end
+	for _,kind in ipairs(kinds) do selection[kind].reset.Activated:Connect(function() S.selected[kind]=nil; statusFor(update()); pruneTemplates(); render() end) end
 	restore.Activated:Connect(function() table.clear(S.selected); setEnabled(false); render() end)
 	knifeButton.Activated:Connect(function() S.category="Knife"; S.page=1; render() end)
 	gunButton.Activated:Connect(function() S.category="Gun"; S.page=1; render() end)
-	filter.Activated:Connect(function() rarityOpen=not rarityOpen; render() end)
+	filter.Activated:Connect(function() rarityOpen=not rarityOpen; paintFilter(); layout() end)
 	for i,b in ipairs(rarityButtons) do b.Activated:Connect(function() S.rarity=i; S.page=1; rarityOpen=false; render() end) end
 	prev.Activated:Connect(function() if S.page>1 then S.page=S.page-1; render() end end)
 	nextBtn.Activated:Connect(function() if S.page*pageSize<#filtered then S.page=S.page+1; render() end end)
 	reload.Activated:Connect(loadCatalog)
-	search:GetPropertyChangedSignal("Text"):Connect(function() S.query=search.Text:lower(); S.page=1; render() end)
+	local searchPending=false
+	search:GetPropertyChangedSignal("Text"):Connect(function()
+		S.query=search.Text:lower(); S.page=1
+		if searchPending then return end
+		searchPending=true
+		G.defer(function()
+			searchPending=false
+			if not S.closed and not Destroyed then render() end
+		end)
+	end)
 	track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if math.floor(panel.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)+.5)~=width then layout() end end))
 	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(layout))
 	local accumulator=0
@@ -21419,7 +21635,12 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
 		local ok,n=pcall(update); if ok then statusFor(n) end
 	end))
-	Ext.mm2WeaponSkinDestroy=function() S.closed=true; S.enabled=false; restoreAll(); for _,skin in pairs(S.catalog) do destroyTemplate(skin.template); skin.template=nil end; Ext.mm2WeaponSkinDestroy=nil end
+	Ext.mm2WeaponSkinDestroy=function()
+		S.closed=true; S.enabled=false; restoreAll()
+		for _,skin in pairs(S.catalog) do releaseSkinTemplates(skin) end
+		table.clear(previewQueue); table.clear(previewTokens); table.clear(S.cached)
+		Ext.mm2WeaponSkinDestroy=nil; Ext.mm2WeaponSkinOpen=nil
+	end
 	Ext.mm2WeaponSkinOpen=function() if not S.loaded then loadCatalog() end; layout() end
 	render(); statusFor(0)
 end
@@ -21494,6 +21715,7 @@ G.onFirstVisit("murder", function()
 		local r=shotUtil.remote
 		if not (r and r:IsA("RemoteFunction")) then return end
 		local ok,res=pcall(function() return r:InvokeServer() end)
+		if Destroyed then return end
 		if ok and type(res)=="table" then
 			local new={}
 			for name,info in pairs(res) do if type(info)=="table" then new[tostring(name)]=info end end
@@ -21508,7 +21730,7 @@ G.onFirstVisit("murder", function()
 			end
 		end
 	end
-	task.spawn(function()
+	G.spawn(function()
 		while not Destroyed do
 			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled) or (state.hero and state.hero.enabled)
 			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
@@ -22406,7 +22628,7 @@ G.onFirstVisit("murder", function()
 		function farm.playLeg(motion)
 			local leg=motion.legs[motion.leg]
 			local tw=TweenService:Create(motion.root,TweenInfo.new(leg.duration,motion.mode=="Glide" and Enum.EasingStyle.Sine or Enum.EasingStyle.Linear,Enum.EasingDirection.InOut),{CFrame=leg.cf})
-			local oldConn=farm.tweenConn
+			local oldConn,oldTween=farm.tweenConn,farm.tween
 			farm.tween=tw
 			farm.tweenConn=tw.Completed:Connect(function(playback)
 				if farm.motion~=motion then return end
@@ -22418,6 +22640,7 @@ G.onFirstVisit("murder", function()
 				end
 			end)
 			if oldConn then oldConn:Disconnect() end
+			if oldTween and oldTween~=tw then pcall(function() oldTween:Destroy() end) end
 			tw:Play()
 		end
 		function farm.beginMotion(char,root,pos,coin,now,returning)
@@ -23024,26 +23247,44 @@ G.onFirstVisit("murder", function()
 				local started=os.clock()
 				local moved=false
 				fling.flinging=true
-				voidGuard(true)
+				fling.recovery=origin
 				local oldProps={}
+				local oldPlatform=hum.PlatformStand
+				local cam=Workspace.CurrentCamera
+				local oldSubject=cam and cam.CameraSubject
+				local bav,conn
+				local cleaned=false
+				local function cleanup()
+					if cleaned then return end
+					cleaned=true
+					if fling.cleanup==cleanup then fling.cleanup=nil end
+					if conn then pcall(function() conn:Disconnect() end) end
+					if bav then pcall(function() bav:Destroy() end) end
+					for part,props in pairs(oldProps) do
+						if part.Parent then pcall(function() part.CustomPhysicalProperties=props or nil end) end
+					end
+					pcall(function() hum.PlatformStand=oldPlatform end)
+					pcall(function() if cam and cam.CameraSubject==thum then cam.CameraSubject=oldSubject or hum end end)
+				end
+				fling.cleanup=cleanup
+				voidGuard(true)
 				for _,part in ipairs(char:GetDescendants()) do
 					if part:IsA("BasePart") then
-						oldProps[part]=part.CustomPhysicalProperties
+						-- false sentinel preserves the valid default value nil.
+						oldProps[part]=part.CustomPhysicalProperties or false
 						pcall(function() part.CustomPhysicalProperties=PhysicalProperties.new(math.huge,0.3,0.5) end)
 					end
 				end
-				local oldPlatform=hum.PlatformStand
-				local cam=Workspace.CurrentCamera
 				pcall(function() hum.PlatformStand=true end)
 				pcall(function() if cam and thum then cam.CameraSubject=thum end end)
-				local bav=Instance.new("BodyAngularVelocity")
+				bav=Instance.new("BodyAngularVelocity")
 				bav.Name="SillyHubFling"
 				bav.MaxTorque=Vector3.new(1e9,1e9,1e9)
 				bav.P=1e9
 				bav.AngularVelocity=Vector3.new(0,90000,0)
 				bav.Parent=root
 				local done=false
-				local conn=RunService.Heartbeat:Connect(function()
+				conn=RunService.Heartbeat:Connect(function()
 					local tr=liveRoot(plr)
 					if not current(serial) or not tr or not root.Parent then done=true return end
 					local off=Vector3.new(math.random(-10,10)/10,0,math.random(-10,10)/10)
@@ -23054,14 +23295,9 @@ G.onFirstVisit("murder", function()
 					if t>3.5 then done=true end
 				end)
 				while not done and not Destroyed do task.wait() end
-				conn:Disconnect()
-				pcall(function() bav:Destroy() end)
-				for part,props in pairs(oldProps) do
-					if part and part.Parent then pcall(function() part.CustomPhysicalProperties=props end) end
-				end
-				pcall(function() hum.PlatformStand=oldPlatform end)
-				pcall(function() if cam then cam.CameraSubject=hum end end)
+				cleanup()
 				if fling.serial==serial or fling.active==nil then settle(origin) end
+				fling.recovery=nil
 				fling.flinging=false
 				if fling.active==nil then voidGuard(false) end
 				if fling.serial~=serial then return false,"sessão cancelada" end
@@ -23128,7 +23364,7 @@ G.onFirstVisit("murder", function()
 			end
 			local function toggleFling(key,v)
 				if not v then if fling.active==key then stopFling() end; return true end
-				if fling.active then pcall(toast,"Desligue o Fling ativo primeiro.",C.Warn); return false end
+				if fling.active or fling.flinging then pcall(toast,"Desligue o Fling ativo ou aguarde a restauração.",C.Warn); return false end
 				if Active.antifling then report("conflito com Anti-fling em Proteção; nenhuma alteração automática foi feita",true); return false end
 				if sheriffState.autoFarm==true or farm.busy then pcall(toast,"Desligue o Auto Farm primeiro.",C.Warn); return false end
 				if key=="flingTarget" then
@@ -23143,7 +23379,13 @@ G.onFirstVisit("murder", function()
 				local serial=fling.serial
 				G.defer(function()
 					local ok,err=pcall(runFling,key,serial)
-					if not ok then fling.flinging=false; if fling.serial==serial then stopFling() end; voidGuard(false); warn("[SillyHub / Fling] "..tostring(err)) end
+					if not ok then
+						if fling.cleanup then fling.cleanup() end
+						if fling.recovery then restore(fling.recovery); fling.recovery=nil end
+						fling.flinging=false
+						if fling.serial==serial then stopFling() end
+						voidGuard(false); warn("[SillyHub / Fling] "..tostring(err))
+					end
 				end)
 				return true
 			end
@@ -23187,7 +23429,11 @@ G.onFirstVisit("murder", function()
 				refreshRoster(player)
 			end))
 			track(LocalPlayer.CharacterRemoving:Connect(function() if fling.active then stopFling() end end))
-			Ext.mm2FlingDestroy=function() fling.flinging=false; stopFling(); voidGuard(false); Ext.mm2FlingDestroy=nil end
+			Ext.mm2FlingDestroy=function()
+				if fling.cleanup then fling.cleanup() end
+				if fling.recovery then restore(fling.recovery); fling.recovery=nil end
+				fling.flinging=false; stopFling(); voidGuard(false); Ext.mm2FlingDestroy=nil
+			end
 			refreshRoster()
 			flingPanel.Size=UDim2.new(1,-2,0,#specs*(cardH+gap)+selectH)
 		end
@@ -23276,6 +23522,18 @@ G.onFirstVisit("murder", function()
 				pickup.busy=true
 				G.spawn(function()
 					local origin=root.CFrame
+					local function restoreOrigin()
+						if pickup.restoreOrigin~=restoreOrigin then return end
+						pickup.restoreOrigin=nil
+						if root.Parent and LocalPlayer.Character==char then
+							pcall(function()
+								root.CFrame=origin
+								root.AssemblyLinearVelocity=Vector3.zero
+								root.AssemblyAngularVelocity=Vector3.zero
+							end)
+						end
+					end
+					pickup.restoreOrigin=restoreOrigin
 					local got=false
 					local deadline=os.clock()+3
 					pcall(function()
@@ -23295,11 +23553,7 @@ G.onFirstVisit("murder", function()
 						end
 						if not got then got=hasToolNamed(LocalPlayer,"Gun") end
 					end)
-					if root.Parent and LocalPlayer.Character==char then
-						root.CFrame=origin
-						root.AssemblyLinearVelocity=Vector3.zero
-						root.AssemblyAngularVelocity=Vector3.zero
-					end
+					restoreOrigin()
 					pickup.busy=false
 					if Destroyed then return end
 					if got then toast("Gun recebida.",C.Good)
@@ -23345,6 +23599,7 @@ G.onFirstVisit("murder", function()
 			end
 			Ext.mm2GunPickupDestroy=function()
 				stopAuto()
+				if pickup.restoreOrigin then pickup.restoreOrigin() end
 				if pickup.confirm then G.cancel(pickup.confirm); pickup.confirm=nil end
 				pickup.busy=false
 				Ext.mm2GunPickupDestroy=nil
@@ -23870,8 +24125,11 @@ G.onFirstVisit("murder", function()
 		coinEntries[part] = e
 		styleCoin(e, state.coin)
 		local function refreshVisual()
+			if e.pending or not running then return end
+			e.pending=true
 			G.defer(function()
-				if coinEntries[part] == e then styleCoin(e, state.coin) end
+				e.pending=false
+				if running and coinEntries[part] == e then styleCoin(e, state.coin) end
 			end)
 		end
 		table.insert(e.conns, part.DescendantAdded:Connect(refreshVisual))
