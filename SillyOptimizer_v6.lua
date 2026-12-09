@@ -24360,7 +24360,7 @@ G.onFirstVisit("murder", function()
 	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"},{id="weaponSkin",name="Skin Changer",glyph="knife",pic="knife",crossedWeapons=true}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Combat",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"},{id="weaponSkin",name="Skin Changer",glyph="knife",pic="knife",crossedWeapons=true}},
 		height=G.universalBarH,
 		equalWidth=120,
 		labelStart=44,labeledIconX=22,accent=A,parent=page,
@@ -26198,45 +26198,129 @@ G.onFirstVisit("murder", function()
 				end
 				return y+maxH+gap
 			end
-			local sheriffCards={sheriffPanel.MM2SheriffShootMurder,sheriffPanel.MM2SheriffSilentAim,sheriffPanel.MM2SheriffsilentKnife,sheriffPanel.MM2SheriffGetGun,sheriffPanel.MM2SheriffautoGetGun}
+			-- Combat: geometry only. All cards, controls and callbacks retain their original owners.
+			local combatCards={sheriffPanel.MM2SheriffShootMurder,sheriffPanel.MM2SheriffSilentAim,sheriffPanel.MM2SheriffsilentKnife,sheriffPanel.MM2SheriffGetGun,sheriffPanel.MM2SheriffautoGetGun}
 			local lastSheriff
+			local combatTextService=game:GetService("TextService")
+			local function combatTextHeight(label,width)
+				local ok, measured=pcall(combatTextService.GetTextSize,combatTextService,label.Text,label.TextSize,label.Font,Vector2.new(math.max(1,width),1000))
+				return ok and math.ceil(measured.Y)+3 or 46
+			end
+			local function combatHeader(c,w)
+				local header=c.MM2GridHeader
+				local title,desc,tile,control=header.MM2GridTitle,header.MM2GridDescription,header.MM2GridIcon,header.MM2GridControl
+				local iconSize=tile.Size.X.Offset
+				local x=iconSize+18
+				local top=touch and 10 or 8
+				local titleW=math.max(1,w-8-x-control.Size.X.Offset-18)
+				local titleH=math.max(22,combatTextHeight(title,titleW))
+				local descriptionX=w<330 and 10 or x
+				local descriptionW=math.max(1,w-8-descriptionX-10)
+				local bodyY=top+math.max(iconSize,titleH)+4
+				local bodyH=math.max(15,combatTextHeight(desc,descriptionW))
+				local h=math.max(touch and 80 or 70,bodyY+bodyH+14)
+				header.Size=UDim2.new(1,-8,0,h-8)
+				tile.Position=UDim2.fromOffset(8,top)
+				control.Position=UDim2.new(1,-8,0,top+iconSize/2)
+				title.Position=UDim2.fromOffset(x,top)
+				title.Size=UDim2.fromOffset(titleW,titleH)
+				title.TextWrapped=true; title.TextTruncate=Enum.TextTruncate.None
+				desc.Position=UDim2.fromOffset(descriptionX,bodyY)
+				desc.Size=UDim2.fromOffset(descriptionW,bodyH)
+				desc.TextWrapped=true; desc.TextTruncate=Enum.TextTruncate.None; desc.TextYAlignment=Enum.TextYAlignment.Top
+				return h
+			end
+			local sliderMinimum=touch and 300 or 276
+			local sliderGap=10
+			local pad=12
+			local function combatSlider(holder,w,x,y)
+				-- On narrow screens keep the original rail, field and +/- buttons, on separate lines.
+				local narrow=w<sliderMinimum
+				local bs=touch and 44 or 34
+				local cy=touch and 25 or 22
+				local controls=62+bs*2+18
+				local extra=narrow and bs+8 or 0
+				local h=(touch and 80 or 64)+extra
+				holder.Position=UDim2.fromOffset(x,y)
+				holder.Size=UDim2.fromOffset(w,h)
+				local inner=holder:FindFirstChildWhichIsA("Frame")
+				if inner then
+					inner.Size=UDim2.new(1,0,0,h)
+					for _,child in ipairs(inner:GetChildren()) do
+						if child:IsA("TextBox") then
+							child.Position=UDim2.new(1,-(bs*2+12),0,cy+extra)
+						elseif child:IsA("TextButton") then
+							if child.Text=="−" then child.Position=UDim2.new(1,-(bs+6),0,cy+extra)
+							elseif child.Text=="+" then child.Position=UDim2.new(1,0,0,cy+extra)
+							elseif child.Text=="" then child.Size=UDim2.new(1,narrow and 0 or -controls,0,bs-1) end
+						elseif child:IsA("TextLabel") and child.Position.X.Scale==1 then
+							child.Position=UDim2.new(1,narrow and -42 or -controls-42,0,cy+bs-7)
+						end
+					end
+				end
+				return h
+			end
+			local function combatHeight(c,w)
+				local y=combatHeader(c,w)
+				local bind=c:FindFirstChild("ShootMurderBind")
+				if bind then
+					bind.Position=UDim2.fromOffset(pad,y)
+					bind.Size=UDim2.new(1,-2*pad,0,42)
+					bind.TextWrapped=true
+					y=y+48
+				end
+				local prediction=c:FindFirstChild("ShootMurderPrediction") or c:FindFirstChild("KnifePrediction") or c:FindFirstChild("SilentPrediction")
+				if not prediction then return y end
+				local prefix=prediction.Name=="KnifePrediction" and "KnifePredictionSlider" or prediction.Name=="SilentPrediction" and "SilentPredictionSlider" or "ShootPredictionSlider"
+				local toggleH=touch and 44 or 34
+				prediction.Position=UDim2.fromOffset(pad,y)
+				prediction.Size=UDim2.new(1,-2*pad,0,toggleH)
+				y=y+toggleH+8
+				local available=w-2*pad
+				local cols=available>=2*sliderMinimum+sliderGap and 2 or 1
+				local cell=math.floor((available-(cols-1)*sliderGap)/cols)
+				local rowH=0
+				for i=1,5 do
+					local holder=c:FindFirstChild(prefix..i)
+					local col=(i-1)%cols
+					if holder then
+						local width=col==cols-1 and available-col*(cell+sliderGap) or cell
+						-- Last odd slider spans the available width, avoiding an empty half-row.
+						if i==5 and cols==2 then width=available end
+						rowH=math.max(rowH,combatSlider(holder,width,pad+col*(cell+sliderGap),y))
+					end
+					if col==cols-1 or i==5 then y=y+rowH+4; rowH=0 end
+				end
+				return y+4
+			end
 			local function sheriffLayout()
 				if Destroyed then return end
 				local w=usableWidth(sheriffPanel)
 				if w<=0 or w==lastSheriff then return end
 				lastSheriff=w
-				local function height(c,cw)
-					local h=cardHeader(c,cw)
-					local bind=c:FindFirstChild("ShootMurderBind")
-					if bind then
-						bind.Position=UDim2.fromOffset(14,h-2)
-						bind.TextWrapped=true
-						bind.Size=UDim2.new(1,-28,0,36)
-						h+=44
+				local y=0
+				local function row(first,count)
+					local cell=math.floor((w-(count-1)*gap)/count)
+					local h=0
+					for i=0,count-1 do
+						local x=i*(cell+gap)
+						local cw=i==count-1 and w-x or cell
+						local c=combatCards[first+i]
+						local ch=combatHeight(c,cw)
+						place(c,x,y,cw,ch)
+						h=math.max(h,ch)
 					end
-					local prediction=c:FindFirstChild("ShootMurderPrediction") or c:FindFirstChild("KnifePrediction") or c:FindFirstChild("SilentPrediction")
-					if prediction then
-						local prefix=prediction.Name=="KnifePrediction" and "KnifePredictionSlider" or prediction.Name=="SilentPrediction" and "SilentPredictionSlider" or "ShootPredictionSlider"
-						prediction.Position=UDim2.fromOffset(14,h)
-						prediction.Size=UDim2.new(1,-28,0,36)
-						h+=42
-						local sliderH=touch and 84 or 68
-						for i=1,5 do
-							local holder=c:FindFirstChild(prefix..i)
-							if holder then holder.Position=UDim2.fromOffset(14,h); holder.Size=UDim2.new(1,-28,0,sliderH); h+=sliderH end
-						end
-					end
-					return h
+					y=y+h+gap
 				end
-				local y=equalRow({sheriffCards[1]},0,w,height)
-				local cols=w>=490 and 2 or 1
-				y=equalRow({sheriffCards[2]},y,w,height)
-				y=equalRow({sheriffCards[3]},y,w,height)
-				for i=4,#sheriffCards,cols do
-					local row={sheriffCards[i]}
-					if cols==2 and sheriffCards[i+1] then row[2]=sheriffCards[i+1] end
-					y=equalRow(row,y,w,height)
+				local minCol=sliderMinimum+2*pad
+				if w>=3*minCol+2*gap then
+					row(1,3)
+				elseif w>=2*minCol+gap then
+					row(1,2); row(3,1)
+				else
+					row(1,1); row(2,1); row(3,1)
 				end
+				if w>=(touch and 500 or 440) then row(4,2) else row(4,1); row(5,1) end
 				panelHeight(sheriffPanel,y-gap)
 			end
 			local auto=farmPanel.MM2SheriffautoFarm
