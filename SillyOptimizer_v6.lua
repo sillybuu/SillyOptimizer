@@ -9232,14 +9232,14 @@ end
 --------------------------------------------------------------------------
 -- MOVIMENTO (EXPLOITS › Universal › Movement): WalkSpeed, Fly, Infinite Jump e NoClip
 --------------------------------------------------------------------------
-Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60 }
+Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60, airSpeed = 24 }
 -- Load shared Movement values before either page creates its sliders.
 do
 	local saved = G.SaveData and G.SaveData.movementValues
 	if type(saved)=="table" then
 		for key, default in pairs(Ext.mv) do
 			local v=saved[key]
-			if type(v)=="number" and v==v then Ext.mv[key]=math.clamp(math.floor(v+0.5),key=="speed" and 16 or 10,300) end
+			if type(v)=="number" and v==v then Ext.mv[key]=math.clamp(math.floor(v+0.5),key=="speed" and 16 or 10,key=="airSpeed" and 100 or 300) end
 		end
 	end
 end
@@ -9576,6 +9576,63 @@ Ext.run(function()
 		table.clear(CLIP.orig)
 	end
 
+
+	-- Extra movement controls: shown only on Murder's Movement page.
+	-- A single heartbeat owns both modes; no idle work when both are off.
+	local EXTRA = { hop=false, air=false, conn=nil, char=nil, lastHop=-math.huge }
+	local function extraStep(dt)
+		local ch=LocalPlayer.Character
+		if EXTRA.char~=ch then
+			EXTRA.char=ch
+			EXTRA.lastHop=-math.huge
+		end
+		if Destroyed or not ch or Active.mv_fly or Active.mv_cfly then return end
+		if UserInputService:GetFocusedTextBox() then return end
+		local hum=ch:FindFirstChildOfClass("Humanoid")
+		local root=ch:FindFirstChild("HumanoidRootPart")
+		if not (hum and root and root.Parent and hum.Health>0) or hum.PlatformStand or hum.Sit or root.Anchored then return end
+		local state=hum:GetState()
+		local dir=hum.MoveDirection
+		local flat=Vector3.new(dir.X,0,dir.Z)
+		local magnitude=flat.Magnitude
+		if magnitude<0.05 then return end -- preserve native idle and air momentum
+		if magnitude>1 then flat=flat.Unit end
+		local grounded=hum.FloorMaterial~=Enum.Material.Air
+		if grounded then
+			if EXTRA.hop and (state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.Landed) then
+				local now=os.clock()
+				if now-EXTRA.lastHop>=0.14 and hum:GetStateEnabled(Enum.HumanoidStateType.Jumping) then
+					EXTRA.lastHop=now
+					hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				end
+			end
+			return
+		end
+		if not EXTRA.air or (state~=Enum.HumanoidStateType.Jumping and state~=Enum.HumanoidStateType.Freefall) then return end
+		local v=root.AssemblyLinearVelocity
+		local target=flat*Ext.mv.airSpeed
+		-- Exponential blending is independent of frame rate at fixed input.
+		local alpha=1-math.exp(-18*math.clamp(dt,0,0.1))
+		local x=v.X+(target.X-v.X)*alpha
+		local z=v.Z+(target.Z-v.Z)*alpha
+		if math.abs(target.X-v.X)>0.01 or math.abs(target.Z-v.Z)>0.01 then
+			root.AssemblyLinearVelocity=Vector3.new(x,v.Y,z)
+		end
+	end
+	local function extraSet(key,on)
+		EXTRA[key]=on
+		if key=="hop" then EXTRA.lastHop=-math.huge end
+		if EXTRA.hop or EXTRA.air then
+			if not EXTRA.conn then EXTRA.conn=RunService.Heartbeat:Connect(extraStep) end
+		elseif EXTRA.conn then
+			EXTRA.conn:Disconnect()
+			EXTRA.conn=nil
+			EXTRA.char=nil
+			EXTRA.lastHop=-math.huge
+		end
+		return true
+	end
+
 	G.MOVEMENT_OPTIONS = {
 		{ id = "mv_speed", cat = "VELOCIDADE", title = "WalkSpeed", desc = "Corre mais rápido (o padrão do Roblox é 16)",
 		  custom = { on = wsOn, off = wsOff },
@@ -9597,6 +9654,11 @@ Ext.run(function()
 		  custom = { on = jumpOn, off = jumpOff } },
 		{ id = "mv_noclip", cat = "OUTROS", title = "NoClip", desc = "Atravessa paredes e chão · use com Fly",
 		  custom = { on = clipOn, off = clipOff } },
+		{ id = "mm2_bhop", cat = "MOVIMENTO AÉREO", title = "Bunny Hop", desc = "Pula automaticamente enquanto você se move, apenas ao tocar o chão",
+		  custom = { on = function() return extraSet("hop",true) end, off = function() extraSet("hop",false) end } },
+		{ id = "mm2_airmove", cat = "MOVIMENTO AÉREO", title = "AirMove", desc = "Controla a velocidade horizontal durante pulos e quedas, sem alterar a gravidade",
+		  custom = { on = function() return extraSet("air",true) end, off = function() extraSet("air",false) end },
+		  statusText = function() return T("Ativo") .. " · " .. Ext.mv.airSpeed end },
 	}
 	for _, opt in ipairs(G.MOVEMENT_OPTIONS) do
 		register(opt)
@@ -15316,7 +15378,18 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 		end
 		table.insert(opt.stepper.listeners,paintMode)
 		paintMode(opt.choiceIndex)
-		return {speed, flight, others}
+		local panels={speed,flight,others}
+		if mm2 then
+			local airHeight=head+(touch and 88 or 74)
+			local extra=group("MOVIMENTO AÉREO","move",head+gap+airHeight)
+			local hop=moveCard(extra,"mm2_bhop","arrowup",nil,head,head,false)
+			place(hop,1,false,head)
+			local air=moveCard(extra,"mm2_airmove","move",sliderCfg("mm2_airmove","Air speed","airSpeed",10,100),airHeight,head,false)
+			place(air,1,false,airHeight)
+			air.frame.Position=UDim2.fromOffset(8,top+head+gap)
+			table.insert(panels,extra)
+		end
+		return panels
 	end
 end
 
@@ -26773,7 +26846,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF8"
+local BUILD_ID = "2026-12-09-HF9"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
