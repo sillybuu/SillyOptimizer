@@ -4494,10 +4494,11 @@ Ext.run(function()
 		if doName then
 			ESP.acc = 0
 		end
-		-- Billboard-only and radar modes do not require per-frame player traversal.
-		if not doName and not (Active.vis_box or Active.vis_lines or Active.vis_skeleton) then return end
+		-- Distância/vida usam 5 Hz; posições do radar acompanham o frame atual.
+		local doRadar = Active.vis_radar
+		if not doName and not (Active.vis_box or Active.vis_lines or Active.vis_skeleton or doRadar) then return end
 		local radarOrigin, radarRotation
-		if doName and Active.vis_radar then
+		if doRadar then
 			local localChar=LocalPlayer.Character
 			local mine=localChar and localChar:FindFirstChild("HumanoidRootPart")
 			if mine then
@@ -4567,11 +4568,14 @@ Ext.run(function()
 					else line.Visible=false end
 				end
 			end
-			if doName and it.radarDot then
+			if doRadar and it.radarDot then
 				local relative=rp and radarOrigin and radarRotation:VectorToObjectSpace(rp-radarOrigin)
-				local valid=relative and Vector2.new(relative.X,relative.Z).Magnitude<=150
-				it.radarDot.Visible=valid==true
-				if valid then it.radarDot.Position=UDim2.fromScale(0.5+relative.X/320,0.5+relative.Z/320) end
+				local valid=relative~=nil and relative.X*relative.X+relative.Z*relative.Z<=22500
+				if it.radarDot.Visible~=valid then it.radarDot.Visible=valid end
+				if valid then
+					local position=UDim2.fromScale(0.5+relative.X/320,0.5+relative.Z/320)
+					if it.radarDot.Position~=position then it.radarDot.Position=position end
+				end
 			end
 		end
 	end
@@ -4732,7 +4736,7 @@ Ext.run(function()
 	-- Transparency do jogo). "Parede" = peça ancorada, com colisão, visível, com alguma dimensão >= XR_MIN_SIZE,
 	-- fora de Terrain e de modelos com Humanoid (jogadores e NPCs).
 	do
-		local XR = { parts = setmetatable({}, { __mode = "k" }), conn = nil, token = 0 }
+		local XR = { parts = {}, conn = nil, removing = nil, token = 0 }
 		local XR_ALPHA, XR_MIN_SIZE = 0.6, 8
 		local function xrWall(p)
 			if not p:IsA("BasePart") or p:IsA("Terrain") then
@@ -4758,17 +4762,18 @@ Ext.run(function()
 				XR.parts[p] = orig
 			end)
 		end
+		local function xrRestore(p)
+			local original=XR.parts[p]
+			if original==nil then return end
+			XR.parts[p]=nil
+			local ok,err=pcall(function() p.LocalTransparencyModifier=original end)
+			if not ok and p.Parent then warn("[SillyHub / Xray] Restore: "..tostring(err)) end
+		end
 		local function xrOff()
 			XR.token += 1
-			if XR.conn then
-				XR.conn:Disconnect()
-				XR.conn = nil
-			end
-			for p, orig in pairs(XR.parts) do
-				pcall(function()
-					p.LocalTransparencyModifier = orig
-				end)
-			end
+			if XR.conn then XR.conn:Disconnect(); XR.conn=nil end
+			if XR.removing then XR.removing:Disconnect(); XR.removing=nil end
+			for p in pairs(XR.parts) do xrRestore(p) end
 			table.clear(XR.parts)
 		end
 		local function xrOn()
@@ -4780,10 +4785,13 @@ Ext.run(function()
 			if not okProbe then
 				return false, "LocalTransparencyModifier indisponível"
 			end
-			XR.token += 1
+			xrOff()
 			local token = XR.token
+			XR.removing=Workspace.DescendantRemoving:Connect(function(d)
+				if XR.token==token then xrRestore(d) end
+			end)
 			XR.conn = Workspace.DescendantAdded:Connect(function(d)
-				if XR.token == token and xrWall(d) then
+				if XR.token == token and d:IsDescendantOf(Workspace) and xrWall(d) then
 					xrApply(d)
 				end
 			end)
@@ -4793,7 +4801,7 @@ Ext.run(function()
 					if XR.token ~= token or Destroyed then
 						return
 					end
-					if xrWall(d) then
+					if d:IsDescendantOf(Workspace) and xrWall(d) then
 						xrApply(d)
 					end
 					n += 1
@@ -18636,7 +18644,7 @@ function G.mm2ShootBind(value)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
+	local out={shootMurder=false,shootPrediction=false,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
 	if type(source)~="table" then return out end
 	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,60) end
 	if type(source.farmMode)=="string" and ({Tween=true,Walk=true,Glide=true,["Instant TP"]=true,["Void TP"]=true})[source.farmMode] then out.farmMode=source.farmMode end
@@ -18648,6 +18656,7 @@ function G.mm2SheriffPreferences(source)
 	out.farmPauseRespawn=source.farmPauseRespawn==true
 	out.farmHumanize=source.farmHumanize~=false
 	out.shootBind=G.mm2ShootBind(source.shootBind)
+	out.shootPrediction=source.shootPrediction==true
 	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
 	local x=pos and tonumber(pos.x) or nil
 	local y=pos and tonumber(pos.y) or nil
@@ -18687,6 +18696,7 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		mm2Visual = Ext.mm2Visual,
 		mm2Sheriff = Ext.mm2Sheriff and {
 			shootMurder = Ext.mm2Sheriff.shootMurder == true,
+			shootPrediction = Ext.mm2Sheriff.shootPrediction == true,
 			silentAim = Ext.mm2Sheriff.silentAim == true,
 			silentKnife = Ext.mm2Sheriff.silentKnife == true,
 			autoGetGun = Ext.mm2Sheriff.autoGetGun == true,
@@ -23502,7 +23512,7 @@ G.onFirstVisit("murder", function()
 	G.spawn(function()
 		while not Destroyed do
 			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled) or (state.hero and state.hero.enabled)
-			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
+			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
 			task.wait(0.75)
 		end
 	end)
@@ -23586,6 +23596,23 @@ G.onFirstVisit("murder", function()
 			if not head or (pos-head.Position).Magnitude<0.5 then return end
 			if not tool.Enabled then shootReport("Gun indisponível."); return end
 			if not hasLineOfSight(head.Position,pos,mchar,char) then shootReport("sem linha de visão até o Murder."); return end
+			if sheriffState.shootPrediction==true then
+				local measured,ping=pcall(LocalPlayer.GetNetworkPing,LocalPlayer)
+				if measured and type(ping)=="number" and ping>=0 and ping<math.huge then
+					local velocity=root.AssemblyLinearVelocity
+					local delta=velocity*math.clamp(ping,0,0.15)
+					local length=delta.Magnitude
+					if length==length and length<math.huge then
+						if length>12 then delta=delta.Unit*12 end
+						local predicted=pos+delta
+						if (predicted-head.Position).Magnitude>=0.5 and hasLineOfSight(head.Position,predicted,mchar,char) then pos=predicted end
+					end
+				end
+			end
+			-- Evita que o hook de tiro manual sobrescreva a previsão do disparo do hub.
+			shotUtil.directShots=shotUtil.directShots or setmetatable({},{__mode="k"})
+			local shotThread=coroutine.running()
+			shotUtil.directShots[shotThread]=true
 			local ok,result=pcall(function()
 				if remote:IsA("RemoteEvent") then
 					local playerRoot=char:FindFirstChild("HumanoidRootPart")
@@ -23597,6 +23624,7 @@ G.onFirstVisit("murder", function()
 				end
 				return remote:InvokeServer(1,pos,SHOOT_TOKEN)
 			end)
+			shotUtil.directShots[shotThread]=nil
 			if not ok then shootReport("falha em "..remote.Name..": "..tostring(result))
 			elseif result==false then shootReport("servidor recusou o disparo.") end
 		end)
@@ -23864,7 +23892,7 @@ G.onFirstVisit("murder", function()
 		cards[i]={frame=frame,fillHolder=fillHolder,outlineHolder=outlineHolder}
 	end
 
-	local shootExtra=touch and 0 or 38
+	local shootExtra=(touch and 0 or 38)+42
 	do
 		local baseH=touch and 96 or 84
 		local card,edge=Ext.card(sheriffPanel,1,baseH+shootExtra)
@@ -23941,6 +23969,12 @@ G.onFirstVisit("murder", function()
 			end))
 			paintBind()
 		end
+		local prediction=make("TextButton",{Name="ShootMurderPrediction",Text="",BackgroundColor3=C.Surface2,AutoButtonColor=false,BorderSizePixel=0,Position=UDim2.fromOffset(14,baseH+(touch and 0 or 38)),Size=UDim2.new(1,-28,0,36),Parent=card},{corner(9)})
+		text({Text="Prediction",Font=F.Semi,TextSize=13,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Left,Position=UDim2.fromOffset(10,0),Size=UDim2.new(1,-72,1,0),Parent=prediction})
+		local predictionSwitch=Switch(prediction,A,sheriffState.shootPrediction==true,true)
+		predictionSwitch.frame.Position=UDim2.new(1,-6,0.5,0)
+		predictionSwitch.onChange=function(v) sheriffState.shootPrediction=v==true; if scheduleSave then scheduleSave() end end
+		prediction.Activated:Connect(function() predictionSwitch.Toggle() end)
 	end
 
 	-- Silent Aim (tiros manuais): preserva a chamada original e ajusta somente o destino do tiro da Gun.
@@ -23948,142 +23982,83 @@ G.onFirstVisit("murder", function()
 	local silentGenv = _G
 	local getEnv=asFn(getgenv,"getgenv")
 	if getEnv then local ok,env=pcall(getEnv); if ok and type(env)=="table" then silentGenv=env end end
-	local silentHook = silentGenv.__SillyHubMM2Silent
-	if type(silentHook)~="table" then silentHook={installed=false,enabled=false}; silentGenv.__SillyHubMM2Silent=silentHook end
+	do
+		local legacyHook=silentGenv.__SillyHubMM2Silent
+		if type(legacyHook)=="table" then legacyHook.enabled=false; legacyHook.knifeEnabled=false; legacyHook.rewrite=nil end
+	end
+	local silentHook=silentGenv.__SillyHubMM2SilentHF3
+	if type(silentHook)~="table" then silentHook={installed=false,enabled=false}; silentGenv.__SillyHubMM2SilentHF3=silentHook end
 	silentHook.getRoot=function() if Destroyed then return nil end return findMurderer() end
-	local function isGunShotRemote(inst)
-		local parent=inst.Parent
-		if not parent then return false end
-		if inst:IsA("RemoteEvent") then
-			return inst.Name=="Shoot" and parent:IsA("Tool") and parent.Name==sheriffToolName and parent.Parent==LocalPlayer.Character
-		end
-		local tool=inst:FindFirstAncestorOfClass("Tool")
-		if not (tool and tool.Name==sheriffToolName and tool.Parent==LocalPlayer.Character) then return false end
-		if inst.Name=="RemoteFunction" and parent.Name=="CreateBeam" then return true end
-		if inst.Name=="ShootGun" then
-			local p=parent
-			for _=1,4 do
-				if not p then return false end
-				if p.ClassName=="Tool" and p.Name==sheriffToolName then return true end
-				p=p.Parent
+	-- Use exactly the remote selected by Shoot Murder. Unknown signatures are forwarded unchanged.
+	silentHook.owner=session
+	silentHook.enabled=false
+	silentHook.knifeEnabled=false
+	silentHook.rewrite=function(method,inst,...)
+		if Destroyed or typeof(inst)~="Instance" then return nil end
+		if shotUtil.directShots and shotUtil.directShots[coroutine.running()] then return nil end
+		local char=LocalPlayer.Character
+		-- Diagnóstico voluntário: registra somente chamadas de lançamento, sem alterar argumentos.
+		if silentHook.knifeEnabled and (silentHook.knifeSamples or 0)<6 then
+			local knife=char and char:FindFirstChild("Knife")
+			if knife and knife:IsA("Tool") and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction")) and (inst:IsDescendantOf(knife) or inst.Name:lower():find("throw",1,true)) then
+				local values=table.pack(...); local fields={}
+				for i=1,math.min(values.n,8) do
+					local t=typeof(values[i]); local value=(t=="CFrame" or t=="Vector3" or t=="number" or t=="boolean") and ("="..tostring(values[i])) or ""
+					fields[i]=t..value
+				end
+				silentHook.knifeSamples=(silentHook.knifeSamples or 0)+1
+				print("[SillyHub / Knife Trace "..silentHook.knifeSamples.."] "..method.." "..inst:GetFullName().." ["..values.n.."] "..table.concat(fields," | "))
+				return nil
 			end
 		end
-		return false
-	end
-	-- A instalação é compartilhada; os callbacks de gameplay pertencem à sessão atual.
-	silentHook.owner=session
-	silentHook.rewrite=function(kind,inst,...)
-		if Destroyed or typeof(inst)~="Instance" then return nil end
-		local caller=asFn(checkcaller,"checkcaller")
-		if caller then local ok,own=pcall(caller); if ok and own then return nil end end
-		local st=silentHook
-		local getRoot
-		if st.enabled and isGunShotRemote(inst) and ((kind=="gun" and inst:IsA("RemoteFunction")) or ((kind=="event" or kind=="knife") and inst:IsA("RemoteEvent"))) then
-			kind="gun"
-			getRoot=st.getRoot
-		elseif (kind=="knife" or kind=="event") and st.knifeEnabled and inst:IsA("RemoteEvent") and (inst.Name=="Throw" or inst.Name=="KnifeThrown") then
-			local tool=inst:FindFirstAncestorOfClass("Tool")
-			if tool and tool.Name=="Knife" and tool.Parent==LocalPlayer.Character then getRoot=st.getKnifeRoot end
-		end
-		if not getRoot then return nil end
-		local ok,root=pcall(getRoot)
-		if not (ok and root and root.Parent) then return nil end
+		if not silentHook.enabled then return nil end
+		local tool=char and char:FindFirstChild(sheriffToolName)
+		if not (tool and tool:IsA("Tool")) or not inst:IsDescendantOf(tool) or getGunRemote(tool)~=inst then return nil end
 		local args=table.pack(...)
-		if kind=="gun" and inst:IsA("RemoteEvent") then
-			if typeof(args[1])~="CFrame" or typeof(args[2])~="CFrame" then return nil end
-			args[2]=CFrame.new(root.Position)*args[2].Rotation
-		elseif typeof(args[2])=="Vector3" then
-			args[2]=root.Position
-		elseif (kind=="knife" or kind=="event") and typeof(args[1])=="CFrame" and typeof(args[2])=="CFrame" then
-			args[2]=CFrame.new(root.Position)*args[2].Rotation
-		else return nil end
+		local event=method=="FireServer" and inst:IsA("RemoteEvent") and args.n==2 and typeof(args[1])=="CFrame" and typeof(args[2])=="CFrame"
+		local legacy=method=="InvokeServer" and inst:IsA("RemoteFunction") and args.n==3 and args[1]==1 and typeof(args[2])=="Vector3" and args[3]==SHOOT_TOKEN
+		if not (event or legacy) then
+			if not silentHook.warnedSignature then silentHook.warnedSignature=true; warn("[SillyHub / Silent Aim] Formato de tiro não reconhecido; envio original preservado.") end
+			return nil
+		end
+		local root=silentHook.getRoot and silentHook.getRoot()
+		if not (root and root.Parent) then return nil end
+		local pos=root.Position
+		if pos.X~=pos.X or pos.Y~=pos.Y or pos.Z~=pos.Z or pos.Magnitude==math.huge then return nil end
+		args[2]=event and CFrame.new(pos) or pos
 		return args
 	end
 	local function installSilentHook(kind)
-		if silentHook.installed or (silentHook.direct and (silentHook.direct.event or silentHook.direct.knife)) then return true end
+		if kind~="gun" and kind~="knife" then return false end
+		if silentHook.installed then return true end
 		local hm=asFn(hookmetamethod,"hookmetamethod")
-		local hf=asFn(hookfunction,"hookfunction") or asFn(replaceclosure,"replaceclosure")
-		local gm=asFn(getrawmetatable,"getrawmetatable")
 		local getMethod=asFn(getnamecallmethod,"getnamecallmethod")
-		local readonly=asFn(setreadonly,"setreadonly")
-		local isreadonly=asFn(isreadonly,"isreadonly")
 		local wrap=asFn(newcclosure,"newcclosure")
-		local failures={}
-		local function record(name,err) failures[#failures+1]=name..": "..tostring(err) end
-		local function replacement(oldRef,methodFor)
-			local callback=function(self,...)
-				if silentHook.enabled or silentHook.knifeEnabled then
-					local ok,kind=pcall(methodFor)
-					local rewrite=silentHook.rewrite
-					if ok and kind and rewrite then
-						local pass,args=pcall(rewrite,kind,self,...)
-						if pass and args then return oldRef.fn(self,table.unpack(args,1,args.n)) end
-					end
+		if not (hm and getMethod) then
+			warn("[SillyHub / Silent Aim] hookmetamethod/getnamecallmethod indisponíveis; tiro manual preservado.")
+			return false
+		end
+		local old
+		local function callback(self,...)
+			if (silentHook.enabled or silentHook.knifeEnabled) and silentHook.rewrite then
+				local ok,method=pcall(getMethod)
+				if ok and (method=="FireServer" or method=="InvokeServer") then
+					local pass,args=pcall(silentHook.rewrite,method,self,...)
+					if pass and args then return old(self,table.unpack(args,1,args.n)) end
 				end
-				return oldRef.fn(self,...)
 			end
-			if wrap then
-				local ok,fn=pcall(wrap,callback)
-				if ok and type(fn)=="function" then return fn end
-				record("newcclosure",fn)
-			end
-			return callback
+			return old(self,...)
 		end
-		-- Na build atual Gun e Knife usam FireServer. Um hook direto compartilhado
-		-- evita interceptar __namecall inteiro quando o executor oferece hookfunction.
-		local function installEventHook()
-			if not hf then return false end
-			local oldRef={}
-			local probe=Instance.new("RemoteEvent")
-			local method=probe.FireServer
-			local ok,prev=pcall(function() return hf(method,replacement(oldRef,function() return "event" end)) end)
-			probe:Destroy()
-			if ok and type(prev)=="function" then
-				oldRef.fn=prev; silentHook.direct=silentHook.direct or {}; silentHook.direct.event=true
-				silentHook.method="hookfunction FireServer"; return true
-			end
-			record("hookfunction FireServer",prev); return false
+		local hook=callback
+		if wrap then local ok,fn=pcall(wrap,callback); if ok and type(fn)=="function" then hook=fn end end
+		local ok,previous=pcall(hm,game,"__namecall",hook)
+		if not ok or type(previous)~="function" then
+			warn("[SillyHub / Silent Aim] Instalação do hook não confirmada: "..tostring(previous))
+			return false
 		end
-		if kind=="gun" and installEventHook() then return true end
-		if getMethod and not (silentHook.direct and next(silentHook.direct)) then
-			local function methodFor()
-				local method=getMethod()
-				return method=="InvokeServer" and "gun" or method=="FireServer" and "event" or nil
-			end
-			local function attempt(name,installer)
-				local oldRef={}
-				local ok,prev=pcall(function() return installer(replacement(oldRef,methodFor)) end)
-				if ok and type(prev)=="function" then oldRef.fn=prev; silentHook.installed=true; silentHook.method=name; return true end
-				record(name,prev); return false
-			end
-			if hm and attempt("hookmetamethod",function(cb) return hm(game,"__namecall",cb) end) then return true end
-			if hf and gm and attempt("hookfunction __namecall",function(cb)
-				local mt=gm(game)
-				if type(mt)~="table" or type(mt.__namecall)~="function" then return nil end
-				return hf(mt.__namecall,cb)
-			end) then return true end
-			-- Some executors expose writable raw metatables instead of hookmetamethod.
-			if gm and readonly then
-				local mt,previous,wasReadonly,callback
-				local ok,err=pcall(function()
-					mt=gm(game); previous=mt.__namecall
-					assert(type(previous)=="function","__namecall indisponível")
-					wasReadonly=true
-					if isreadonly then wasReadonly=isreadonly(mt) end
-					callback=replacement({fn=previous},methodFor)
-					readonly(mt,false); mt.__namecall=callback
-					assert(mt.__namecall==callback,"atribuição recusada")
-					readonly(mt,wasReadonly)
-				end)
-				if ok then silentHook.installed=true; silentHook.method="raw metatable"; return true end
-				if mt and previous then pcall(function() readonly(mt,false); if mt.__namecall==callback then mt.__namecall=previous end; readonly(mt,wasReadonly~=false) end) end
-				record("raw metatable",err)
-			end
-		end
-		if kind~="gun" and installEventHook() then return true end
-		silentHook.lastError="hookmetamethod="..tostring(hm~=nil)..", hookfunction="..tostring(hf~=nil)..", getrawmetatable="..tostring(gm~=nil)..", getnamecallmethod="..tostring(getMethod~=nil)..", setreadonly="..tostring(readonly~=nil).."; "..table.concat(failures," | ")
-		warn("[SillyHub / Silent Aim] "..silentHook.lastError)
-		return false
+		old=previous
+		silentHook.installed=true; silentHook.method="hookmetamethod __namecall"
+		return true
 	end
 	do
 		local cardH=touch and 96 or 84
@@ -24118,6 +24093,7 @@ G.onFirstVisit("murder", function()
 		end
 		local function setSilent(v)
 			v=v==true
+			if v then silentHook.warnedSignature=false end
 			if v and not installSilentHook("gun") then
 				v=false
 				pcall(toast,"Silent Aim: hook indisponível; detalhes no F9.",C.Warn)
@@ -24217,33 +24193,16 @@ G.onFirstVisit("murder", function()
 			return card,function(v) sheriffState[key]=v==true; sw.Set(v==true,true); paint(v==true) end
 		end
 
-		-- Silent Aim Knife: arremessos de faca vão no jogador vivo mais próximo
-		silentHook.getKnifeRoot=function()
-			if Destroyed then return nil end
-			local myChar=LocalPlayer.Character
-			local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
-			if not myRoot then return nil end
-			local best,bestDist
-			for _,plr in ipairs(Players:GetPlayers()) do
-				if plr~=LocalPlayer then
-					local c=plr.Character
-					local h=c and c:FindFirstChildOfClass("Humanoid")
-					local root=c and c:FindFirstChild("HumanoidRootPart")
-					local info=shotUtil.data[plr.Name]
-					local flaggedDead=info and (info.Dead==true or info.Killed==true)
-					if h and h.Health>0 and root and not flaggedDead then
-						local d=(root.Position-myRoot.Position).Magnitude
-						if not bestDist or d<bestDist then best,bestDist=root,d end
-					end
+		-- Scanner não registra argumentos de arremesso. Não modificar um contrato desconhecido.
+		sheriffState.silentKnife=false
+		toggleCard(2*(cardH+gap)+shootExtra,cardH,"Silent Aim Knife · diagnóstico","Registra até 6 chamadas no F9. A trajetória nativa fica intacta.","silentKnife",function(v)
+			if v then
+				if not installSilentHook("knife") then
+					pcall(toast,"Diagnóstico de faca: hook indisponível; lançamento nativo preservado.",C.Warn)
+					return false
 				end
-			end
-			return best
-		end
-		toggleCard(2*(cardH+gap)+shootExtra,cardH,"Silent Aim Knife","Faca arremessada vai no jogador mais próximo.","silentKnife",function(v)
-			if v and not installSilentHook("knife") then
-				pcall(toast,"Silent Aim Knife: hook indisponível; detalhes no F9.",C.Warn)
-				silentHook.knifeEnabled=false
-				return false
+				silentHook.knifeSamples=0
+				pcall(toast,"Diagnóstico de faca: lance normalmente e confira Knife Trace no F9.",C.Sub)
 			end
 			silentHook.knifeEnabled=v
 		end)
@@ -25461,7 +25420,7 @@ G.onFirstVisit("murder", function()
 					local x=(i-1)*(cell+gap)
 					place(c,x,y,i==count and width-x or cell,maxH)
 					local header=c:FindFirstChild("MM2GridHeader")
-					if header and not c:FindFirstChild("ShootMurderBind") and not c:FindFirstChild("MM2GridSlider") then
+					if header and not c:FindFirstChild("ShootMurderBind") and not c:FindFirstChild("ShootMurderPrediction") and not c:FindFirstChild("MM2GridSlider") then
 						header.Size=UDim2.new(1,-8,0,maxH-8)
 					end
 				end
@@ -25482,6 +25441,12 @@ G.onFirstVisit("murder", function()
 						bind.TextWrapped=true
 						bind.Size=UDim2.new(1,-28,0,36)
 						h+=44
+					end
+					local prediction=c:FindFirstChild("ShootMurderPrediction")
+					if prediction then
+						prediction.Position=UDim2.fromOffset(14,h)
+						prediction.Size=UDim2.new(1,-28,0,36)
+						h+=42
 					end
 					return h
 				end
@@ -26392,7 +26357,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF2"
+local BUILD_ID = "2026-12-09-HF3"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
