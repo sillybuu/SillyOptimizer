@@ -628,6 +628,11 @@ local EN = { -- EN_DICT
 	["AVANÇADO · EXECUTOR"] = "ADVANCED · EXECUTOR",
 	["FFLAGS EXPERIMENTAIS · FPS E GRÁFICOS"] = "EXPERIMENTAL · FPS & GRAPHICS FFLAGS",
 	["FFLAGS EXPERIMENTAIS · REDE"] = "EXPERIMENTAL · NETWORK FFLAGS",
+	["Recursos experimentais"] = "Experimental features",
+	["Exibir FFlags experimentais"] = "Show experimental FFlags",
+	["Ajustes e Rede · somente nesta sessão"] = "Tweaks and Network · this session only",
+	["Risco de banimento. Use por conta e risco."] = "Risk of account ban. Use at your own risk.",
+	["Risco de banimento. Use por conta e risco. Alterações podem causar travamentos e desconexões. Exibir não ativa nenhuma FFlag."] = "Risk of account ban. Use at your own risk. Changes may cause crashes and disconnects. Showing does not enable any FFlag.",
 	["ALIVIAR O APARELHO"] = "LIGHTEN THE DEVICE",
 	["AO VIVO"] = "LIVE",
 	["REDE"] = "NETWORK",
@@ -2489,7 +2494,7 @@ end
 -- a flag pode ser aplicada, mas a restauração exata só é possível reiniciando o cliente.
 Ext.FF = {
     orig = {}, owners = {}, ok = {},
-    unknownOriginal = {}, lastReport = nil,
+    unknownOriginal = {}, lastReport = nil, reports = {},
 }
 local function ffRead(name)
     if not Env.getfflag then
@@ -2541,6 +2546,9 @@ function Ext.FF.set(owner, flags)
         end
         local okCall, result = pcall(Env.setfflag, name, tostring(value))
         local accepted = okCall and result ~= false
+        if okCall and result == false then
+            report.errors[#report.errors + 1] = name .. ": setfflag retornou false"
+        end
         if accepted and Env.getfflag then
             local readable, current = ffRead(name)
             if readable then
@@ -2578,6 +2586,7 @@ function Ext.FF.set(owner, flags)
         report.message = "Todas as flags foram aplicadas e verificadas"
     end
     Ext.FF.lastReport = report
+    Ext.FF.reports[owner] = report
     if (report.partial or report.unverified > 0 or report.applied == 0) and Hooks.toast then
         G.defer(function()
             if not Destroyed and Hooks.toast then Hooks.toast(report.message, C.Warn) end
@@ -2632,6 +2641,7 @@ function Ext.FF.reset(owner, flags)
         report.message = report.restored > 0 and (report.restored .. " flags restauradas") or "Nenhuma flag precisava ser restaurada"
     end
     Ext.FF.lastReport = report
+    Ext.FF.reports[owner] = report
     if (report.restart > 0 or report.failed > 0) and Hooks.toast then
         G.defer(function()
             if not Destroyed and Hooks.toast then Hooks.toast(report.message, C.Warn) end
@@ -3080,7 +3090,7 @@ Ext.run(function()
 	local function ffOption(id, title, desc, flags, category, noPreset)
 		return {
 			id = id, cat = category or "AVANÇADO · EXECUTOR", title = title, exec = true,
-			desc = desc, ffFlags = flags, noPreset = noPreset == true,
+			desc = desc, ffFlags = flags, experimental = true, noPreset = true, manualOnly = true,
 			locked = Ext.FF.count(flags) == 0,
 			custom = {
 				on = function()
@@ -5915,7 +5925,7 @@ Ext.run(function()
 	local function ffNet(id, title, desc, flags)
 		return {
 			id = id, cat = "FFLAGS EXPERIMENTAIS · REDE", tab = "network", title = title, exec = true,
-			desc = desc, ffFlags = flags, noPreset = true,
+			desc = desc, ffFlags = flags, experimental = true, noPreset = true, manualOnly = true,
 			locked = Ext.FF.count(flags) == 0,
 			custom = {
 				on = function()
@@ -6554,12 +6564,16 @@ G.releaseSystems = function(clean)
 	if G.LiquidBlur then clean(G.LiquidBlur.Destroy, G.LiquidBlur) end
 end
 
+Ext.experimentalEnabled = false
+function Ext.experimentalVisible(opt)
+	return not opt.experimental or Ext.experimentalEnabled == true
+end
 local function setOptions(map)
 	local toScan = {}
 	for id, v in pairs(map) do
 		if Destroyed then return end
 		local opt = G.ById[id]
-		if opt and v and opt.locked then
+		if opt and v and (opt.locked or not Ext.experimentalVisible(opt)) then
 			opt = nil -- opção sem suporte neste executor nunca liga
 		end
 		if opt and Active[id] ~= v then
@@ -6648,6 +6662,19 @@ end
 -- texto e tipo do estado de cada opção (o que aparece embaixo do título)
 local function statusOf(id)
 	local opt, s = G.ById[id], G.Stat[id]
+	if opt and opt.experimental then
+		local r = Ext.FF.reports[id]
+		if r then
+			if r.restored ~= nil and (r.restart > 0 or r.failed > 0) then return r.message, "warn" end
+			if r.applied ~= nil then
+				if r.applied == 0 then return r.message, "warn" end
+				if Active[id] then
+					if r.partial or r.unverified > 0 then return r.message, "warn" end
+					return "Valor confirmado · efeito não medido", "on"
+				end
+			end
+		end
+	end
 	if opt and opt.locked then
 		return T("Indisponível neste executor/versão do Roblox"), "warn"
 	end
@@ -6709,7 +6736,7 @@ end
 local function countAvailable(idList)
 	local n = 0
 	for _, opt in ipairs(idList) do
-		if not opt.locked then
+		if not opt.locked and Ext.experimentalVisible(opt) then
 			n += 1
 		end
 	end
@@ -6719,7 +6746,7 @@ end
 local function countAvailableActive(idList)
 	local n = 0
 	for _, opt in ipairs(idList) do
-		if not opt.locked and Active[opt.id] then
+		if not opt.locked and Ext.experimentalVisible(opt) and Active[opt.id] then
 			n += 1
 		end
 	end
@@ -6864,7 +6891,7 @@ function Ext.applyList(lst, cap, applyManualOnly)
 	end
 	local map = {}
 	for _, opt in ipairs(lst) do
-		if opt.manualOnly and not applyManualOnly then
+		if opt.experimental or (opt.manualOnly and not applyManualOnly) then
 			map[opt.id] = Active[opt.id] == true
 		else
 			map[opt.id] = on[opt.id] == true and not opt.locked
@@ -10790,6 +10817,7 @@ Ext.run(function()
 			local show = (q == "" or string.find(r.search, q, 1, true) ~= nil)
 			local opt = G.ById[r.id]
 			local unavailable = opt and opt.locked == true
+			show = show and Ext.experimentalVisible(opt)
 			if filterMode == 2 then
 				show = show and Active[r.id] == true and not unavailable
 			elseif filterMode == 3 then
@@ -10917,10 +10945,12 @@ Ext.run(function()
 		Parent = body,
 	})
 
+	Ext.refreshExperimentalTweaks = filter
+	filter()
 	local function setAll(v)
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do
-			map[opt.id] = v
+			if not v or not opt.experimental then map[opt.id] = v end
 		end
 		State.preset = nil
 		setOptions(map)
@@ -10937,15 +10967,17 @@ Ext.run(function()
 		toast(T("Todas as opções disponíveis foram desligadas"), C.Sub)
 	end)
 
-	local lastN, lastAvailable = -1, -1
+	local lastN, lastAvailable, lastVisible = -1, -1, -1
 	G.addRefresh("tweaks", function()
 		local n = countAvailableActive(OPTIONS)
 		local available = countAvailable(OPTIONS)
-		local unavailable = #OPTIONS - available
-		if n ~= lastN or available ~= lastAvailable then
-			lastN, lastAvailable = n, available
+		local visible = 0
+		for _, opt in ipairs(OPTIONS) do if Ext.experimentalVisible(opt) then visible += 1 end end
+		local unavailable = visible - available
+		if n ~= lastN or available ~= lastAvailable or visible ~= lastVisible then
+			lastN, lastAvailable, lastVisible = n, available, visible
 			count.Text = n .. " " .. T("de") .. " " .. available
-			availabilityNote.Text = tostring(#OPTIONS) .. " cadastrados · " .. tostring(available) .. " disponíveis · " .. tostring(unavailable) .. " sem suporte"
+			availabilityNote.Text = tostring(visible) .. " cadastrados · " .. tostring(available) .. " disponíveis · " .. tostring(unavailable) .. " sem suporte"
 			unavailableNote.Text = unavailable > 0 and (tostring(unavailable) .. " ajustes sem suporte neste executor/versão do Roblox; aparecem desabilitados para consulta.") or "Todos os ajustes são compatíveis neste ambiente."
 			tween(pfill, 0.45, { Size = UDim2.fromScale(available > 0 and n / available or 0, 1) })
 		end
@@ -13381,28 +13413,25 @@ G.onFirstVisit("network", function()
 		end
 	end)
 
-	local lastCat
+	local lastCat, experimentalNodes = nil, {}
 	for _, opt in ipairs(G.NETWORK_OPTIONS) do
-		if opt.locked then
-			-- Contagem calculada antes de construir as páginas.
-		else
+		if opt.experimental or not opt.locked then
 			if opt.cat ~= lastCat then
 				lastCat = opt.cat
-				Section(body, nextOrder(), opt.cat, A)
+				local header = Section(body, nextOrder(), opt.cat, A)
+				if opt.experimental then table.insert(experimentalNodes, header) end
 			end
-			optionRow(body, nextOrder(), opt, A, function(v)
+			local row = optionRow(body, nextOrder(), opt, A, function(v)
 				setOptions({ [opt.id] = v })
 			end)
+			if opt.experimental then table.insert(experimentalNodes, row.frame) end
 		end
 	end
-
-	if (Ext.hidden["G.NETWORK_OPTIONS"] or 0) > 0 then
-		text({
-			LayoutOrder = nextOrder(),
-			Text = Ext.hidden["G.NETWORK_OPTIONS"] .. " " .. T("opções escondidas: não funcionam no seu executor ou nesta versão do Roblox"),
-			TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
-		})
+	Ext.refreshExperimentalNetwork = function()
+		for _, node in ipairs(experimentalNodes) do node.Visible = Ext.experimentalEnabled == true end
 	end
+	Ext.refreshExperimentalNetwork()
+
 	text({
 		LayoutOrder = nextOrder(),
 		Text = "Nenhum ajuste local encurta a rota até o servidor. Esconder jogadores, pausar animações e desligar efeitos distantes reduz apenas trabalho visual local; não reduz necessariamente os dados recebidos. FFlags de rede são experimentais e podem não ter efeito.",
@@ -19294,7 +19323,7 @@ local function loadSave()
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do map[opt.id] = false end
 		for _, id in ipairs(data.options) do
-			if G.ById[id] and not G.FarmIds[id] and not G.ById[id].locked then
+			if G.ById[id] and not G.FarmIds[id] and not G.ById[id].locked and not G.ById[id].experimental then
 				map[id] = true
 			end
 		end
@@ -20282,6 +20311,23 @@ Ext.run(function()
 			scheduleSave()
 		end,
 	})
+	group = Ext.settingsGroup(body,nextOrder(),"Recursos experimentais","alert")
+	text({LayoutOrder=nextOrder(), Text=T("Risco de banimento. Use por conta e risco. Alterações podem causar travamentos e desconexões. Exibir não ativa nenhuma FFlag."),
+		Font=F.Semi, TextSize=12, TextColor3=C.Warn, TextWrapped=true, Size=UDim2.new(1,-8,0,0), AutomaticSize=Enum.AutomaticSize.Y, Parent=group})
+	G.ConfigRows.experimental = SwitchRow(group,nextOrder(),{
+		title="Exibir FFlags experimentais", desc="Ajustes e Rede · somente nesta sessão", accent=A, initial=false,
+		onToggle=function(v)
+			Ext.experimentalEnabled = v == true
+			if not v then
+				local map = {}
+				for id,opt in pairs(G.ById) do if opt.experimental and Active[id] then map[id]=false end end
+				setOptions(map)
+			end
+			if Ext.refreshExperimentalTweaks then Ext.refreshExperimentalTweaks() end
+			if Ext.refreshExperimentalNetwork then Ext.refreshExperimentalNetwork() end
+			if v then toast(T("Risco de banimento. Use por conta e risco."),C.Warn) end
+		end,
+	})
 	group = Ext.settingsGroup(body,nextOrder(),"Controles","settings_monitor")
 	group.Visible = not Env.touch
 	local keyRow = Row(group, nextOrder(), {
@@ -20365,6 +20411,11 @@ Ext.run(function()
 			if Active[id] and (st.failed or 0) > 0 then
 				lines[#lines + 1] = id .. " -> " .. st.failed .. " falhas" .. (st.why and (" (" .. tostring(st.why) .. ")") or "")
 			end
+		end
+		for id, report in pairs(Ext.FF.reports) do
+			lines[#lines+1] = "FFlag " .. id .. " -> " .. tostring(report.message)
+			for _,e in ipairs(report.errors or {}) do lines[#lines+1] = "  " .. e end
+			for _,name in ipairs(report.unavailable or {}) do lines[#lines+1] = "  " .. name .. " -> indisponível" end
 		end
 		local txt = table.concat(lines, "\n")
 		if Env.setclipboard and pcall(Env.setclipboard, txt) then
@@ -20454,6 +20505,10 @@ Ext.run(function()
 		if factoryTimer then G.cancel(factoryTimer); factoryTimer = nil end
 		factoryBtn.SetStyle("danger", "Resetar")
 		Ext.restoreEverything()
+		Ext.experimentalEnabled = false
+		G.ConfigRows.experimental.Set(false)
+		if Ext.refreshExperimentalTweaks then Ext.refreshExperimentalTweaks() end
+		if Ext.refreshExperimentalNetwork then Ext.refreshExperimentalNetwork() end
 		table.clear(Ext.Profiles)
 		table.clear(Ext.Games)
 		table.clear(Ext.Gallery)
