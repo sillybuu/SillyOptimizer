@@ -15537,59 +15537,53 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 	end
 	do
 		local touch = Env.touch
-		local head = touch and 96 or 80
-		local flightHead = touch and 86 or 74
-		local flightHeight = flightHead + (touch and 88 or 70)
-		local top, bottom, gap = 29, 8, 9
-		local function group(title, icon, height)
-			local panel = make("Frame", {Name="MovementSection",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,top+height+bottom),BackgroundColor3=C.Surface:Lerp(C.Surface2,0.38),BorderSizePixel=0,Parent=body},{corner(17),stroke(C.Stroke,1,0.26)})
-			local iconHost=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(10,4),Size=UDim2.fromOffset(20,21),Parent=panel})
-			Ext.icon(iconHost,icon,18,A)
-			text({Text=title,Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(36,3),Size=UDim2.new(1,-48,0,21),Parent=panel})
-			return panel
-		end
-		local function place(api, column, paired, height)
-			api.frame.Position = paired and UDim2.new(column==1 and 0 or 0.5,column==1 and 8 or gap/2,0,top) or UDim2.fromOffset(8,top)
-			api.frame.Size = paired and UDim2.new(0.5,-8-gap/2,0,height) or UDim2.new(1,-16,0,height)
-		end
-		local mm2=tabIndex==G.TI.murder
-		local speedHeight=mm2 and (head+(touch and 88 or 74)) or head
-		local speed = group("VELOCIDADE","zap",speedHeight)
-		place(moveCard(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),speedHeight,head,not mm2),1,false,speedHeight)
-		-- Uma superfície comum, duas opções existentes; sem alterar seus callbacks.
-		local flight = group("VOO","plane",2*flightHeight+gap)
-		local shared = Ext.card(flight,0,2*flightHeight+gap)
-		shared.Position=UDim2.fromOffset(8,top)
-		shared.Size=UDim2.new(1,-16,0,2*flightHeight+gap)
-		local normal=moveCard(shared,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),flightHeight,flightHead,false,true)
-		normal.frame.Size=UDim2.new(1,0,0,flightHeight)
-		local alternate=moveCard(shared,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),flightHeight,flightHead,false,true)
-		alternate.frame.Position=UDim2.fromOffset(0,flightHeight+gap)
-		alternate.frame.Size=UDim2.new(1,0,0,flightHeight)
-		make("Frame",{Position=UDim2.fromOffset(10,flightHeight+math.floor(gap/2)),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=shared})
+		local head = touch and 94 or 78
+		local sliderHeight = head + (touch and 88 or 74)
 		local modeH = touch and 44 or 32
 		local jumpHeight = head + modeH + 12
-		local others=group("OUTROS","layers",jumpHeight)
-		local jump = moveCard(others,"mv_jump","arrowup",nil,jumpHeight,head,false)
-		place(jump,1,true,jumpHeight)
-		local noclip=moveCard(others,"mv_noclip","ghost",nil,head,head,false)
-		place(noclip,2,true,head)
-		if mm2 then
-			local lastNarrow
-			local function layoutOthers()
-				local width=others.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
-				if width<=0 then return end
-				local narrow=width<520
-				if lastNarrow==narrow then return end
-				lastNarrow=narrow
-				place(jump,1,not narrow,jumpHeight)
-				place(noclip,2,not narrow,head)
-				if narrow then noclip.frame.Position=UDim2.fromOffset(8,top+jumpHeight+gap) end
-				others.Size=UDim2.new(1,-2,0,top+jumpHeight+bottom+(narrow and gap+head or 0))
-			end
-			track(others:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutOthers))
-			layoutOthers()
+		local inset, gap, top, bottom = 6, 12, 34, 7
+		local root = make("Frame", {Name="MovementGrid",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
+		local sections = {}
+		local function group(title, icon)
+			local panel = Ext.card(root,0,1)
+			panel.Name="MovementSection"
+			local iconHost=make("Frame",{BackgroundTransparency=1,Position=UDim2.fromOffset(12,8),Size=UDim2.fromOffset(20,20),Parent=panel})
+			Ext.icon(iconHost,icon,18,A)
+			text({Text=title,Font=F.Bold,TextSize=13,TextColor3=C.Text,Position=UDim2.fromOffset(38,7),Size=UDim2.new(1,-50,0,22),TextTruncate=Enum.TextTruncate.AtEnd,Parent=panel})
+			make("Frame",{Position=UDim2.fromOffset(12,top-2),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.35,BorderSizePixel=0,Parent=panel})
+			local section={frame=panel,y=top, count=0}
+			table.insert(sections,section)
+			return section
 		end
+		local function add(section,id,icon,slider,height)
+			if section.count>0 then
+				make("Frame",{Position=UDim2.fromOffset(12,section.y),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.35,BorderSizePixel=0,Parent=section.frame})
+				section.y+=5
+			end
+			if slider then slider.visibilityRoot=root end
+			local card=moveCard(section.frame,id,icon,slider,height,head,false,true)
+			card.frame.Position=UDim2.fromOffset(5,section.y)
+			card.frame.Size=UDim2.new(1,-10,0,height)
+			section.y+=height
+			section.count+=1
+			section.height=section.y+bottom
+			return card
+		end
+		local speed=group("VELOCIDADE","zap")
+		add(speed,"mv_speed","zap",sliderCfg("mv_speed","Quantia de boost","speed",16,300),sliderHeight)
+		local flight=group("VOO","plane")
+		add(flight,"mv_fly","plane",sliderCfg("mv_fly","Fly speed","flySpeed",10,300),sliderHeight)
+		add(flight,"mv_cfly","move",sliderCfg("mv_cfly","CFly speed","cflySpeed",10,300),sliderHeight)
+		local air=group("MOVIMENTO AÉREO","move")
+		add(air,"mm2_bhop","arrowup",nil,head)
+		add(air,"mm2_airmove","move",sliderCfg("mm2_airmove","Air speed","airSpeed",10,100),sliderHeight)
+		local physics=group("FÍSICA","layers")
+		add(physics,"mv_jumppower","arrowup",sliderCfg("mv_jumppower","Força do pulo","jumpPower",0,300),sliderHeight)
+		add(physics,"mv_gravity","arrowup",sliderCfg("mv_gravity","Gravidade","gravity",0,400,0.1),sliderHeight)
+		add(physics,"mv_hipheight","move",sliderCfg("mv_hipheight","Altura do personagem","hipHeight",0,20,0.1),sliderHeight)
+		local others=group("OUTROS","layers")
+		local jump=add(others,"mv_jump","arrowup",nil,jumpHeight)
+		add(others,"mv_noclip","ghost",nil,head)
 		local opt = G.ById.mv_jump
 		make("Frame",{Position=UDim2.fromOffset(10,head),Size=UDim2.new(1,-20,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=jump.frame})
 		local holder=make("Frame",{Position=UDim2.fromOffset(8,head+5),Size=UDim2.new(1,-16,0,modeH),BackgroundTransparency=1,Parent=jump.frame})
@@ -15622,31 +15616,32 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 		end
 		table.insert(opt.stepper.listeners,paintMode)
 		paintMode(opt.choiceIndex)
-		local panels={speed,flight,others}
-		do
-			local airHeight=head+(touch and 88 or 74)
-			local extra=group("MOVIMENTO AÉREO","move",head+gap+airHeight)
-			local hop=moveCard(extra,"mm2_bhop","arrowup",nil,head,head,false)
-			place(hop,1,false,head)
-			local air=moveCard(extra,"mm2_airmove","move",sliderCfg("mm2_airmove","Air speed","airSpeed",10,100),airHeight,head,false)
-			place(air,1,false,airHeight)
-			air.frame.Position=UDim2.fromOffset(8,top+head+gap)
-			table.insert(panels,extra)
+		local lastColumns
+		local function layout()
+			local width=root.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
+			if width<=0 then return end
+			local columns=width>=(touch and 760 or 640) and 2 or 1
+			if columns==lastColumns then return end
+			lastColumns=columns
+			local y={inset,inset}
+			local deduction=(2*inset+(columns-1)*gap)/columns
+			local function place(section,column)
+				local i=column-1
+				section.frame.Position=UDim2.new(i/columns,inset+i*(gap-deduction),0,y[column])
+				section.frame.Size=UDim2.new(1/columns,-deduction,0,section.height)
+				y[column]+=section.height+gap
+			end
+			if columns==2 then
+				for _,section in ipairs({speed,flight,others}) do place(section,1) end
+				for _,section in ipairs({air,physics}) do place(section,2) end
+			else
+				for _,section in ipairs(sections) do place(section,1) end
+			end
+			root.Size=UDim2.new(1,-2,0,math.max(y[1],y[2])-gap+inset)
 		end
-		do
-			local h=head+(touch and 88 or 74)
-			local physics=group("FÍSICA","layers",3*h+2*gap)
-			local jumpPower=moveCard(physics,"mv_jumppower","arrowup",sliderCfg("mv_jumppower","Força do pulo","jumpPower",0,300),h,head,false)
-			place(jumpPower,1,false,h)
-			local gravity=moveCard(physics,"mv_gravity","arrowup",sliderCfg("mv_gravity","Gravidade","gravity",0,400,0.1),h,head,false)
-			place(gravity,1,false,h)
-			gravity.frame.Position=UDim2.fromOffset(8,top+h+gap)
-			local hipHeight=moveCard(physics,"mv_hipheight","move",sliderCfg("mv_hipheight","Altura do personagem","hipHeight",0,20,0.1),h,head,false)
-			place(hipHeight,1,false,h)
-			hipHeight.frame.Position=UDim2.fromOffset(8,top+2*(h+gap))
-			table.insert(panels,physics)
-		end
-		return panels
+		track(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+		layout()
+		return {root}
 	end
 end
 
@@ -15685,11 +15680,11 @@ Ext.run(function()
 		local touch = Env.touch
 		local accent = A
 		local gap, inset = 12, 6
-		local generalH, effectH = touch and 112 or 104, touch and 172 or 156
+		local generalH, effectH = touch and 62 or 58, touch and 174 or 158
 		local radarH=touch and 194 or 166
 		Ext.radarSave=function() scheduleSave() end
 		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
-		local cards, extras = {}, {}
+		local cards, heights = {}, {}
 		local drag, releaseConnection
 		local function stopDrag()
 			if releaseConnection then releaseConnection:Disconnect(); releaseConnection=nil end
@@ -15732,30 +15727,21 @@ Ext.run(function()
 			scheduleSave()
 		end
 		local function numberControl(parent,key,label,min,max,step,y)
-			local height=touch and 48 or 39
-			local row=make("Frame",{Position=UDim2.fromOffset(8,y),Size=UDim2.new(1,-16,0,height),BackgroundTransparency=1,Parent=parent})
-			text({Text=T(label),Font=F.Semi,TextSize=touch and 12 or 11,TextColor3=C.Sub,Size=UDim2.new(1,0,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
-			local field=make("TextBox",{Text="",ClearTextOnFocus=false,Font=F.Bold,TextSize=13,TextColor3=C.Text,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(0.25,2,0,16),Size=UDim2.new(0.5,-4,1,-17),Parent=row},{corner(6)})
-			local ctl={}
-			function ctl.Set(v,silent)
-				v=tonumber(v)
-				if not v or v~=v or math.abs(v)==math.huge then v=Ext.espSetting(key) end
-				v=math.clamp(math.floor(v/step+0.5)*step,min,max)
-				field.Text=string.format(step<1 and "%.1f" or "%.0f",v)
-				if not silent and Ext.hl[key]~=v then valueChanged(key,v) end
-			end
-			for i,sign in ipairs({-1,1}) do
-				local b=make("TextButton",{Text=sign<0 and "−" or "+",Font=F.Bold,TextSize=16,TextColor3=accent,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(i==1 and 0 or 0.75,0,0,16),Size=UDim2.new(0.25,-2,1,-17),Parent=row},{corner(6)})
-				Ext.avatarFeedback(b,accent,true)
-				b.Activated:Connect(function() ctl.Set(Ext.espSetting(key)+sign*step,false) end)
-			end
-			field.FocusLost:Connect(function() ctl.Set(field.Text,false) end)
-			Ext.hlSteppers[key]=ctl; ctl.Set(Ext.espSetting(key),true)
+			local height=touch and 80 or 64
+			local control=Ext.slider(parent,{
+				label=T(label),min=min,max=max,step=step,value=Ext.espSetting(key),
+				scroller=body,visibilityRoot=panel,stableActiveColor=true,
+				onChange=function(v) if Ext.hl[key]~=v then valueChanged(key,v) end end,
+			},accent)
+			control.frame.Position=UDim2.fromOffset(12,y)
+			control.frame.Size=UDim2.new(1,-24,0,height)
+			control.SetActive(true)
+			Ext.hlSteppers[key]=control
 			return height+4
 		end
 		local function toggleControl(parent,key,label,y)
-			local height=touch and 44 or 34
-			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(8,y),Size=UDim2.new(1,-16,0,height),Parent=parent})
+			local height=touch and 44 or 32
+			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(12,y),Size=UDim2.new(1,-24,0,height),Parent=parent})
 			text({Text=T(label),Font=F.Semi,TextSize=touch and 12 or 11,Size=UDim2.new(1,-56,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
 			local sw=Switch(row,accent,Ext.espSetting(key)==1,true)
 			sw.frame.Position=UDim2.new(1,0,0.5,0)
@@ -15765,7 +15751,6 @@ Ext.run(function()
 			return height+4
 		end
 		local function appendControls(card,id,y)
-			local start=y
 			if id=="vis_box" then
 				y+=toggleControl(card,"boxMode","Corner Box",y)
 				y+=numberControl(card,"boxThickness","Espessura (px)",0.5,8,0.5,y)
@@ -15776,18 +15761,16 @@ Ext.run(function()
 			elseif id=="vis_lines" then y+=numberControl(card,"lineThickness","Espessura (px)",0.5,8,0.5,y)
 			elseif id=="vis_name" then y+=numberControl(card,"nameSize","Tamanho do texto (px)",10,32,1,y)
 			elseif id=="vis_distance" then y+=numberControl(card,"distanceSize","Tamanho do texto (px)",10,32,1,y) end
-			extras[card]=y-start
+			heights[card]=y+8
 		end
 		local function makeCard(id,key,index,fallback)
 			local radarCard=id=="vis_radar"
-			local detail=key~=nil or radarCard
-			local compact=not detail
 			local opt=G.ById[id]
 			local h=radarCard and radarH or (key and effectH or generalH)
-			if id=="vis_name" then h+=touch and 48 or 40 end
+			if id=="vis_name" then h+=touch and 48 or 36 end
 			local card,edge=Ext.card(panel,0,h)
 			card.Name="VisualCard_"..id
-			local headerH=detail and (touch and 54 or 50) or h
+			local headerH=touch and 54 or 50
 			local header=make("TextButton",{Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,headerH-8),Parent=card},{corner(14)})
 			-- O fundo do botão não pode cobrir o UIStroke do cartão.
 			card.ClipsDescendants=false
@@ -15796,28 +15779,10 @@ Ext.run(function()
 			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			pictogram(tile,index,fallback,touch and 29 or 27)
 			local tx=iconSize+20
-			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,detail and (touch and 12 or 13) or 12),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local status=text({Text=detail and "" or opt.desc,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,detail and (touch and 32 or 29) or 37),Size=UDim2.new(1,-tx-66,0,detail and 15 or (h-46)),TextWrapped=not detail,TextYAlignment=Enum.TextYAlignment.Top,TextTruncate=detail and Enum.TextTruncate.AtEnd or Enum.TextTruncate.None,Parent=header})
+			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			local status=text({Text="",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,28),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 			local sw=Switch(header,accent,Active[id]==true,true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
-			if compact then
-				tile.AnchorPoint=Vector2.new(0.5,0)
-				tile.Position=UDim2.new(0.5,0,0,4)
-				tile.Size=UDim2.fromOffset(32,32)
-				title.Position=UDim2.fromOffset(3,37)
-				title.Size=UDim2.new(1,-6,0,20)
-				title.TextSize=touch and 14 or 13
-				title.TextXAlignment=Enum.TextXAlignment.Center
-				status.Position=UDim2.fromOffset(2,55)
-				status.Size=UDim2.new(1,-4,0,14)
-				status.TextSize=10
-				status.TextWrapped=false
-				status.TextTruncate=Enum.TextTruncate.AtEnd
-				status.TextXAlignment=Enum.TextXAlignment.Center
-				status.Visible=false
-				sw.frame.AnchorPoint=Vector2.new(0.5,0.5)
-				sw.frame.Position=UDim2.new(0.5,0,1,touch and -20 or -16)
-			end
 			local api={frame=card,accent=accent,switch=sw}
 			local locked=opt.locked==true
 			local lastOn
@@ -15837,11 +15802,10 @@ Ext.run(function()
 			end
 			function api.SetStatus(t,color)
 				local notice=locked or color==C.Warn
-				local message=notice and t or (detail and "" or T(opt.desc))
-				if compact then status.Visible=notice end
+				local message=notice and t or ""
 				if status.Text~=message then
 					status.Text=message
-					if detail then title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 13)) end
+					title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 11))
 				end
 				status.TextColor3=notice and color or C.Sub
 			end
@@ -15883,9 +15847,13 @@ Ext.run(function()
 				end
 				choices("radarSize","Tamanho",{"P","M","G"},headerH+4)
 				choices("radarOpacity","Opacidade do fundo",{"25%","50%","75%","100%"},headerH+8+18+buttonH)
+				heights[card]=radarH
 				return card
 			end
-			if not key then appendControls(card,id,h); return card end
+			if not key then
+				if id=="vis_health" then appendControls(card,id,headerH+4) else heights[card]=generalH end
+				return card
+			end
 
 			make("Frame",{Position=UDim2.fromOffset(12,headerH),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.3,BorderSizePixel=0,Parent=card})
 			local paletteY=headerH+5
@@ -15978,7 +15946,7 @@ Ext.run(function()
 			end)
 			alpha.Set(alpha.index,true); Ext.hlSteppers[alphaKey]=alpha
 			if id=="vis_name" then
-				local bg=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(12,effectH-1),Size=UDim2.new(1,-24,0,touch and 44 or 36),Parent=card})
+				local bg=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(12,effectH),Size=UDim2.new(1,-24,0,touch and 44 or 32),Parent=card})
 				text({Text="Fundo preto",Font=F.Semi,TextSize=touch and 14 or 13,Size=UDim2.new(1,-62,1,0),Parent=bg})
 				local toggle=Switch(bg,accent,Ext.hl.nBackground==1,true)
 				toggle.frame.Position=UDim2.new(1,0,0.5,0)
@@ -16001,48 +15969,52 @@ Ext.run(function()
 		cards[10]=makeCard("vis_skeleton","s",nil,"motionRun")
 		cards[11]=makeCard("vis_radar",nil,nil,"esp_radar_icon")
 		cards[12]=makeCard("vis_hitbox","h",nil,"target")
-		local settingsCard=Ext.card(panel,0,100)
-		text({Text=T("Configurações ESP"),Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(10,6),Size=UDim2.new(1,-20,0,23),Parent=settingsCard})
-		local settingsH=32
-		settingsH+=numberControl(settingsCard,"maxDistance","Limite de distância (0 = ilimitado)",0,5000,50,settingsH)
-		settingsH+=numberControl(settingsCard,"updateHz","Frequência (Hz, 0 = padrão)",0,120,5,settingsH)
-		settingsH+=6
+		local settingsCard=Ext.card(panel,0,1)
+		local settingsTop=34
+		local settingsTitle=text({Text=T("Configurações ESP"),Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,20),Parent=settingsCard})
+		local settingA=make("Frame",{BackgroundTransparency=1,Parent=settingsCard})
+		local settingB=make("Frame",{BackgroundTransparency=1,Parent=settingsCard})
+		local settingH=numberControl(settingA,"maxDistance","Limite de distância (0 = ilimitado)",0,5000,50,0)
+		numberControl(settingB,"updateHz","Frequência (Hz, 0 = padrão)",0,120,5,0)
 		local lastLayout
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
 			if width<=0 then return end
-			local columns=width<440 and 1 or ((touch or width<660) and 2 or 3)
-			local topColumns=width>=340 and 3 or (width>=208 and 2 or 1)
-			local layoutKey=columns*10+topColumns
+			local columns=width>=(touch and 1080 or 900) and 3 or (width>=(touch and 740 or 610) and 2 or 1)
+			local quickColumns=width>=(touch and 560 or 500) and 2 or 1
+			local layoutKey=columns*10+quickColumns
 			if layoutKey==lastLayout then return end
 			lastLayout=layoutKey
+			local function position(card,i,n,y,h)
+				local deduction=(gap*(n-1)+2*inset)/n
+				card.Position=UDim2.new(i/n,inset+i*(gap-deduction),0,y)
+				card.Size=UDim2.new(1/n,-deduction,0,h)
+			end
 			local y=inset
-			local function row(first,count,height)
-				local deduction=(gap*(count-1)+2*inset)/count
-				local rowHeight=height
-				for i=0,count-1 do
-					local item=cards[first+i]
-					local itemH=height+(extras[item] or 0)
-					item.Position=UDim2.new(i/count,inset+i*(gap-deduction),0,y)
-					item.Size=UDim2.new(1/count,-deduction,0,itemH)
-					rowHeight=math.max(rowHeight,itemH)
-				end
-				y+=rowHeight+gap
+			for i=1,2 do
+				position(cards[i],(i-1)%quickColumns,quickColumns,y,heights[cards[i]])
+				if i%quickColumns==0 or i==2 then y+=generalH+gap end
 			end
-			for i=1,3,topColumns do row(i,math.min(topColumns,4-i),generalH) end
-			local nameH=effectH+(touch and 48 or 40)
-			if columns==1 then
-				for i=4,10 do row(i,1,i==7 and nameH or effectH) end
-				row(11,1,radarH); row(12,1,effectH)
-			elseif columns==3 then
-				row(4,3,effectH); row(7,3,nameH); row(10,3,math.max(effectH,radarH))
-			else
-				row(4,2,effectH); row(6,2,nameH); row(8,2,effectH); row(10,2,math.max(effectH,radarH)); row(12,1,effectH)
+			-- Independent columns: no row is stretched by a taller card.
+			local columnY={}
+			for i=1,columns do columnY[i]=y end
+			for _,index in ipairs({4,5,6,3,7,8,9,10,11,12}) do
+				local col=1
+				for i=2,columns do if columnY[i]<columnY[col] then col=i end end
+				local item=cards[index]
+				position(item,col-1,columns,columnY[col],heights[item])
+				columnY[col]+=heights[item]+gap
 			end
+			y=math.max(table.unpack(columnY))
+			local paired=columns>1
+			settingA.Position=UDim2.fromOffset(0,settingsTop)
+			settingA.Size=UDim2.new(paired and 0.5 or 1,0,0,settingH)
+			settingB.Position=paired and UDim2.new(0.5,0,0,settingsTop) or UDim2.fromOffset(0,settingsTop+settingH+4)
+			settingB.Size=UDim2.new(paired and 0.5 or 1,0,0,settingH)
+			local settingsH=settingsTop+settingH*(paired and 1 or 2)+(paired and 0 or 4)+8
 			settingsCard.Position=UDim2.fromOffset(inset,y)
 			settingsCard.Size=UDim2.new(1,-2*inset,0,settingsH)
-			y+=settingsH+gap
-			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
+			panel.Size=UDim2.new(1,-2,0,y+settingsH+inset)
 		end
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 		layout()
