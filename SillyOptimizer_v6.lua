@@ -23512,7 +23512,7 @@ G.onFirstVisit("murder", function()
 	G.spawn(function()
 		while not Destroyed do
 			local espOn=(state.murder and state.murder.enabled) or (state.sheriff and state.sheriff.enabled) or (state.survivors and state.survivors.enabled) or (state.hero and state.hero.enabled)
-			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
+			if sheriffState.shootMurder==true or sheriffState.silentAim==true or sheriffState.silentKnife==true or sheriffState.flingMurder==true or sheriffState.flingSheriff==true or sheriffState.flingHero==true or espOn then pcall(refreshShotData) end
 			task.wait(0.75)
 		end
 	end)
@@ -23997,19 +23997,25 @@ G.onFirstVisit("murder", function()
 		if Destroyed or typeof(inst)~="Instance" then return nil end
 		if shotUtil.directShots and shotUtil.directShots[coroutine.running()] then return nil end
 		local char=LocalPlayer.Character
-		-- Diagnóstico voluntário: registra somente chamadas de lançamento, sem alterar argumentos.
-		if silentHook.knifeEnabled and (silentHook.knifeSamples or 0)<6 then
+		-- Contrato observado no diagnóstico v4 (PC): Knife.Events.KnifeThrown, dois CFrames.
+		-- Não tocar em outros eventos, na origem do arremesso ou no projétil local.
+		if silentHook.knifeEnabled and method=="FireServer" and inst.Name=="KnifeThrown" and inst:IsA("RemoteEvent") then
 			local knife=char and char:FindFirstChild("Knife")
-			if knife and knife:IsA("Tool") and (inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction")) and (inst:IsDescendantOf(knife) or inst.Name:lower():find("throw",1,true)) then
-				local values=table.pack(...); local fields={}
-				for i=1,math.min(values.n,8) do
-					local t=typeof(values[i]); local value=(t=="CFrame" or t=="Vector3" or t=="number" or t=="boolean") and ("="..tostring(values[i])) or ""
-					fields[i]=t..value
-				end
-				silentHook.knifeSamples=(silentHook.knifeSamples or 0)+1
-				print("[SillyHub / Knife Trace "..silentHook.knifeSamples.."] "..method.." "..inst:GetFullName().." ["..values.n.."] "..table.concat(fields," | "))
-				return nil
+			local events=knife and knife:IsA("Tool") and knife:FindFirstChild("Events")
+			if not events or events:FindFirstChild("KnifeThrown")~=inst then return nil end
+			local args=table.pack(...)
+			if args.n~=2 or typeof(args[1])~="CFrame" or typeof(args[2])~="CFrame" then return nil end
+			local root=silentHook.getKnifeRoot and silentHook.getKnifeRoot()
+			if not (root and root.Parent) then return nil end
+			local pos=root.Position
+			local length=(pos-args[1].Position).Magnitude
+			if not (length>=0.5 and length<math.huge) then return nil end
+			args[2]=CFrame.new(pos)
+			if not silentHook.knifeReported then
+				silentHook.knifeReported=true
+				print("[SillyHub / Silent Aim Knife] Contrato reconhecido; destino ajustado (acerto não confirmado).")
 			end
+			return args
 		end
 		if not silentHook.enabled then return nil end
 		local tool=char and char:FindFirstChild(sheriffToolName)
@@ -24193,17 +24199,38 @@ G.onFirstVisit("murder", function()
 			return card,function(v) sheriffState[key]=v==true; sw.Set(v==true,true); paint(v==true) end
 		end
 
-		-- Scanner não registra argumentos de arremesso. Não modificar um contrato desconhecido.
-		sheriffState.silentKnife=false
-		toggleCard(2*(cardH+gap)+shootExtra,cardH,"Silent Aim Knife · diagnóstico","Registra até 6 chamadas no F9. A trajetória nativa fica intacta.","silentKnife",function(v)
-			if v then
-				if not installSilentHook("knife") then
-					pcall(toast,"Diagnóstico de faca: hook indisponível; lançamento nativo preservado.",C.Warn)
-					return false
+		-- Seleção por distância; ignora personagens mortos e o Murder.
+		silentHook.getKnifeRoot=function()
+			if Destroyed then return nil end
+			local myChar=LocalPlayer.Character
+			local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+			local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+			if not (myRoot and myHum and myHum.Health>0) then return nil end
+			local best,bestDist
+			for _,plr in ipairs(Players:GetPlayers()) do
+				if plr~=LocalPlayer then
+					local c=plr.Character
+					local h=c and c:FindFirstChildOfClass("Humanoid")
+					local root=c and c:FindFirstChild("HumanoidRootPart")
+					local info=shotUtil.data[plr.Name]
+					local excluded=info and (info.Dead==true or info.Killed==true or info.Role=="Murderer")
+					if h and h.Health>0 and root and not excluded and not hasToolNamed(plr,"Knife") then
+						local dist=(root.Position-myRoot.Position).Magnitude
+						if dist>=0.5 and dist<math.huge and (not bestDist or dist<bestDist) then best,bestDist=root,dist end
+					end
 				end
-				silentHook.knifeSamples=0
-				pcall(toast,"Diagnóstico de faca: lance normalmente e confira Knife Trace no F9.",C.Sub)
 			end
+			return best
+		end
+		-- A opção de diagnóstico anterior não deve ativar automaticamente a alteração de mira.
+		sheriffState.silentKnife=false
+		toggleCard(2*(cardH+gap)+shootExtra,cardH,"Silent Aim Knife","Tenta direcionar o arremesso ao jogador vivo mais próximo.","silentKnife",function(v)
+			if v and not installSilentHook("knife") then
+				pcall(toast,"Silent Aim Knife: hook indisponível; lançamento nativo preservado.",C.Warn)
+				silentHook.knifeEnabled=false
+				return false
+			end
+			silentHook.knifeReported=false
 			silentHook.knifeEnabled=v
 		end)
 
@@ -26357,7 +26384,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF3"
+local BUILD_ID = "2026-12-09-HF4"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
