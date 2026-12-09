@@ -17224,6 +17224,7 @@ Ext.run(function()
 	-- Área fixa, independente do corpo rolável de Visual/Movement/Câmera.
 	-- Assim nenhum gesto dentro das listas desloca o preview ou os botões.
 	local skinTop = G.universalBodyY
+	local skinHeight = G.WIN_H - skinTop - 14
 	local skinBody = make("Frame", {
 		Name="SkinViewport", Position=UDim2.fromOffset(20,skinTop),
 		Size=UDim2.new(1,-40,1,-skinTop-14), BackgroundTransparency=1,
