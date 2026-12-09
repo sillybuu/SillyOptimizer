@@ -6566,7 +6566,7 @@ end
 
 Ext.experimentalEnabled = false
 function Ext.experimentalVisible(opt)
-	return not opt.experimental or Ext.experimentalEnabled == true
+	return opt == nil or not opt.experimental or Ext.experimentalEnabled == true
 end
 local function setOptions(map)
 	local toScan = {}
@@ -27567,7 +27567,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF9"
+local BUILD_ID = "2026-12-09-HF10"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
