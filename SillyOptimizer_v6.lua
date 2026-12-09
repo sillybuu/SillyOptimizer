@@ -18649,7 +18649,7 @@ function G.mm2PredictionValue(value,default,minimum,maximum)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,shootPrediction=false,shootPredictionAmount=100,shootPredictionExtra=35,shootPredictionOwn=0,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
+	local out={shootMurder=false,shootPrediction=false,shootPredictionAmount=100,shootPredictionExtra=35,shootPredictionOwn=0,shootPredictionPing=100,shootPredictionVertical=100,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
 	if type(source)~="table" then return out end
 	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,60) end
 	if type(source.farmMode)=="string" and ({Tween=true,Walk=true,Glide=true,["Instant TP"]=true,["Void TP"]=true})[source.farmMode] then out.farmMode=source.farmMode end
@@ -18663,8 +18663,10 @@ function G.mm2SheriffPreferences(source)
 	out.shootBind=G.mm2ShootBind(source.shootBind)
 	out.shootPrediction=source.shootPrediction==true
 	out.shootPredictionAmount=G.mm2PredictionValue(source.shootPredictionAmount,100,0,200)
-	out.shootPredictionExtra=G.mm2PredictionValue(source.shootPredictionExtra,35,-50,150)
+	out.shootPredictionExtra=G.mm2PredictionValue(source.shootPredictionExtra,35,-100,250)
 	out.shootPredictionOwn=G.mm2PredictionValue(source.shootPredictionOwn,0,0,100)
+	out.shootPredictionPing=G.mm2PredictionValue(source.shootPredictionPing,100,0,200)
+	out.shootPredictionVertical=G.mm2PredictionValue(source.shootPredictionVertical,100,0,200)
 	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
 	local x=pos and tonumber(pos.x) or nil
 	local y=pos and tonumber(pos.y) or nil
@@ -18706,8 +18708,10 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			shootMurder = Ext.mm2Sheriff.shootMurder == true,
 			shootPrediction = Ext.mm2Sheriff.shootPrediction == true,
 			shootPredictionAmount = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionAmount,100,0,200),
-			shootPredictionExtra = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionExtra,35,-50,150),
+			shootPredictionExtra = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionExtra,35,-100,250),
 			shootPredictionOwn = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionOwn,0,0,100),
+			shootPredictionPing = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionPing,100,0,200),
+			shootPredictionVertical = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionVertical,100,0,200),
 			silentAim = Ext.mm2Sheriff.silentAim == true,
 			silentKnife = Ext.mm2Sheriff.silentKnife == true,
 			autoGetGun = Ext.mm2Sheriff.autoGetGun == true,
@@ -23454,8 +23458,10 @@ G.onFirstVisit("murder", function()
 	local sheriffState = Ext.mm2Sheriff or {shootMurder=false,silentAim=false,silentKnife=false,autoFarm=false,touchFling=false,farmSpeed=16,farmReset=false,buttonPos=nil}
 	sheriffState.shootBind=G.mm2ShootBind(sheriffState.shootBind)
 	sheriffState.shootPredictionAmount=G.mm2PredictionValue(sheriffState.shootPredictionAmount,100,0,200)
-	sheriffState.shootPredictionExtra=G.mm2PredictionValue(sheriffState.shootPredictionExtra,35,-50,150)
+	sheriffState.shootPredictionExtra=G.mm2PredictionValue(sheriffState.shootPredictionExtra,35,-100,250)
 	sheriffState.shootPredictionOwn=G.mm2PredictionValue(sheriffState.shootPredictionOwn,0,0,100)
+	sheriffState.shootPredictionPing=G.mm2PredictionValue(sheriffState.shootPredictionPing,100,0,200)
+	sheriffState.shootPredictionVertical=G.mm2PredictionValue(sheriffState.shootPredictionVertical,100,0,200)
 	if type(sheriffState.buttonPos)~="table" then sheriffState.buttonPos=nil end
 	Ext.mm2Sheriff = sheriffState
 	body.Active=true
@@ -23572,41 +23578,55 @@ G.onFirstVisit("murder", function()
 			local raw=cap(part.AssemblyLinearVelocity,150)
 			local ground=hum and hum.FloorMaterial~=Enum.Material.Air or false
 			local dt=last and now-last.t or 0
-			if not last or last.part~=part or dt>0.25 then
-				return {part=part,p=p,v=raw,raw=raw,a=ZERO,t=now,ground=ground,observed=p,observedAt=now}
+			local function fresh()
+				return {part=part,p=p,v=raw,raw=raw,a=ZERO,t=now,ground=ground,observed=p,observedAt=now,interval=0,confidence=0}
 			end
-			if dt<0.012 then return last end
+			if not last or last.part~=part or dt>0.25 or dt<0 then return fresh() end
+			if dt<0.004 then
+				if (raw-last.raw).Magnitude>0.5 then last.v=raw; last.a=ZERO; last.confidence=0 end
+				last.p=p; last.raw=raw; last.ground=ground
+				return last
+			end
 			local dx=p-last.observed
 			local observedDt=now-last.observedAt
-			if dx.Magnitude>math.max(12,observedDt*150) then
-				return {part=part,p=p,v=raw,raw=raw,a=ZERO,t=now,ground=ground,observed=p,observedAt=now}
-			end
+			if dx.Magnitude>math.max(10,observedDt*150) then return fresh() end
 			local v=raw
-			local newXZ=horizontal(raw)
-			if dx.Magnitude>0.025 and observedDt>=0.012 then
+			local rawXZ=horizontal(raw)
+			if dx.Magnitude>0.02 and observedDt>=0.004 then
 				local observedV=cap(dx/observedDt,150)
 				local observedXZ=horizontal(observedV)
-				if newXZ.Magnitude<0.35 and observedXZ.Magnitude>0.8 and horizontal(last.raw).Magnitude<0.35 then
-					v=Vector3.new(observedXZ.X,raw.Y,observedXZ.Z)
-				elseif newXZ.Magnitude>0.35 and observedXZ.Magnitude>0.35 and newXZ:Dot(observedXZ)>0 and (newXZ-observedXZ).Magnitude<6 then
-					local combined=newXZ:Lerp(observedXZ,0.15)
+				last.interval=last.interval>0 and last.interval*0.8+observedDt*0.2 or observedDt
+				if rawXZ.Magnitude<0.35 and observedXZ.Magnitude>0.8 and horizontal(last.raw).Magnitude<0.35 then
+					local oldObserved=last.observedV and horizontal(last.observedV)
+					if oldObserved and oldObserved.Magnitude>0.8 and oldObserved:Dot(observedXZ)>oldObserved.Magnitude*observedXZ.Magnitude*0.8 then
+						v=Vector3.new(observedXZ.X,raw.Y,observedXZ.Z)
+					end
+				elseif rawXZ.Magnitude>0.35 and observedXZ.Magnitude>0.35 and rawXZ:Dot(observedXZ)>0 and (rawXZ-observedXZ).Magnitude<5 then
+					local combined=rawXZ:Lerp(observedXZ,0.12)
 					v=Vector3.new(combined.X,raw.Y,combined.Z)
 				end
-				last.observed=p; last.observedAt=now
-			elseif observedDt>0.25 then
-				last.observed=p; last.observedAt=now
+				-- Usa o deslocamento vertical apenas quando duas observações concordam.
+				-- Não confunde o ápice de um pulo com uma velocidade antiga de subida.
+				if math.abs(raw.Y)<0.5 and math.abs(last.raw.Y)<0.5 and last.observedV and math.abs(observedV.Y)>2 and observedV.Y*last.observedV.Y>0 and math.abs(observedV.Y-last.observedV.Y)<12 then
+					v=Vector3.new(v.X,observedV.Y,v.Z)
+				end
+				last.observedV=observedV; last.observed=p; last.observedAt=now
+			elseif observedDt>0.12 then
+				last.observed=p; last.observedAt=now; last.observedV=nil; last.interval=0
 			end
 			local oldXZ,xz=horizontal(last.v),horizontal(v)
 			local oldSpeed,speed=oldXZ.Magnitude,xz.Magnitude
-			local stop=speed<0.35
-			local turn=oldSpeed>0.8 and speed>0.8 and oldXZ:Dot(xz)<oldSpeed*speed*0.65
+			local turn=oldSpeed>0.8 and speed>0.8 and oldXZ:Dot(xz)<oldSpeed*speed*0.8
 			local a=ZERO
-			if not stop and not turn then
-				local derivative=cap((xz-oldXZ)/dt,90)
+			if speed<0.35 or turn or oldSpeed<0.35 then
+				last.confidence=0
+			else
+				last.confidence=math.min(1,last.confidence+dt*12)
+				local derivative=cap((xz-oldXZ)/dt,80)
 				local oldA=horizontal(last.a)
 				if oldA:Dot(derivative)<0 then oldA=ZERO end
-				a=oldA:Lerp(derivative,1-math.exp(-24*dt))
-				if (xz-oldXZ).Magnitude<0.05 then a=a*math.exp(-16*dt) end
+				a=oldA:Lerp(derivative,1-math.exp(-22*dt))
+				if (xz-oldXZ).Magnitude<0.05 then a=a*math.exp(-20*dt) end
 			end
 			last.p=p; last.v=v; last.raw=raw; last.a=a; last.t=now; last.ground=ground
 			return last
@@ -23630,7 +23650,9 @@ G.onFirstVisit("murder", function()
 		local function step()
 			if Destroyed then return end
 			local now=os.clock()
-			if now-P.clock<1/30 then return end
+			local elapsed=now-P.clock
+			if elapsed<1/60-0.001 then return end
+			if elapsed<0.15 then P.frame=P.frame and P.frame*0.85+elapsed*0.15 or elapsed end
 			P.clock=now
 			if now>=P.nextTarget or not (P.root and P.root.Parent) then
 				P.root,P.mchar=findMurderer()
@@ -23644,7 +23666,7 @@ G.onFirstVisit("murder", function()
 				P.connection:Disconnect(); Connections[P.connection]=nil; P.connection=nil
 			end
 			P.target=nil; P.own=nil; P.root=nil; P.mchar=nil; P.clock=0; P.nextTarget=0; P.nextPing=0
-			P.rtt=nil; P.rawPing=nil; P.jitter=nil
+			P.rtt=nil; P.rawPing=nil; P.jitter=nil; P.frame=nil
 		end
 		function shotUtil.syncPrediction()
 			local enabled=not Destroyed and sheriffState.shootMurder==true and sheriffState.shootPrediction==true and sheriffState.shootPredictionAmount>0
@@ -23652,15 +23674,31 @@ G.onFirstVisit("murder", function()
 				P.connection=track(RunService.Heartbeat:Connect(step)); step()
 			elseif not enabled and P.connection then shotUtil.stopPrediction() end
 		end
-		local function displacement(m,t,gravity)
-			if not m or t<=0 then return ZERO end
+		local function displacement(m,t,verticalTime,gravity,grounded)
+			if not m then return ZERO end
 			local h=horizontal(m.v)
-			local d=h*t+horizontal(m.a)*(0.5*t*t)
-			if h.Magnitude<0.35 or d:Dot(h)<0 then d=ZERO end
-			local dy=m.v.Y*t
-			if m.ground and math.abs(m.v.Y)<2 then dy=0
-			elseif not m.ground then dy=dy-0.5*gravity*t*t end
+			local acceleration=horizontal(m.a)*m.confidence
+			local speed=h.Magnitude
+			-- Se a frenagem extrapolada cruza zero, integra somente até a parada.
+			local horizontalTime=t
+			if speed>0.35 then
+				local braking=acceleration:Dot(h)/speed
+				if braking<0 then horizontalTime=math.min(t,speed/(-braking)) end
+			end
+			local d=h*horizontalTime+acceleration*(0.5*horizontalTime*horizontalTime)
+			if speed<0.35 or d:Dot(h)<0 then d=ZERO end
+			local dy=m.v.Y*verticalTime
+			if grounded and math.abs(m.v.Y)<2 then dy=0
+			elseif not grounded then dy=dy-0.5*gravity*verticalTime*verticalTime end
 			return Vector3.new(d.X,dy,d.Z)
+		end
+		local function clearance(root,hum,model)
+			local h=root.Size.Y*0.5+(hum and hum.HipHeight or 2)
+			if hum and hum.RigType==Enum.HumanoidRigType.R6 then
+				local leg=model:FindFirstChild("Left Leg") or model:FindFirstChild("Right Leg")
+				h=h+(leg and leg.Size.Y or 2)
+			end
+			return math.clamp(h,0.5,12)
 		end
 		function shotUtil.predict(root,mchar,char,pos)
 			local strength=sheriffState.shootPredictionAmount/100
@@ -23668,47 +23706,42 @@ G.onFirstVisit("murder", function()
 			local now=os.clock()
 			sampleBoth(root,mchar,char,now)
 			ping(now,now>=P.nextPing)
-			local rtt=math.max(P.rawPing or 0.06,P.rtt or 0.06)
-			local horizon=math.clamp((rtt+sheriffState.shootPredictionExtra/1000+math.min(P.jitter or 0,0.08)*0.5)*strength,0,0.40)
-			local ownHorizon=math.clamp(rtt*0.5*strength,0,0.20)
+			local latency=(P.rawPing or P.rtt or 0.06)*0.7+(P.rtt or P.rawPing or 0.06)*0.3
+			local motion=P.target
+			if not motion then return pos end
+			local replicationAge=0
+			if motion.v.Magnitude>1 then
+				replicationAge=math.clamp(now-motion.observedAt,0,0.045)
+			end
+			local frameAllowance=math.clamp((P.frame or 1/60)*0.5,0,0.025)
+			local horizon=math.clamp((latency*sheriffState.shootPredictionPing/100+sheriffState.shootPredictionExtra/1000+math.min(P.jitter or 0,0.06)*0.5+replicationAge+frameAllowance)*strength,0,0.40)
+			local verticalTime=math.clamp(horizon*sheriffState.shootPredictionVertical/100,0,0.40)
 			local gravity=math.clamp(Workspace.Gravity,0,300)
-			local d=displacement(P.target,horizon,gravity)
-			if d.Y<0 and P.target and not P.target.ground then
-				local params=RaycastParams.new()
-				params.FilterType=Enum.RaycastFilterType.Exclude
-				params.FilterDescendantsInstances={mchar,char}
-				params.RespectCanCollide=true
-				local hip=mchar and mchar:FindFirstChildOfClass("Humanoid")
-				local clearance=root.Size.Y*0.5+(hip and hip.HipHeight or 2)
-				local floor=Workspace:Raycast(pos,Vector3.new(0,d.Y-clearance-0.5,0),params)
-				if floor and floor.Normal.Y>0.45 then
-					d=Vector3.new(d.X,math.max(d.Y,math.min(0,floor.Position.Y+clearance-pos.Y)),d.Z)
+			local hum=mchar:FindFirstChildOfClass("Humanoid")
+			local height=clearance(root,hum,mchar)
+			local params=RaycastParams.new()
+			params.FilterType=Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances={mchar,char}
+			params.RespectCanCollide=true
+			local floor=Workspace:Raycast(pos,Vector3.new(0,-height-0.35,0),params)
+			local grounded=math.abs(motion.v.Y)<2 and ((floor~=nil and floor.Normal.Y>0.45 and pos.Y-floor.Position.Y<=height+0.35) or (floor==nil and motion.ground))
+			local d=displacement(motion,horizon,verticalTime,gravity,grounded)
+			if d.Y<0 and not grounded then
+				-- Testa o piso no ponto futuro, não sob a posição antiga.
+				local nextXZ=pos+Vector3.new(d.X,0,d.Z)
+				local landing=Workspace:Raycast(nextXZ,Vector3.new(0,d.Y-height-0.35,0),params)
+				if landing and landing.Normal.Y>0.45 then
+					d=Vector3.new(d.X,math.max(d.Y,math.min(0,landing.Position.Y+height-pos.Y)),d.Z)
 				end
 			end
 			local ownWeight=sheriffState.shootPredictionOwn/100
-			if ownWeight>0 then d=d-displacement(P.own,ownHorizon,gravity)*ownWeight end
+			-- O destino é absoluto no mundo; compensação do movimento local é opcional.
+			if ownWeight>0 and P.own then
+				local ownTime=math.clamp(latency*0.5*strength,0,0.20)
+				d=d-displacement(P.own,ownTime,ownTime,gravity,P.own.ground)*ownWeight
+			end
 			return pos+cap(d,24)
 		end
-	end
-	local function hasLineOfSight(origin,targetPos,tchar,mychar)
-		local ignore={mychar}
-		local params=RaycastParams.new()
-		params.FilterType=Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances=ignore
-		for _=1,10 do
-			local res=Workspace:Raycast(origin,targetPos-origin,params)
-			if not res then return true end
-			local inst=res.Instance
-			if inst:IsDescendantOf(tchar) then return true end
-			if inst.CanCollide==false or inst.Transparency>=0.95 then
-				table.insert(ignore,inst)
-				params.FilterDescendantsInstances=ignore
-				origin=res.Position
-			else
-				return false
-			end
-		end
-		return false
 	end
 	local function shootReport(message)
 		if Destroyed then return end
@@ -23746,10 +23779,9 @@ G.onFirstVisit("murder", function()
 			local head=char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 			if not head or (pos-head.Position).Magnitude<0.5 then return end
 			if not tool.Enabled then shootReport("Gun indisponível."); return end
-			if not hasLineOfSight(head.Position,pos,mchar,char) then shootReport("sem linha de visão até o Murder."); return end
 			if sheriffState.shootPrediction==true then
 				local predicted=shotUtil.predict(root,mchar,char,pos)
-				if (predicted-head.Position).Magnitude>=0.5 and hasLineOfSight(head.Position,predicted,mchar,char) then pos=predicted end
+				if (predicted-head.Position).Magnitude>=0.5 then pos=predicted end
 			end
 			-- Evita que o hook de tiro manual sobrescreva a previsão do disparo do hub.
 			shotUtil.directShots=shotUtil.directShots or setmetatable({},{__mode="k"})
@@ -24035,7 +24067,7 @@ G.onFirstVisit("murder", function()
 		cards[i]={frame=frame,fillHolder=fillHolder,outlineHolder=outlineHolder}
 	end
 
-	local shootExtra=(touch and 0 or 38)+42+3*(touch and 84 or 68)
+	local shootExtra=(touch and 0 or 38)+42+5*(touch and 84 or 68)
 	do
 		local baseH=touch and 96 or 84
 		local card,edge=Ext.card(sheriffPanel,1,baseH+shootExtra)
@@ -24119,7 +24151,7 @@ G.onFirstVisit("murder", function()
 		predictionSwitch.frame.Position=UDim2.new(1,-6,0.5,0)
 		local sliderH=touch and 84 or 68
 		local sliders={}
-		for i,spec in ipairs({{"shootPredictionAmount","Prediction (%)",0,200,5},{"shootPredictionExtra","Ajuste de latência (ms)",-50,150,5},{"shootPredictionOwn","Movimento próprio (%)",0,100,5}}) do
+		for i,spec in ipairs({{"shootPredictionAmount","Prediction (%)",0,200,5},{"shootPredictionPing","Peso do ping (%)",0,200,5},{"shootPredictionExtra","Ajuste de latência (ms)",-100,250,5},{"shootPredictionVertical","Prediction vertical (%)",0,200,5},{"shootPredictionOwn","Movimento próprio (%)",0,100,5}}) do
 			local key,label,minimum,maximum,step=table.unpack(spec)
 			local holder=make("Frame",{Name="ShootPredictionSlider"..i,Position=UDim2.fromOffset(14,baseH+(touch and 0 or 38)+42+(i-1)*sliderH),Size=UDim2.new(1,-28,0,sliderH),BackgroundTransparency=1,Parent=card})
 			local api=Ext.slider(holder,{label=label,min=minimum,max=maximum,step=step,value=sheriffState[key],scroller=body,stableActiveColor=true,onChange=function(v)
@@ -25672,7 +25704,7 @@ G.onFirstVisit("murder", function()
 						prediction.Size=UDim2.new(1,-28,0,36)
 						h+=42
 						local sliderH=touch and 84 or 68
-						for i=1,3 do
+						for i=1,5 do
 							local holder=c:FindFirstChild("ShootPredictionSlider"..i)
 							if holder then holder.Position=UDim2.fromOffset(14,h); holder.Size=UDim2.new(1,-28,0,sliderH); h+=sliderH end
 						end
@@ -26587,7 +26619,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF5"
+local BUILD_ID = "2026-12-09-HF6"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
