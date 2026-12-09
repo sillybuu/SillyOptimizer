@@ -402,6 +402,12 @@ end
 
 -- tradução: o texto em português é a chave; sem tradução, fica em português
 local EN = { -- EN_DICT
+	["Espessura (px)"]="Thickness (px)",
+	["Tamanho do texto (px)"]="Text size (px)",
+	["Configurações ESP"]="ESP settings",
+	["Limite de distância (0 = ilimitado)"]="Distance limit (0 = unlimited)",
+	["Frequência (Hz, 0 = padrão)"]="Frequency (Hz, 0 = default)",
+	["Visualiza os volumes das partes do personagem"]="Shows character body part volumes",
 	["Salva preferências automaticamente; recursos iniciam desligados."]="Automatically saves preferences; features start off.",
 	["Salvamento automático sempre ativo"]="Automatic saving is always on",
 	["PREFERÊNCIA DE PRESET PARA ESTE JOGO"]="PRESET PREFERENCE FOR THIS GAME",
@@ -508,6 +514,13 @@ local EN = { -- EN_DICT
 	["Novo controle deslizante preciso: arraste, ajuste fino puxando para longe da barra, botões - e + e campo numérico"] = "New precise slider: drag, fine-tune by pulling away from the bar, - and + buttons and a number field",
 	["Novos ícones de movimento, voo, pulo e NoClip"] = "New movement, flight, jump and NoClip icons",
 	["VELOCIDADE"] = "SPEED",
+	["FÍSICA"] = "PHYSICS",
+	["Ajusta a força do pulo do personagem"] = "Adjusts the character's jump power",
+	["Ajusta a gravidade local do mundo"] = "Adjusts local world gravity",
+	["Ajusta a altura do personagem em relação ao chão"] = "Adjusts character height above the ground",
+	["Força do pulo"] = "Jump power",
+	["Gravidade"] = "Gravity",
+	["Altura do personagem"] = "Hip height",
 	["VOO"] = "FLIGHT",
 	["OUTROS"] = "OTHER",
 	["Quantia de boost"] = "Boost amount",
@@ -1428,7 +1441,7 @@ local Ext = {
 	hidden = {},
 	fov = 90,
 	SHOT_HIDES = { 3, 5, 10 },
-	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, nBackground = 0, radarSize = 2, radarOpacity = 3, radarX = 1, radarY = 0.075 },
+	hl = { palette = 1, oPalette = 0, fPalette = 0, bPalette = 0, nPalette = 0, lPalette = 0, oColor = 1, oAlpha = 10, fColor = 1, fAlpha = 4, bColor = 1, bAlpha = 10, nColor = 5, nAlpha = 10, lColor = 1, lAlpha = 10, dColor = 5, dAlpha = 10, dPalette = 0, sColor = 5, sAlpha = 10, sPalette = 0, nBackground = 0, radarSize = 2, radarOpacity = 3, radarX = 1, radarY = 0.075, boxMode = 0, healthText = 0, boxThickness = 1.5, skeletonThickness = Env.touch and 2.5 or 2, healthThickness = 10, lineThickness = 2, nameSize = Env.touch and 18 or 17, distanceSize = Env.touch and 16 or 15, maxDistance = 0, updateHz = 0, hColor = 5, hAlpha = 6, hPalette = 0 },
 	pings = {},
 	gameName = "",
 	sessionStart = os.clock(),
@@ -4249,7 +4262,30 @@ Ext.run(function()
 		return Ext.hlPaletteIndex(key) == 2 and VIVID_COLORS or HL_COLORS
 	end
 	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
-	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot" }
+	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot", "hitbox" }
+	local limits = {
+		boxMode={0,1,0}, healthText={0,1,0}, boxThickness={0.5,8,1.5},
+		skeletonThickness={0.5,8,Env.touch and 2.5 or 2}, healthThickness={6,24,10},
+		lineThickness={0.5,8,2}, nameSize={10,32,Env.touch and 18 or 17},
+		distanceSize={10,32,Env.touch and 16 or 15}, maxDistance={0,5000,0}, updateHz={0,120,0},
+		hColor={1,8,5}, hAlpha={1,10,6}, hPalette={0,2,0},
+	}
+	function Ext.espSetting(key)
+		local rule=limits[key]
+		local v=Ext.hl[key]
+		if not rule then return v end
+		if type(v)~="number" or v~=v or math.abs(v)==math.huge then v=rule[3] end
+		local step=(key=="boxThickness" or key=="skeletonThickness" or key=="lineThickness") and 0.5
+			or (key=="maxDistance" and 50 or (key=="updateHz" and 5 or 1))
+		return math.clamp(math.floor(v/step+0.5)*step,rule[1],rule[2])
+	end
+	function Ext.validateEspSettings()
+		for key in pairs(limits) do Ext.hl[key]=Ext.espSetting(key) end
+	end
+	function ESP.inRange(root,camPos)
+		local limit=Ext.espSetting("maxDistance")
+		return limit==0 or (root~=nil and camPos~=nil and (root.Position-camPos).Magnitude<=limit)
+	end
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
 	local HEALTH_LOW, HEALTH_HIGH = rgb(235,73,83), rgb(89,214,139)
 
@@ -4269,7 +4305,7 @@ Ext.run(function()
 	end
 	local function espAny()
 		return Active.vis_outline or Active.vis_highlight or Active.vis_box or Active.vis_name or Active.vis_lines
-			or Active.vis_health or Active.vis_skeleton or Active.vis_distance or Active.vis_radar
+			or Active.vis_health or Active.vis_skeleton or Active.vis_distance or Active.vis_radar or Active.vis_hitbox
 	end
 	local function drop(it, k)
 		if it[k] then
@@ -4296,6 +4332,10 @@ Ext.run(function()
 	end
 	function ESP.tagStyle(it)
 		local y=0
+		it.label.TextSize=Ext.espSetting("nameSize")
+		it.label.Size=UDim2.fromOffset(0,it.label.TextSize+6)
+		it.distance.TextSize=Ext.espSetting("distanceSize")
+		it.distance.Size=UDim2.fromOffset(0,it.distance.TextSize+6)
 		for _,entry in ipairs({{it.label,Active.vis_name,"n"},{it.distance,Active.vis_distance,"d"}}) do
 			local label,on,key=entry[1],entry[2],entry[3]
 			label.Visible=on==true
@@ -4309,9 +4349,16 @@ Ext.run(function()
 			end
 		end
 		it.health.Visible=Active.vis_health==true
+		it.healthText.Visible=Active.vis_health==true and Ext.espSetting("healthText")==1
 		if Active.vis_health then
+			local height=Ext.espSetting("healthThickness")
+			it.health.Size=UDim2.fromOffset(92,height)
 			it.health.Position=UDim2.new(0.5,0,0,y+1)
-			y+=14
+			y+=height+4
+			if it.healthText.Visible then
+				it.healthText.Position=UDim2.new(0.5,0,0,y)
+				y+=it.healthText.Size.Y.Offset+2
+			end
 		end
 		it.tag.Size=UDim2.fromOffset(320,math.max(y,1))
 	end
@@ -4408,12 +4455,68 @@ Ext.run(function()
 		end
 		for _,line in ipairs(it.boneLines) do line.BackgroundColor3=espCol("s"); line.BackgroundTransparency=espTr("s") end
 	end
+	function ESP.dropHitbox(it)
+		if it.hitAdd then it.hitAdd:Disconnect(); it.hitAdd=nil end
+		if it.hitRemove then it.hitRemove:Disconnect(); it.hitRemove=nil end
+		drop(it,"hitbox")
+		it.hitParts=nil; it.hitChar=nil
+	end
+	function ESP.hitboxSync(it,char,root)
+		if not (root and Active.vis_hitbox) then ESP.dropHitbox(it); return end
+		if it.hitChar~=char or not (it.hitbox and it.hitbox.Parent) then
+			ESP.dropHitbox(it)
+			it.hitChar=char
+			it.hitbox=make("Folder",{Name="SillyHitbox",Parent=char})
+			it.hitbox:SetAttribute("SillyFx",true)
+			it.hitParts={}
+			local function add(part)
+				if not part:IsA("BasePart") or it.hitParts[part] then return end
+				local adorn=make("BoxHandleAdornment",{Name="Hitbox",Adornee=part,Size=part.Size,AlwaysOnTop=true,ZIndex=1,Color3=espCol("h"),Transparency=espTr("h"),Visible=false,Parent=it.hitbox})
+				it.hitParts[part]=adorn
+			end
+			it.hitAdd=char.ChildAdded:Connect(add)
+			it.hitRemove=char.ChildRemoved:Connect(function(part)
+				local adorn=it.hitParts[part]
+				if adorn then adorn:Destroy(); it.hitParts[part]=nil end
+			end)
+			for _,part in ipairs(char:GetChildren()) do add(part) end
+		end
+		local color,alpha=espCol("h"),espTr("h")
+		for _,adorn in pairs(it.hitParts) do adorn.Color3=color; adorn.Transparency=alpha end
+	end
+	function ESP.cornerStyle(it)
+		local cornerMode=Ext.espSetting("boxMode")==1
+		it.boxStroke.Enabled=not cornerMode
+		it.boxStroke.Thickness=Ext.espSetting("boxThickness")
+		if cornerMode and not it.boxCorners then
+			it.boxCorners={}
+			for i=1,8 do
+				it.boxCorners[i]=make("Frame",{Name="Corner",BorderSizePixel=0,Parent=it.box})
+			end
+		end
+		if it.boxCorners then
+			local thickness=Ext.espSetting("boxThickness")
+			for i,line in ipairs(it.boxCorners) do
+				local cornerIndex=math.floor((i-1)/2)
+				local right=cornerIndex%2==1
+				local bottom=cornerIndex>=2
+				local horizontal=i%2==1
+				line.AnchorPoint=Vector2.new(right and 1 or 0,bottom and 1 or 0)
+				line.Position=UDim2.fromScale(right and 1 or 0,bottom and 1 or 0)
+				line.Size=horizontal and UDim2.new(0.25,0,0,thickness) or UDim2.new(0,thickness,0.25,0)
+				line.BackgroundColor3=espCol("b"); line.BackgroundTransparency=espTr("b")
+				line.Visible=cornerMode
+			end
+		end
+	end
 	-- cria, atualiza ou remove cada parte do jogador conforme os recursos ligados
 	local function espSync(it)
 		local char = it.char
 		local mate = ESP.mate(it.plr)
 		local alive = char ~= nil and char.Parent ~= nil and not mate
 		local root = alive and char:FindFirstChild("HumanoidRootPart") or nil
+		local cam=Workspace.CurrentCamera
+		local inRange=ESP.inRange(root,cam and cam.CFrame.Position)
 
 		if alive and (Active.vis_outline or Active.vis_highlight) then
 			if not (it.hl and it.hl.Parent) then
@@ -4426,6 +4529,7 @@ Ext.run(function()
 				it.hl = h
 			end
 			hlStyle(it.hl)
+			it.hl.Enabled=inRange
 		else
 			drop(it, "hl")
 		end
@@ -4441,14 +4545,18 @@ Ext.run(function()
 				it.label=ESP.textRow(it.tag,"Name",Env.touch and 18 or 17)
 				it.label.Text=it.name
 				it.distance=ESP.textRow(it.tag,"Distance",Env.touch and 16 or 15)
+				it.healthText=ESP.textRow(it.tag,"HealthText",Env.touch and 16 or 15)
+				it.healthText.TextColor3=C.White; it.healthText.TextStrokeTransparency=0.2
 				it.health=make("Frame",{Name="Health",AnchorPoint=Vector2.new(0.5,0),Size=UDim2.fromOffset(92,10),BackgroundColor3=C.Black,BackgroundTransparency=0.2,BorderSizePixel=0,ClipsDescendants=true,Parent=it.tag},{corner(5)})
 				it.healthFill=make("Frame",{Name="Fill",Position=UDim2.fromOffset(2,2),Size=UDim2.new(1,-4,1,-4),BackgroundColor3=C.Good,BorderSizePixel=0,Parent=it.health},{corner(3)})
 			end
 			ESP.tagStyle(it)
+			it.tag.Enabled=inRange
 		else
-			drop(it,"tag"); it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
+			drop(it,"tag"); it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil; it.healthText=nil
 		end
 		ESP.skeletonSync(it,root)
+		ESP.hitboxSync(it,char,root)
 		if root and Active.vis_radar and ESP.radar and ESP.radar.Parent then
 			if not (it.radarDot and it.radarDot.Parent) then
 				it.radarDot=make("Frame",{Name="Marker",AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(6,6),BackgroundColor3=C.Salmon,BorderSizePixel=0,Visible=false,ZIndex=2,Parent=ESP.radar.Field},{corner("full")})
@@ -4458,15 +4566,18 @@ Ext.run(function()
 		if Active.vis_box and ESP.gui and not mate then
 			if not (it.box and it.box.Parent) then
 				drop(it, "box")
+				it.boxCorners=nil
 				local st = make("UIStroke", { Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 				it.box = make("Frame", { Name = "Box", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = ESP.gui }, { st })
 				it.boxStroke = st
 			end
 			it.boxStroke.Color = espCol("b")
 			it.boxStroke.Transparency = espTr("b")
+			ESP.cornerStyle(it)
 		else
 			drop(it, "box")
 			it.boxStroke = nil
+			it.boxCorners=nil
 		end
 
 		if Active.vis_lines and ESP.gui and not mate then
@@ -4484,19 +4595,24 @@ Ext.run(function()
 	-- Box e Lines seguem a câmera todo frame; o texto da Nametag atualiza 5 vezes por segundo
 	local function espStep(dt)
 		local cam = Workspace.CurrentCamera
-		if not cam then
-			return
-		end
+		if not cam then return end
+		ESP.acc += dt
+		local hz=Ext.espSetting("updateHz")
+		if hz>0 then
+			local interval=1/hz
+			ESP.renderAcc=(ESP.renderAcc or 0)+dt
+			if ESP.renderAcc+1e-7<interval then return end
+			ESP.renderAcc=math.max(0,ESP.renderAcc-math.floor((ESP.renderAcc+1e-7)/interval)*interval)
+		else ESP.renderAcc=0 end
 		local vp, cameraFrame = cam.ViewportSize, cam.CFrame
 		local camPos = cameraFrame.Position
-		ESP.acc += dt
 		local doName = ESP.acc >= 0.2
 		if doName then
 			ESP.acc = 0
 		end
 		-- Distância/vida usam 5 Hz; posições do radar acompanham o frame atual.
 		local doRadar = Active.vis_radar
-		if not doName and not (Active.vis_box or Active.vis_lines or Active.vis_skeleton or doRadar) then return end
+		if not doName and not (Active.vis_box or Active.vis_lines or Active.vis_skeleton or doRadar or Active.vis_hitbox or Ext.espSetting("maxDistance")>0) then return end
 		local radarOrigin, radarRotation
 		if doRadar then
 			local localChar=LocalPlayer.Character
@@ -4511,7 +4627,17 @@ Ext.run(function()
 			local char = it.char
 			local root = char and char.Parent and char:FindFirstChild("HumanoidRootPart")
 			local rp = root and root.Position
-			local c = rp and (it.box or it.line or it.boneLines) and cam:WorldToViewportPoint(rp) or nil
+			local inRange=ESP.inRange(root,camPos)
+			if it.hl and it.hl.Enabled~=inRange then it.hl.Enabled=inRange end
+			if it.tag and it.tag.Enabled~=inRange then it.tag.Enabled=inRange end
+			if it.hitParts then
+				for part,adorn in pairs(it.hitParts) do
+					local visible=inRange and root~=nil and part.Parent==char
+					if adorn.Visible~=visible then adorn.Visible=visible end
+					if visible and adorn.Size~=part.Size then adorn.Size=part.Size end
+				end
+			end
+			local c = inRange and rp and (it.box or it.line or it.boneLines) and cam:WorldToViewportPoint(rp) or nil
 			local show = c ~= nil and c.Z > 0 and math.abs(c.X) < 1e4 and math.abs(c.Y) < 1e4
 			if it.box then
 				if show then
@@ -4528,7 +4654,7 @@ Ext.run(function()
 				if show then
 					local fx, fy = vp.X / 2, vp.Y
 					local dx, dy = c.X - fx, c.Y - fy
-					it.line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 2)
+					it.line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), Ext.espSetting("lineThickness"))
 					it.line.Position = UDim2.fromOffset(fx + dx / 2, fy + dy / 2)
 					it.line.Rotation = math.deg(math.atan2(dy, dx))
 				end
@@ -4542,7 +4668,9 @@ Ext.run(function()
 					local hum=char:FindFirstChildOfClass("Humanoid")
 					local valid=hum and hum.MaxHealth>0
 					it.health.Visible=valid and true or false
+					it.healthText.Visible=valid and Ext.espSetting("healthText")==1 or false
 					if valid then
+						if it.healthText.Visible then it.healthText.Text=string.format("%.0f / %.0f",hum.Health,hum.MaxHealth) end
 						local ratio=math.clamp(hum.Health/hum.MaxHealth,0,1)
 						it.healthFill.Size=UDim2.new(ratio,-4*ratio,1,-4)
 						it.healthFill.BackgroundColor3=HEALTH_LOW:Lerp(HEALTH_HIGH,ratio)
@@ -4562,7 +4690,7 @@ Ext.run(function()
 						line.Visible=valid
 						if valid then
 							line.Position=UDim2.fromOffset((pa.X+pb.X)*0.5,(pa.Y+pb.Y)*0.5)
-							line.Size=UDim2.fromOffset(length,Env.touch and 2.5 or 2)
+							line.Size=UDim2.fromOffset(length,Ext.espSetting("skeletonThickness"))
 							line.Rotation=math.deg(math.atan2(dy,dx))
 						end
 					else line.Visible=false end
@@ -4570,7 +4698,7 @@ Ext.run(function()
 			end
 			if doRadar and it.radarDot then
 				local relative=rp and radarOrigin and radarRotation:VectorToObjectSpace(rp-radarOrigin)
-				local valid=relative~=nil and relative.X*relative.X+relative.Z*relative.Z<=22500
+				local valid=inRange and relative~=nil and relative.X*relative.X+relative.Z*relative.Z<=22500
 				if it.radarDot.Visible~=valid then it.radarDot.Visible=valid end
 				if valid then
 					local position=UDim2.fromScale(0.5+relative.X/320,0.5+relative.Z/320)
@@ -4586,11 +4714,12 @@ Ext.run(function()
 			return
 		end
 		if it.rootTask then G.cancel(it.rootTask); it.rootTask=nil end
+		ESP.dropHitbox(it)
 		drop(it, "hl")
 		drop(it, "tag")
 		drop(it, "skeleton"); it.boneLines=nil
 		drop(it, "radarDot")
-		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
+		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil; it.healthText=nil
 		it.char = char
 		espSync(it)
 		if not char:FindFirstChild("HumanoidRootPart") then
@@ -4638,6 +4767,7 @@ Ext.run(function()
 		if it.nconn then
 			it.nconn:Disconnect()
 		end
+		ESP.dropHitbox(it)
 		for _, k in ipairs(ESP_PARTS) do
 			drop(it, k)
 		end
@@ -4659,6 +4789,16 @@ Ext.run(function()
 			ESP.gui = nil
 		end
 		ESP.radar=nil
+	end
+	function ESP.updateLoop()
+		local needLoop=Active.vis_box or Active.vis_lines or Active.vis_distance or Active.vis_health or Active.vis_skeleton or Active.vis_radar or Active.vis_hitbox
+			or (espAny() and Ext.espSetting("maxDistance")>0)
+		if needLoop and not ESP.rconn then
+			ESP.acc=1; ESP.renderAcc=0
+			ESP.rconn=RunService.RenderStepped:Connect(espStep)
+		elseif not needLoop and ESP.rconn then
+			ESP.rconn:Disconnect(); ESP.rconn=nil
+		end
 	end
 	-- chamado ao ligar ou desligar qualquer recurso do ESP
 	local function espUse()
@@ -4693,22 +4833,16 @@ Ext.run(function()
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
-		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_distance or Active.vis_health or Active.vis_skeleton or Active.vis_radar
-		if needLoop and not ESP.rconn then
-			ESP.acc = 1
-			ESP.rconn = RunService.RenderStepped:Connect(espStep)
-		elseif not needLoop and ESP.rconn then
-			ESP.rconn:Disconnect()
-			ESP.rconn = nil
-		end
+		ESP.updateLoop()
 		return true
 	end
 	local ESP_CUSTOM = { on = espUse, off = espUse }
 	function Ext.hlRestyle()
 		Ext.radarAppearance()
-		for _, it in pairs(ESP.items) do
-			espSync(it)
-		end
+		for _, it in pairs(ESP.items) do espSync(it) end
+		ESP.renderAcc=0
+		ESP.acc=1
+		ESP.updateLoop()
 	end
 	Ext.teamCustom = {
 		on = function()
@@ -5514,6 +5648,7 @@ Ext.run(function()
 		{ id = "vis_health", cat = "JOGADORES", title = "Health", desc = "Barra de vida", custom = ESP_CUSTOM },
 		{ id = "vis_skeleton", cat = "JOGADORES", title = "Skeleton", desc = "Esqueleto R6 e R15", custom = ESP_CUSTOM },
 		{ id = "vis_radar", cat = "JOGADORES", title = "Radar", desc = "Mapa local de 150 studs", custom = ESP_CUSTOM },
+		{ id = "vis_hitbox", cat = "JOGADORES", title = "Hitbox ESP", desc = "Visualiza os volumes das partes do personagem", custom = ESP_CUSTOM },
 		{ id = "vis_lines", cat = "JOGADORES", title = "Lines",
 		  desc = "Linhas da parte de baixo da tela até cada jogador", custom = ESP_CUSTOM },
 		{ id = "sk_headless", cat = "SKIN", title = "Headless",
@@ -9232,14 +9367,19 @@ end
 --------------------------------------------------------------------------
 -- MOVIMENTO (EXPLOITS › Universal › Movement): WalkSpeed, Fly, Infinite Jump e NoClip
 --------------------------------------------------------------------------
-Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60, airSpeed = 24 }
+Ext.mv = { speed = 50, flySpeed = 60, cflySpeed = 60, airSpeed = 24, jumpPower = 50, gravity = 196.2, hipHeight = 2 }
 -- Load shared Movement values before either page creates its sliders.
 do
 	local saved = G.SaveData and G.SaveData.movementValues
 	if type(saved)=="table" then
 		for key, default in pairs(Ext.mv) do
 			local v=saved[key]
-			if type(v)=="number" and v==v then Ext.mv[key]=math.clamp(math.floor(v+0.5),key=="speed" and 16 or 10,key=="airSpeed" and 100 or 300) end
+			if type(v)=="number" and v==v then
+				if key=="jumpPower" then Ext.mv[key]=math.floor(math.clamp(v,0,300)+0.5)
+				elseif key=="gravity" then Ext.mv[key]=math.floor(math.clamp(v,0,400)*10+0.5)/10
+				elseif key=="hipHeight" then Ext.mv[key]=math.floor(math.clamp(v,0,20)*10+0.5)/10
+				else Ext.mv[key]=math.clamp(math.floor(v+0.5),key=="speed" and 16 or 10,key=="airSpeed" and 100 or 300) end
+			end
 		end
 	end
 end
@@ -9577,38 +9717,39 @@ Ext.run(function()
 	end
 
 
-	-- Extra movement controls: shown only on Murder's Movement page.
-	-- A single heartbeat owns both modes; no idle work when both are off.
-	local EXTRA = { hop=false, air=false, conn=nil, char=nil, lastHop=-math.huge }
-	local function extraStep(dt)
-		local ch=LocalPlayer.Character
+	-- Extra movement controls: shared by Universal and Murder's Movement pages.
+	-- One shared heartbeat owns aerial and physics modes; no idle work when all are off.
+	local syncMovementHeartbeat
+	local EXTRA = { hop=false, air=false, char=nil, lastHop=-math.huge }
+	local function extraStep(dt, ch, hum)
 		if EXTRA.char~=ch then
 			EXTRA.char=ch
 			EXTRA.lastHop=-math.huge
 		end
 		if Destroyed or not ch or Active.mv_fly or Active.mv_cfly then return end
 		if UserInputService:GetFocusedTextBox() then return end
-		local hum=ch:FindFirstChildOfClass("Humanoid")
-		local root=ch:FindFirstChild("HumanoidRootPart")
-		if not (hum and root and root.Parent and hum.Health>0) or hum.PlatformStand or hum.Sit or root.Anchored then return end
+		if not hum or hum.PlatformStand or hum.Sit then return end
+		local grounded=hum.FloorMaterial~=Enum.Material.Air
+		if (grounded and not EXTRA.hop) or (not grounded and not EXTRA.air) then return end
 		local state=hum:GetState()
+		if grounded then
+			if state~=Enum.HumanoidStateType.Running and state~=Enum.HumanoidStateType.Landed then return end
+		elseif state~=Enum.HumanoidStateType.Jumping and state~=Enum.HumanoidStateType.Freefall then return end
+		local root=ch:FindFirstChild("HumanoidRootPart")
+		if not (root and root.Parent) or root.Anchored then return end
 		local dir=hum.MoveDirection
 		local flat=Vector3.new(dir.X,0,dir.Z)
 		local magnitude=flat.Magnitude
 		if magnitude<0.05 then return end -- preserve native idle and air momentum
 		if magnitude>1 then flat=flat.Unit end
-		local grounded=hum.FloorMaterial~=Enum.Material.Air
 		if grounded then
-			if EXTRA.hop and (state==Enum.HumanoidStateType.Running or state==Enum.HumanoidStateType.Landed) then
-				local now=os.clock()
-				if now-EXTRA.lastHop>=0.14 and hum:GetStateEnabled(Enum.HumanoidStateType.Jumping) then
-					EXTRA.lastHop=now
-					hum:ChangeState(Enum.HumanoidStateType.Jumping)
-				end
+			local now=os.clock()
+			if now-EXTRA.lastHop>=0.14 and hum:GetStateEnabled(Enum.HumanoidStateType.Jumping) then
+				EXTRA.lastHop=now
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
 			return
 		end
-		if not EXTRA.air or (state~=Enum.HumanoidStateType.Jumping and state~=Enum.HumanoidStateType.Freefall) then return end
 		local v=root.AssemblyLinearVelocity
 		local target=flat*Ext.mv.airSpeed
 		-- Exponential blending is independent of frame rate at fixed input.
@@ -9622,16 +9763,112 @@ Ext.run(function()
 	local function extraSet(key,on)
 		EXTRA[key]=on
 		if key=="hop" then EXTRA.lastHop=-math.huge end
-		if EXTRA.hop or EXTRA.air then
-			if not EXTRA.conn then EXTRA.conn=RunService.Heartbeat:Connect(extraStep) end
-		elseif EXTRA.conn then
-			EXTRA.conn:Disconnect()
-			EXTRA.conn=nil
+		if not EXTRA.hop and not EXTRA.air then
 			EXTRA.char=nil
 			EXTRA.lastHop=-math.huge
 		end
+		syncMovementHeartbeat()
 		return true
 	end
+
+	-- Shared physics: each option owns its snapshot, not a separate frame connection.
+	local physics = {}
+	local movementConn
+	local function liveHum(ch)
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		return hum and hum.Health > 0 and hum or nil
+	end
+	local function physicsOption(key, usesWorld, capture, apply, restoreOriginal)
+		local subject, original
+		local record = { enabled=false, usesWorld=usesWorld }
+		local function release()
+			if subject then pcall(restoreOriginal, subject, original) end
+			subject, original = nil, nil
+		end
+		function record.step(current)
+			if current ~= subject then
+				release()
+				if current then
+					original = capture(current)
+					subject = current
+				end
+			end
+			if subject then apply(subject, Ext.mv[key]) end
+		end
+		physics[#physics+1] = record
+		local function off()
+			record.enabled = false
+			record.lastError = nil
+			release()
+			syncMovementHeartbeat()
+		end
+		local function on()
+			if record.enabled then return true end
+			local ok, err = pcall(function()
+				record.step(usesWorld and Workspace or liveHum(LocalPlayer.Character))
+			end)
+			if not ok then off(); return false, err end
+			record.enabled = true
+			syncMovementHeartbeat()
+			return true
+		end
+		return { on = on, off = off }
+	end
+	local function movementStep(dt)
+		if Destroyed then return end
+		local aerial = EXTRA.hop or EXTRA.air
+		local needsHum = aerial
+		for _, record in ipairs(physics) do
+			if record.enabled and not record.usesWorld then needsHum = true; break end
+		end
+		local ch, hum
+		if needsHum then
+			ch = LocalPlayer.Character
+			hum = liveHum(ch)
+		end
+		for _, record in ipairs(physics) do
+			if record.enabled then
+				local ok, err = pcall(record.step, record.usesWorld and Workspace or hum)
+				if not ok then
+					if record.lastError ~= err then warn("[Silly Hub / Movement] " .. tostring(err)) end
+					record.lastError = err
+				else record.lastError = nil end
+			end
+		end
+		if aerial then extraStep(dt, ch, hum) end
+	end
+	syncMovementHeartbeat = function()
+		local needed = EXTRA.hop or EXTRA.air
+		if not needed then
+			for _, record in ipairs(physics) do
+				if record.enabled then needed = true; break end
+			end
+		end
+		if needed and not Destroyed then
+			if not movementConn then movementConn = RunService.Heartbeat:Connect(movementStep) end
+		elseif movementConn then
+			movementConn:Disconnect()
+			movementConn = nil
+		end
+	end
+	local jumpPower = physicsOption("jumpPower", false,
+		function(hum) return { power = hum.JumpPower, usePower = hum.UseJumpPower } end,
+		function(hum, value)
+			if hum.JumpPower ~= value then hum.JumpPower = value end
+			if not hum.UseJumpPower then hum.UseJumpPower = true end
+		end,
+		function(hum, original)
+			hum.JumpPower = original.power
+			hum.UseJumpPower = original.usePower
+		end)
+	local gravity = physicsOption("gravity", true,
+		function(world) return world.Gravity end,
+		function(world, value) if math.abs(world.Gravity - value) > 0.0001 then world.Gravity = value end end,
+		function(world, original) world.Gravity = original end)
+	local hipHeight = physicsOption("hipHeight", false,
+		function(hum) return hum.HipHeight end,
+		function(hum, value) if math.abs(hum.HipHeight - value) > 0.00001 then hum.HipHeight = value end end,
+		function(hum, original) hum.HipHeight = original end)
 
 	G.MOVEMENT_OPTIONS = {
 		{ id = "mv_speed", cat = "VELOCIDADE", title = "WalkSpeed", desc = "Corre mais rápido (o padrão do Roblox é 16)",
@@ -9659,6 +9896,12 @@ Ext.run(function()
 		{ id = "mm2_airmove", cat = "MOVIMENTO AÉREO", title = "AirMove", desc = "Controla a velocidade horizontal durante pulos e quedas, sem alterar a gravidade",
 		  custom = { on = function() return extraSet("air",true) end, off = function() extraSet("air",false) end },
 		  statusText = function() return T("Ativo") .. " · " .. Ext.mv.airSpeed end },
+		{ id = "mv_jumppower", cat = "FÍSICA", title = "Jump Power", desc = "Ajusta a força do pulo do personagem",
+		  custom = jumpPower, statusText = function() return T("Ativo") .. " · " .. Ext.mv.jumpPower end },
+		{ id = "mv_gravity", cat = "FÍSICA", title = "Gravity", desc = "Ajusta a gravidade local do mundo",
+		  custom = gravity, statusText = function() return T("Ativo") .. " · " .. Ext.mv.gravity end },
+		{ id = "mv_hipheight", cat = "FÍSICA", title = "Hip Height", desc = "Ajusta a altura do personagem em relação ao chão",
+		  custom = hipHeight, statusText = function() return T("Ativo") .. " · " .. Ext.mv.hipHeight end },
 	}
 	for _, opt in ipairs(G.MOVEMENT_OPTIONS) do
 		register(opt)
@@ -15275,15 +15518,16 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 		end
 		return card
 	end
-	local function sliderCfg(id, label, key, min, max)
+	local function sliderCfg(id, label, key, min, max, step)
 		return {
 			label = label,
 			min = min,
 			max = max,
-			step = 1,
+			step = step or 1,
 			value = Ext.mv[key],
 			currentValue = function() return Ext.mv[key] end,
 			onChange = function(v)
+				if Ext.mv[key] == v then return end
 				Ext.mv[key] = v
 				if scheduleSave then scheduleSave() end
 				local t, kind = statusOf(id)
@@ -15379,7 +15623,7 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 		table.insert(opt.stepper.listeners,paintMode)
 		paintMode(opt.choiceIndex)
 		local panels={speed,flight,others}
-		if mm2 then
+		do
 			local airHeight=head+(touch and 88 or 74)
 			local extra=group("MOVIMENTO AÉREO","move",head+gap+airHeight)
 			local hop=moveCard(extra,"mm2_bhop","arrowup",nil,head,head,false)
@@ -15388,6 +15632,19 @@ function Ext.buildMovement(body, A, nextOrder, tabIndex)
 			place(air,1,false,airHeight)
 			air.frame.Position=UDim2.fromOffset(8,top+head+gap)
 			table.insert(panels,extra)
+		end
+		do
+			local h=head+(touch and 88 or 74)
+			local physics=group("FÍSICA","layers",3*h+2*gap)
+			local jumpPower=moveCard(physics,"mv_jumppower","arrowup",sliderCfg("mv_jumppower","Força do pulo","jumpPower",0,300),h,head,false)
+			place(jumpPower,1,false,h)
+			local gravity=moveCard(physics,"mv_gravity","arrowup",sliderCfg("mv_gravity","Gravidade","gravity",0,400,0.1),h,head,false)
+			place(gravity,1,false,h)
+			gravity.frame.Position=UDim2.fromOffset(8,top+h+gap)
+			local hipHeight=moveCard(physics,"mv_hipheight","move",sliderCfg("mv_hipheight","Altura do personagem","hipHeight",0,20,0.1),h,head,false)
+			place(hipHeight,1,false,h)
+			hipHeight.frame.Position=UDim2.fromOffset(8,top+2*(h+gap))
+			table.insert(panels,physics)
 		end
 		return panels
 	end
@@ -15432,7 +15689,7 @@ Ext.run(function()
 		local radarH=touch and 194 or 166
 		Ext.radarSave=function() scheduleSave() end
 		local panel = make("Frame", {Name="VisualCards",LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,ClipsDescendants=false,Parent=body})
-		local cards = {}
+		local cards, extras = {}, {}
 		local drag, releaseConnection
 		local function stopDrag()
 			if releaseConnection then releaseConnection:Disconnect(); releaseConnection=nil end
@@ -15473,6 +15730,53 @@ Ext.run(function()
 			Ext.hl[key]=v
 			Ext.hlRestyle()
 			scheduleSave()
+		end
+		local function numberControl(parent,key,label,min,max,step,y)
+			local height=touch and 48 or 39
+			local row=make("Frame",{Position=UDim2.fromOffset(8,y),Size=UDim2.new(1,-16,0,height),BackgroundTransparency=1,Parent=parent})
+			text({Text=T(label),Font=F.Semi,TextSize=touch and 12 or 11,TextColor3=C.Sub,Size=UDim2.new(1,0,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+			local field=make("TextBox",{Text="",ClearTextOnFocus=false,Font=F.Bold,TextSize=13,TextColor3=C.Text,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(0.25,2,0,16),Size=UDim2.new(0.5,-4,1,-17),Parent=row},{corner(6)})
+			local ctl={}
+			function ctl.Set(v,silent)
+				v=tonumber(v)
+				if not v or v~=v or math.abs(v)==math.huge then v=Ext.espSetting(key) end
+				v=math.clamp(math.floor(v/step+0.5)*step,min,max)
+				field.Text=string.format(step<1 and "%.1f" or "%.0f",v)
+				if not silent and Ext.hl[key]~=v then valueChanged(key,v) end
+			end
+			for i,sign in ipairs({-1,1}) do
+				local b=make("TextButton",{Text=sign<0 and "−" or "+",Font=F.Bold,TextSize=16,TextColor3=accent,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.new(i==1 and 0 or 0.75,0,0,16),Size=UDim2.new(0.25,-2,1,-17),Parent=row},{corner(6)})
+				Ext.avatarFeedback(b,accent,true)
+				b.Activated:Connect(function() ctl.Set(Ext.espSetting(key)+sign*step,false) end)
+			end
+			field.FocusLost:Connect(function() ctl.Set(field.Text,false) end)
+			Ext.hlSteppers[key]=ctl; ctl.Set(Ext.espSetting(key),true)
+			return height+4
+		end
+		local function toggleControl(parent,key,label,y)
+			local height=touch and 44 or 34
+			local row=make("TextButton",{Text="",AutoButtonColor=false,BackgroundTransparency=1,Position=UDim2.fromOffset(8,y),Size=UDim2.new(1,-16,0,height),Parent=parent})
+			text({Text=T(label),Font=F.Semi,TextSize=touch and 12 or 11,Size=UDim2.new(1,-56,1,0),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+			local sw=Switch(row,accent,Ext.espSetting(key)==1,true)
+			sw.frame.Position=UDim2.new(1,0,0.5,0)
+			sw.onChange=function(v) valueChanged(key,v and 1 or 0) end
+			row.Activated:Connect(function() sw.Toggle() end)
+			Ext.hlSteppers[key]={Set=function(v) sw.Set(v==1,true) end}
+			return height+4
+		end
+		local function appendControls(card,id,y)
+			local start=y
+			if id=="vis_box" then
+				y+=toggleControl(card,"boxMode","Corner Box",y)
+				y+=numberControl(card,"boxThickness","Espessura (px)",0.5,8,0.5,y)
+			elseif id=="vis_health" then
+				y+=toggleControl(card,"healthText","Health Text",y)
+				y+=numberControl(card,"healthThickness","Espessura (px)",6,24,1,y)
+			elseif id=="vis_skeleton" then y+=numberControl(card,"skeletonThickness","Espessura (px)",0.5,8,0.5,y)
+			elseif id=="vis_lines" then y+=numberControl(card,"lineThickness","Espessura (px)",0.5,8,0.5,y)
+			elseif id=="vis_name" then y+=numberControl(card,"nameSize","Tamanho do texto (px)",10,32,1,y)
+			elseif id=="vis_distance" then y+=numberControl(card,"distanceSize","Tamanho do texto (px)",10,32,1,y) end
+			extras[card]=y-start
 		end
 		local function makeCard(id,key,index,fallback)
 			local radarCard=id=="vis_radar"
@@ -15581,7 +15885,7 @@ Ext.run(function()
 				choices("radarOpacity","Opacidade do fundo",{"25%","50%","75%","100%"},headerH+8+18+buttonH)
 				return card
 			end
-			if not key then return card end
+			if not key then appendControls(card,id,h); return card end
 
 			make("Frame",{Position=UDim2.fromOffset(12,headerH),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.3,BorderSizePixel=0,Parent=card})
 			local paletteY=headerH+5
@@ -15682,6 +15986,7 @@ Ext.run(function()
 				bg.Activated:Connect(function() toggle.Toggle() end)
 				Ext.hlSteppers.nBackground={Set=function(v) toggle.Set(v==1,true) end}
 			end
+			appendControls(card,id,h)
 			return card
 		end
 		cards[1]=makeCard("vis_xray",nil,nil,"layers")
@@ -15695,6 +16000,13 @@ Ext.run(function()
 		cards[9]=makeCard("vis_distance","d",nil,"esp_distance_icon")
 		cards[10]=makeCard("vis_skeleton","s",nil,"motionRun")
 		cards[11]=makeCard("vis_radar",nil,nil,"esp_radar_icon")
+		cards[12]=makeCard("vis_hitbox","h",nil,"target")
+		local settingsCard=Ext.card(panel,0,100)
+		text({Text=T("Configurações ESP"),Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(10,6),Size=UDim2.new(1,-20,0,23),Parent=settingsCard})
+		local settingsH=32
+		settingsH+=numberControl(settingsCard,"maxDistance","Limite de distância (0 = ilimitado)",0,5000,50,settingsH)
+		settingsH+=numberControl(settingsCard,"updateHz","Frequência (Hz, 0 = padrão)",0,120,5,settingsH)
+		settingsH+=6
 		local lastLayout
 		local function layout()
 			local width=panel.AbsoluteSize.X/math.max(0.01,G.FitScale.Scale)
@@ -15707,23 +16019,29 @@ Ext.run(function()
 			local y=inset
 			local function row(first,count,height)
 				local deduction=(gap*(count-1)+2*inset)/count
+				local rowHeight=height
 				for i=0,count-1 do
 					local item=cards[first+i]
+					local itemH=height+(extras[item] or 0)
 					item.Position=UDim2.new(i/count,inset+i*(gap-deduction),0,y)
-					item.Size=UDim2.new(1/count,-deduction,0,height)
+					item.Size=UDim2.new(1/count,-deduction,0,itemH)
+					rowHeight=math.max(rowHeight,itemH)
 				end
-				y+=height+gap
+				y+=rowHeight+gap
 			end
 			for i=1,3,topColumns do row(i,math.min(topColumns,4-i),generalH) end
 			local nameH=effectH+(touch and 48 or 40)
 			if columns==1 then
 				for i=4,10 do row(i,1,i==7 and nameH or effectH) end
-				row(11,1,radarH)
+				row(11,1,radarH); row(12,1,effectH)
 			elseif columns==3 then
-				row(4,3,effectH); row(7,3,nameH); row(10,2,math.max(effectH,radarH))
+				row(4,3,effectH); row(7,3,nameH); row(10,3,math.max(effectH,radarH))
 			else
-				row(4,2,effectH); row(6,2,nameH); row(8,2,effectH); row(10,2,math.max(effectH,radarH))
+				row(4,2,effectH); row(6,2,nameH); row(8,2,effectH); row(10,2,math.max(effectH,radarH)); row(12,1,effectH)
 			end
+			settingsCard.Position=UDim2.fromOffset(inset,y)
+			settingsCard.Size=UDim2.new(1,-2*inset,0,settingsH)
+			y+=settingsH+gap
 			panel.Size=UDim2.new(1,-2,0,y-gap+inset)
 		end
 		panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
@@ -18921,6 +19239,7 @@ local function loadSave()
 				Ext.hl[k] = v
 			end
 		end
+		Ext.validateEspSettings()
 	end
 	if type(data.overlays) == "table" then
 		for id, v in pairs(data.overlays) do
@@ -20901,7 +21220,7 @@ Ext.run(function()
 			Ext.applyList(G.FarmList, cap)
 		elseif id == "visual" then
 			if type(cap.hl) == "table" then
-				for _, key in ipairs({"o","f","b","n","l","d","s","c"}) do
+				for _, key in ipairs({"o","f","b","n","l","d","s","c","h"}) do
 					Ext.hl[key.."Palette"]=0
 				end
 				for k, v in pairs(cap.hl) do
@@ -20909,6 +21228,7 @@ Ext.run(function()
 						Ext.hl[k] = v
 					end
 				end
+				Ext.validateEspSettings()
 				Ext.hlRestyle()
 			end
 			Ext.applyList(G.VISUAL_OPTIONS, cap)
