@@ -26392,18 +26392,22 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
+local BUILD_ID = "2026-12-09-HF2"
+print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
 	return debug.traceback(tostring(e), 2)
 end)
-if not okMain then
-	warn("[Silly Hub] " .. tostring(errMain))
+if okMain then
+	print("[Silly Hub] Inicializacao retornou sem erro | build " .. BUILD_ID)
+else
+	warn("[Silly Hub " .. BUILD_ID .. "] " .. tostring(errMain))
 	if initialSession.Destroy then initialSession.Destroy() end
 	if _G.__SillyOptimizerStart == initialSession then _G.__SillyOptimizerStart = nil end
 	pcall(function()
 		game:GetService("StarterGui"):SetCore("SendNotification", {
 			Title = "Silly Hub",
-			Text = "Erro ao iniciar: " .. string.sub(tostring(errMain), 1, 160),
+			Text = "Build " .. BUILD_ID .. " | Erro ao iniciar: " .. string.sub(tostring(errMain), 1, 160),
 			Duration = 25,
 		})
 	end)
@@ -26442,7 +26446,7 @@ if not okMain then
 		t.Font = Enum.Font.GothamMedium
 		t.TextSize = 13
 		t.TextColor3 = Color3.fromRGB(242, 243, 245)
-		t.Text = "Silly Hub não abriu. Mande um print desta mensagem:\n\n" .. string.sub(tostring(errMain), 1, 700)
+		t.Text = "Silly Hub não abriu | Build " .. BUILD_ID .. "\nMande um print desta mensagem:\n\n" .. string.sub(tostring(errMain), 1, 700)
 		t.Parent = f
 		local x = Instance.new("TextButton")
 		x.Text = "X"
