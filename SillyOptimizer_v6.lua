@@ -22573,7 +22573,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local tools=surface(card,"SettingsDrawer")
 	local source=label(tools,L("Catálogo local · build 1468","Local catalog · build 1468"),11,C.Sub)
 	local reload=btn(tools,"Refresh",L("Atualizar catálogo","Refresh catalog"),function() loadCatalog() end)
-	local inventoryButton=btn(tools,"LocalInventory",L("Adicionar 171 skins","Add 171 skins"),function() if S.inventoryToggle then S.inventoryToggle() end end)
+	local inventoryButton=btn(tools,"LocalInventory",L("Adicionar 171 skins locais","Add 171 local skins"),function() if S.inventoryToggle then S.inventoryToggle() end end)
 	local densityNames={L("Compacta","Compact"),L("Média","Medium"),L("Grande","Large")}
 	local density=btn(tools,"Density","",function() UI.density=UI.density%3+1; layout(); saveSoon() end)
 	local presetSlot=btn(tools,"PresetSlot","",function() UI.slot=UI.slot%3+1; refreshSelection() end)
@@ -23129,129 +23129,210 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(panel.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(requestLayout))
-	-- Local cosmetic inventory: separate from owned MM2 items; no inventory remotes or entitlement writes.
+	-- Local cosmetics in the existing MM2 item lists. Never mutate owned inventory,
+	-- invoke native equip/trade callbacks, or report cosmetics as owned items.
 	do
-		local inv={enabled=false,views={},elapsed=0}
-		local PAGE=18
+		local inv={enabled=false,views={},elapsed=0,tabState=setmetatable({},{__mode="k"})}
+		-- Exact 171 icon IDs matched to their observed native list in CompleteScan_v2.
+		local groups={
+			["AmericaSword"]="Classic",["Amerilaser"]="Classic",["AuroraGun"]="Christmas",["AuroraKnife"]="Christmas",["BattleAxe"]="Halloween",
+			["BattleAxe2"]="Halloween",["Bauble"]="Christmas",["BaubleChroma"]="Christmas",["BaubleKnife"]="Christmas",["BaubleKnifeChroma"]="Christmas",
+			["Bioblade"]="Current",["Blaster"]="Classic",["BlizzardChroma"]="Christmas",["Bloom"]="Current",["Blossom_G"]="Current",
+			["BlueSeer"]="Classic",["Boneblade"]="Halloween",["BonebladeChroma"]="Halloween",["Candleflame"]="Halloween",["CandleflameChroma"]="Halloween",
+			["Candy"]="Christmas",["Celestial"]="Christmas",["Chill"]="Christmas",["ChromaDarkbringer"]="Current",["ChromaLightbringer"]="Current",
+			["Clockwork"]="Classic",["Constellation"]="Christmas",["ConstellationChroma"]="Christmas",["Cookieblade"]="Christmas",["Darkbringer"]="Current",
+			["Darkshot"]="Halloween",["Darksword"]="Halloween",["Deathshard"]="Classic",["DeathshardChroma"]="Classic",["Eggblade"]="Current",
+			["ElderwoodGun"]="Halloween",["ElderwoodKnife"]="Halloween",["ElderwoodKnifeChroma"]="Halloween",["ElderwoodScythe"]="Halloween",["Eternal"]="Classic",
+			["Eternal2"]="Classic",["Eternal3"]="Current",["Eternal4"]="Current",["EternalCane"]="Christmas",["Fang"]="Classic",
+			["FangChroma"]="Classic",["Flames"]="Classic",["Flora"]="Current",["FlowerwoodGun"]="Current",["FlowerwoodKnife"]="Current",
+			["Frostbite"]="Christmas",["Frostsaber"]="Christmas",["Gemstone"]="Current",["GemstoneChroma"]="Current",["Ghostblade"]="Halloween",
+			["GingerLuger"]="Christmas",["Gingerblade"]="Christmas",["GingerbladeChroma"]="Christmas",["Gingermint_G"]="Christmas",["Gingermint_K"]="Christmas",
+			["Gingermint_KChroma"]="Christmas",["Gingerscope"]="Christmas",["GreenLuger"]="Christmas",["Hallow"]="Halloween",["Hallowgun"]="Halloween",
+			["HallowsBlade"]="Halloween",["Hallowscythe"]="Halloween",["Handsaw"]="Christmas",["Harvester"]="Halloween",["HeartWand"]="Current",
+			["HeartWandChroma"]="Current",["Heartblade"]="Current",["Heat"]="Classic",["HeatChroma"]="Classic",["IceDragon"]="Christmas",
+			["IceShard"]="Christmas",["Icebeam"]="Christmas",["Iceblaster"]="Christmas",["Icebreaker"]="Christmas",["Iceflake"]="Christmas",
+			["Icepiercer"]="Christmas",["Icewing"]="Christmas",["Jinglegun"]="Christmas",["Laser"]="Classic",["LaserChroma"]="Classic",
+			["Lightbringer"]="Current",["Logchopper"]="Christmas",["Luger"]="Classic",["LugerChroma"]="Classic",["Lugercane"]="Christmas",
+			["Makeshift"]="Halloween",["Minty"]="Christmas",["Nebula"]="Current",["Nightblade"]="Classic",["NikKnife"]="Classic",
+			["Ocean_G"]="Current",["OrangeSeer"]="Classic",["Pearl_G"]="Current",["Pearl_K"]="Current",["Peppermint"]="Christmas",
+			["Phantom2022"]="Halloween",["Pixel"]="Classic",["Plasmabeam"]="Current",["Plasmablade"]="Current",["Prismatic"]="Current",
+			["Pumpking"]="Halloween",["PurpleSeer"]="Classic",["Rainbow_G"]="Current",["Rainbow_K"]="Current",["Raygun"]="Halloween",
+			["RaygunChroma"]="Halloween",["RedLuger"]="Christmas",["RedSeer"]="Classic",["Sakura_K"]="Current",["Saw"]="Classic",
+			["SawChroma"]="Classic",["Scythe"]="Halloween",["SeerChroma"]="Classic",["Shark"]="Classic",["SharkChroma"]="Classic",
+			["Slasher"]="Classic",["SlasherChroma"]="Classic",["SnowDagger"]="Christmas",["SnowDaggerChroma"]="Christmas",["Snowcannon"]="Christmas",
+			["SnowcannonChroma"]="Christmas",["Snowflake"]="Christmas",["SnowstormChroma"]="Christmas",["Spectre2022"]="Halloween",["Spider"]="Halloween",
+			["Sugar"]="Christmas",["SunsetGun"]="Current",["SunsetGunChroma"]="Current",["SunsetKnife"]="Current",["SunsetKnifeChroma"]="Current",
+			["Sweet"]="Current",["SweetChroma"]="Current",["SwirlyAxe"]="Christmas",["SwirlyBlade"]="Christmas",["SwirlyGun"]="Christmas",
+			["SwirlyGunChroma"]="Christmas",["TheSeer"]="Classic",["Tides"]="Classic",["TidesChroma"]="Classic",["TravelerAxe"]="Halloween",
+			["TravelerGun"]="Halloween",["TravelerGunChroma"]="Halloween",["TreatChroma"]="Current",["TreeGun2023"]="Christmas",["TreeGun2023Chroma"]="Christmas",
+			["TreeKnife2023"]="Christmas",["TreeKnife2023Chroma"]="Christmas",["Turkey2023"]="Current",["UFOKnife"]="Halloween",["UFOKnifeChroma"]="Halloween",
+			["VampireAxe"]="Halloween",["VampireGun"]="Halloween",["VampireGunChroma"]="Halloween",["VampiresEdge"]="Halloween",["Virtual"]="Classic",
+			["Watergun"]="Current",["WatergunChroma"]="Current",["Waves_K"]="Current",["WintersEdge"]="Christmas",["WraithGun"]="Halloween",
+			["WraithKnife"]="Halloween",["XenoGun"]="Halloween",["XenoKnife"]="Halloween",["Xmas"]="Christmas",["YellowSeer"]="Classic",
+			["ZombieBat"]="Halloween",
+		}
+		local function path(root,...)
+			for i=1,select('#',...) do if not root then return nil end; root=root:FindFirstChild((select(i,...))) end
+			return root
+		end
+		local function textAt(root,...)
+			local o=path(root,...); return o and (o:IsA('TextLabel') or o:IsA('TextButton')) and o or nil
+		end
+		local function imageAt(root,...)
+			local o=path(root,...); return o and (o:IsA('ImageLabel') or o:IsA('ImageButton')) and o or nil
+		end
+		local function visible(o,on) if o and o:IsA('GuiObject') then o.Visible=on end end
+		local function setText(o,value) if o and o.Text~=value then o.Text=value end end
+		local function removeTile(tile)
+			if tile.conn then tile.conn:Disconnect() end
+			if tile.root then tile.root:Destroy() end
+		end
 		local function detach(view)
-			for _,c in ipairs(view.connections) do pcall(function() c:Disconnect() end) end
-			for _,tile in ipairs(view.tiles) do stopImage(tile.image) end
-			pcall(function() view.root:Destroy() end)
-			pcall(function() view.entry:Destroy() end)
+			for _,tile in pairs(view.tiles) do removeTile(tile) end
+			for _,c in ipairs(view.connections) do c:Disconnect() end
+			if view.canvas and view.host.Parent and view.host.CanvasSize==view.canvas.last then view.host.CanvasSize=view.canvas.base end
 		end
 		local function clearViews()
 			for host,view in pairs(inv.views) do detach(view); inv.views[host]=nil end
 		end
-		local function findPath(root,...)
-			for i=1,select('#',...) do if not root then return end; local key=select(i,...); root=root:FindFirstChild(key) end
-			return root
+		local function chooseTemplate(host)
+			local function valid(o)
+				return o and o:IsA('GuiObject') and o.Archivable and not o:GetAttribute('SillyLocalCosmetic') and imageAt(o,'Container','Icon') and textAt(o,'ItemName','Label')
+			end
+			local named=host:FindFirstChild('NewItem'); if valid(named) then return named end
+			for _,o in ipairs(host:GetChildren()) do if valid(o) then return o end end
 		end
-		local function makeView(host)
-			local view={host=host,tiles={},connections={},page=1,category='All',query='',revision=-1,focus=nil}
-			local function bind(signal,fn) view.connections[#view.connections+1]=signal:Connect(fn) end
-			local function pos(o,xs,x,ys,y,ws,w,hs,h)
-				o.Position=UDim2.new(xs,x,ys,y); o.Size=UDim2.new(ws,w,hs,h)
+		local function localSelect(key)
+			if S.closed or Destroyed or not inv.enabled then return end
+			local skin=S.catalog[key]; if not skin then return end
+			local req=S.requested[skin.kind]
+			if req and req.key==key then S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; runUpdate()
+			elseif S.enabled and S.selected[skin.kind]==key then
+				S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; S.selected[skin.kind]=nil; restoreKind(skin.kind)
+				setEnabled(next(S.selected)~=nil or next(S.requested)~=nil)
+			else
+				if S.selected[skin.kind]~=key then queueSelection(skin) end
+				setEnabled(true)
 			end
-			local function top(o,z) o.ZIndex=z or 10; return o end
-			local root=top(surface(host,'SillyLocalCosmetics',C.Bg),9); root.Size=UDim2.fromScale(1,1); root.Active=true; root.Visible=false; root.ClipsDescendants=true; view.root=root
-			local entry=top(btn(host,'SillyCosmeticsEntry',L('Skins locais','Local skins'),function() root.Visible=not root.Visible; if root.Visible then view.revision=-1 end; S.inventorySync() end))
-			pos(entry,1,-134,1,-39,0,128,0,34); view.entry=entry
-			local title=top(label(root,L('ATELIER · cosméticas locais','ATELIER · local cosmetics'),14,C.Text,true)); pos(title,0,8,0,4,1,-56,0,28)
-			local close=top(btn(root,'Close','×',function() root.Visible=false; entry.Visible=true end)); pos(close,1,-42,0,4,0,36,0,28)
-			local searchBox=top(make('TextBox',{Name='Search',Text='',PlaceholderText=L('Pesquisar…','Search…'),TextColor3=C.Text,PlaceholderColor3=C.Sub,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=root},{corner(6)}))
-			pos(searchBox,0,8,0,36,1,-16,0,32)
-			local cat=top(btn(root,'Category',L('Todas','All'),function() view.category=view.category=='All' and 'Knife' or view.category=='Knife' and 'Gun' or 'All'; view.page=1; view.revision=-1; S.inventorySync() end)); pos(cat,0,8,0,72,.5,-12,0,30)
-			local reset=top(btn(root,'Restore',L('Restaurar','Restore'),function()
-				table.clear(S.selected); table.clear(S.requested); table.clear(S.failures); restoreAll(); setEnabled(false); render(false); S.inventorySync()
-			end)); pos(reset,.5,4,0,72,.5,-12,0,30)
-			local list=top(make('ScrollingFrame',{Name='LocalCatalogue',BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ScrollingDirection=Enum.ScrollingDirection.Y,CanvasSize=UDim2.new(),ScrollBarThickness=10,ScrollBarImageColor3=accent,Active=true,Parent=root})); pos(list,0,8,0,106,1,-16,1,-176)
-			local note=top(label(root,'',11,C.Sub,true)); pos(note,0,8,1,-67,1,-16,0,28)
-			local prev=top(btn(root,'Previous','‹',function() view.page=math.max(1,view.page-1); view.revision=-1; S.inventorySync() end)); pos(prev,0,8,1,-34,0,44,0,28)
-			local pager=top(label(root,'',12,C.Sub)); pos(pager,0,56,1,-34,1,-112,0,28)
-			local nextButton=top(btn(root,'Next','›',function() view.page=math.min(view.pages or 1,view.page+1); view.revision=-1; S.inventorySync() end)); pos(nextButton,1,-52,1,-34,0,44,0,28)
-			for i=1,PAGE do
-				local t={}; t.button=top(btn(list,'Skin'..i,'',function()
-					local skin=t.key and S.catalog[t.key]; if not skin then return end
-					view.focus=skin.key
-					if S.requested[skin.kind] and S.requested[skin.kind].key==skin.key then return end
-					if S.selected[skin.kind]~=skin.key then queueSelection(skin) end
-					setEnabled(true); render(false); S.inventorySync()
-				end)); t.button.ClipsDescendants=true
-				t.image=top(make('ImageLabel',{Name='Thumbnail',BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Parent=t.button})); pos(t.image,0,4,0,4,1,-8,1,-41)
-				t.fallback=top(label(t.button,L('Sem imagem','No image'),10,C.Sub)); pos(t.fallback,0,2,0,4,1,-4,1,-41)
-				t.name=top(label(t.button,'',12,C.Text,true)); pos(t.name,0,3,1,-36,1,-6,0,18)
-				t.state=top(label(t.button,'',10,C.Sub)); pos(t.state,0,3,1,-18,1,-6,0,16)
-				view.tiles[i]=t
+			render(false)
+		end
+		local function makeTile(view,skin,index,template)
+			local root=template:Clone(); if not root then return nil end
+			root.Name='SillyLocal_'..skin.key; root:SetAttribute('SillyLocalCosmetic',true)
+			-- Clone visual structure only; do not copy code, object references or native action buttons.
+			for _,o in ipairs(root:GetDescendants()) do
+				if o:IsA('LuaSourceContainer') or o:IsA('ValueBase') or o:IsA('GuiButton') then o:Destroy()
+				elseif o:IsA('GuiObject') then o.Active=false; o.Selectable=false end
 			end
-			bind(searchBox:GetPropertyChangedSignal('Text'),function() view.query=searchBox.Text:sub(1,120):lower(); view.page=1; view.revision=-1; S.inventorySync() end)
-			bind(root:GetPropertyChangedSignal('AbsoluteSize'),function() view.revision=-1 end)
-			view.refresh=function()
-				entry.Visible=not root.Visible
-				if not root.Visible then return end
-				if view.revision~=S.revision then
-					local items={}; for _,skin in pairs(S.catalog) do
-						if allowed[skin.key] and (view.category=='All' or view.category==skin.kind) and (view.query=='' or skin.name:lower():find(view.query,1,true) or skin.key:lower():find(view.query,1,true)) then items[#items+1]=skin end
-					end
-					table.sort(items,function(a,b) if a.name==b.name then return a.key<b.key end; return a.name<b.name end)
-					view.pages=math.max(1,math.ceil(#items/PAGE)); view.page=math.clamp(view.page,1,view.pages)
-					local width=math.max(120,root.AbsoluteSize.X); local cols=math.clamp(math.floor(width/106),2,5); local rowHeight=112
-					for i,t in ipairs(view.tiles) do
-						local skin=items[(view.page-1)*PAGE+i]; local key=skin and skin.key
-						t.button.Visible=key~=nil; t.key=key; stopImage(t.image)
-						if skin then
-							pos(t.button,((i-1)%cols)/cols,3,0,math.floor((i-1)/cols)*rowHeight+3,1/cols,-12,0,rowHeight-6)
-							t.name.Text=skin.name; t.name.TextColor3=rarityColors[skin.rarity] or C.Text
-							queueImage(t.image,t.fallback,skin)
-						end
-					end
-					list.CanvasSize=UDim2.fromOffset(0,math.ceil(math.min(PAGE,math.max(0,#items-(view.page-1)*PAGE))/cols)*rowHeight)
-					list.CanvasPosition=Vector2.zero; cat.Text=view.category=='All' and L('Todas','All') or view.category=='Knife' and L('Facas','Knives') or L('Armas','Guns')
-					pager.Text=string.format('%d / %d · %d',view.page,view.pages,#items); view.revision=S.revision
-				end
-				for _,t in ipairs(view.tiles) do
-					local skin=t.key and S.catalog[t.key]
-					if skin then
-						local active=S.enabled and S.selected[skin.kind]==skin.key
-						local req=S.requested[skin.kind]; local pending=req and req.key==skin.key
-						local failed=S.failures[skin.kind]; failed=failed and failed.key==skin.key
-						local applied=active and S.applied and S.applied[skin.key]
-						local state=applied and L('Aplicada','Applied') or pending and L('Carregando…','Loading…') or failed and L('Não aplicada','Not applied') or active and L('Selecionada','Selected') or (skin.MeshId or skin.root or skin.template or capturedHeld[skin.key]) and L('Modelo conhecido','Known model') or L('Buscar modelo','Find model')
-						t.state.Text=state; t.state.TextColor3=failed and C.Warn or applied and accent or C.Sub
-						if t.painted~=active then paint(t.button,active); t.painted=active end
-					end
-				end
-				local focus=view.focus and S.catalog[view.focus]; local msg=L('Visual local · sem posse real','Local appearance · not owned')
-				if focus then
-					local fail=S.failures[focus.kind]; local req=S.requested[focus.kind]
-					if fail and fail.key==focus.key then msg=L('Falhou · anterior mantida','Failed · previous retained')
-					elseif req and req.key==focus.key then msg=L('Preparando modelo…','Preparing model…')
-					elseif S.applied and S.applied[focus.key] then msg=L('Aplicada localmente: ','Applied locally: ')..focus.name end
-				end
-				note.Text=msg
+			local icon=imageAt(root,'Container','Icon'); local name=textAt(root,'ItemName','Label')
+			if not icon or not name then root:Destroy(); return nil end
+			root.LayoutOrder=100000+index; root.Active=false; root.Selectable=false; root.Visible=true
+			icon.Image=skin.image or ''; icon.ImageTransparency=0; icon.Visible=true
+			name.Text=skin.name; name.TextColor3=rarityColors[skin.rarity] or C.Text
+			local amount=textAt(root,'Container','Amount')
+			if amount then amount.Visible=false end
+			visible(path(root,'Container','TradeAmount'),false); visible(root:FindFirstChild('Locked'),false)
+			local tags=root:FindFirstChild('Tags'); local meta=UI.meta[skin.key] or {}
+			if tags then for _,tag in ipairs(tags:GetChildren()) do if tag:IsA('GuiObject') then
+				tag.Visible=(tag.Name=='Chroma' and skin.rarity=='Chroma') or (tag.Name==groups[skin.key] and (tag.Name=='Christmas' or tag.Name=='Halloween'))
+				if tag.Visible and meta.year then setText(textAt(tag,'Year'),tostring(meta.year)); setText(textAt(tag,'Year2'),tostring(meta.year)) end
+			end end end
+			local badge=Instance.new('TextLabel'); badge.Name='LocalStatus'; badge.BackgroundColor3=Color3.fromRGB(24,24,30); badge.BackgroundTransparency=.15; badge.BorderSizePixel=0
+			badge.AnchorPoint=Vector2.new(0,0); badge.Position=UDim2.fromOffset(2,2); badge.Size=UDim2.new(1,-4,0,16); badge.Font=Enum.Font.GothamBold; badge.TextSize=11; badge.TextScaled=false; badge.TextColor3=Color3.new(1,1,1)
+			local maxZ=root.ZIndex; for _,o in ipairs(root:GetDescendants()) do if o:IsA('GuiObject') then maxZ=math.max(maxZ,o.ZIndex) end end
+			badge.ZIndex=maxZ+1; badge.Parent=root
+			local hit=Instance.new('TextButton'); hit.Name='LocalEquip'; hit.BackgroundTransparency=1; hit.Text=''; hit.AutoButtonColor=false; hit.Size=UDim2.fromScale(1,1); hit.ZIndex=maxZ+2; hit.Parent=root
+			local key=skin.key; local conn=hit.Activated:Connect(function() localSelect(key) end)
+			root.Parent=view.host
+			return {root=root,icon=icon,name=name,badge=badge,conn=conn}
+		end
+		local function stateFor(skin)
+			local req=S.requested[skin.kind]; local fail=S.failures[skin.kind]
+			if req and req.key==skin.key then return L('LOCAL · preparando','LOCAL · preparing') end
+			if fail and fail.key==skin.key then return L('LOCAL · falhou','LOCAL · failed') end
+			if S.enabled and S.selected[skin.kind]==skin.key then
+				return S.applied and S.applied[skin.key] and L('LOCAL · equipada','LOCAL · equipped') or L('LOCAL · selecionada','LOCAL · selected')
 			end
-			return view
+			return L('LOCAL · testar','LOCAL · try')
+		end
+		local function tabsFor(items)
+			local tabs=path(items,'Tabs'); if not tabs then return nil end
+			local state=inv.tabState[tabs]; if state then return state end
+			state={name=nil,connections={}}; inv.tabState[tabs]=state
+			for _,name in ipairs({'Current','Classic','Event'}) do
+				local b=path(tabs,name,'View'); local n=name
+				if b and b:IsA('GuiButton') then state.connections[#state.connections+1]=b.Activated:Connect(function() state.name=n end) end
+			end
+			return state
+		end
+		local function queryFor(items)
+			local search=path(items,'Tabs','Search'); if not search then return '' end
+			local field=search:FindFirstChildWhichIsA('TextBox',true)
+			return field and field.Text:lower() or ''
+		end
+		local function syncCanvas(view)
+			local host=view.host
+			if not host:IsA('ScrollingFrame') or host.AutomaticCanvasSize~=Enum.AutomaticSize.None then return end
+			local current=host.CanvasSize
+			if not view.canvas then view.canvas={base=current,last=current} elseif current~=view.canvas.last then view.canvas.base=current end
+			local size=view.layout.AbsoluteContentSize; local base=view.canvas.base
+			local wanted=UDim2.new(base.X.Scale,base.X.Offset,base.Y.Scale,math.max(base.Y.Offset,math.ceil(size.Y-base.Y.Scale*host.AbsoluteSize.Y)))
+			if current~=wanted then host.CanvasSize=wanted end; view.canvas.last=wanted
+		end
+		local function syncList(host,items,group,tab,found)
+			if not host or not host:IsA('GuiObject') then return end
+			local layout=host:FindFirstChildOfClass('UIGridLayout') or host:FindFirstChildOfClass('UIListLayout')
+			-- Scanner has no layout properties; do not overlap native cards in an unverified manual layout.
+			if not layout then return end
+			local view=inv.views[host]
+			if view and view.layout~=layout then detach(view); inv.views[host]=nil; view=nil end
+			local template=chooseTemplate(host)
+			if not template and not view then return end
+			found[host]=true
+			if not view then view={host=host,layout=layout,tiles={},connections={}}; inv.views[host]=view end
+			local q=queryFor(items); local list={}
+			for key,skin in pairs(S.catalog) do if allowed[key] and (not group or groups[key]==group) then list[#list+1]=skin end end
+			table.sort(list,function(a,b) if a.name==b.name then return a.key<b.key end; return a.name<b.name end)
+			local retained={}
+			for index,skin in ipairs(list) do
+				local tile=view.tiles[skin.key]; retained[skin.key]=true
+				if tile and tile.root.Parent~=host then removeTile(tile); view.tiles[skin.key]=nil; tile=nil end
+				if not tile and template then tile=makeTile(view,skin,index,template); view.tiles[skin.key]=tile end
+				if tile then
+					local g=groups[skin.key]; local cat=not tab or not tab.name or tab.name==g or tab.name=='Event' and (g=='Halloween' or g=='Christmas')
+					tile.root.Visible=cat and (q=='' or skin.name:lower():find(q,1,true)~=nil or skin.key:lower():find(q,1,true)~=nil)
+					setText(tile.name,skin.name); setText(tile.badge,stateFor(skin))
+					if tile.icon.Image~=(skin.image or '') then tile.icon.Image=skin.image or '' end
+				end
+			end
+			for key,tile in pairs(view.tiles) do if not retained[key] then removeTile(tile); view.tiles[key]=nil end end
+			syncCanvas(view)
 		end
 		S.inventorySync=function()
 			if S.closed or Destroyed or not inv.enabled then return end
-			local pg=LocalPlayer:FindFirstChild('PlayerGui'); local gameGui=findPath(pg,'MainGUI','Game'); local found={}
-			for _,name in ipairs({'Inventory','Inventory2'}) do
-				local host=findPath(gameGui,name,'Main','Weapons')
-				if host and host:IsA('GuiObject') then found[host]=true; if not inv.views[host] then inv.views[host]=makeView(host) end end
-			end
-			for host,view in pairs(inv.views) do if not found[host] or not view.root.Parent then detach(view); inv.views[host]=nil else view.refresh() end end
+			local gameGui=path(LocalPlayer:FindFirstChild('PlayerGui'),'MainGUI','Game'); local found={}
+			local classic=path(gameGui,'Inventory','Main','Weapons','Items')
+			for _,g in ipairs({'Current','Classic'}) do syncList(path(classic,'Container',g,'Container'),classic,g,nil,found) end
+			for _,g in ipairs({'Halloween','Christmas'}) do syncList(path(classic,'Container','Holiday','Container',g,'Container'),classic,g,nil,found) end
+			local modern=path(gameGui,'Inventory2','Main','Weapons','Items')
+			if modern then syncList(path(modern,'ItemList'),modern,nil,tabsFor(modern),found) end
+			for host,view in pairs(inv.views) do if not found[host] then detach(view); inv.views[host]=nil end end
+			for tabs,state in pairs(inv.tabState) do if not tabs:IsDescendantOf(LocalPlayer) then for _,c in ipairs(state.connections) do c:Disconnect() end; inv.tabState[tabs]=nil end end
+			local count=0; for _,view in pairs(inv.views) do for _ in pairs(view.tiles) do count+=1 end end
+			if count==0 then inventoryButton.Text=L('Aguardando lista nativa…','Waiting for native list…')
+			else inventoryButton.Text=L('Remover skins locais','Remove local skins') end
 		end
-		S.inventoryImage=function(img) for _,view in pairs(inv.views) do if img:IsDescendantOf(view.root) then return true end end; return false end
+		local function clearTabs() for tabs,state in pairs(inv.tabState) do for _,c in ipairs(state.connections) do c:Disconnect() end; inv.tabState[tabs]=nil end end
 		S.inventoryToggle=function()
 			inv.enabled=not inv.enabled; S.inventoryEnabled=inv.enabled
-			if inv.enabled then S.inventorySync(); if not S.loaded then loadCatalog() end; if S.warmAssets then S.warmAssets() end
-			else clearViews() end
-			inventoryButton.Text=inv.enabled and L('Remover skins locais','Remove local skins') or L('Adicionar 171 skins','Add 171 skins')
+			if inv.enabled then if not S.loaded then loadCatalog() end; S.inventorySync()
+			else clearViews(); clearTabs(); inventoryButton.Text=L('Adicionar 171 skins locais','Add 171 local skins') end
 		end
 		S.inventoryTick=function(dt)
 			if not inv.enabled then return end; inv.elapsed=inv.elapsed+dt; if inv.elapsed<.5 then return end; inv.elapsed=0
-			local ok,err=pcall(S.inventorySync); if not ok and S.inventoryError~=tostring(err) then S.inventoryError=tostring(err); warn('[SillyHub / Atelier] Local inventory: '..S.inventoryError) end
+			local ok,err=pcall(S.inventorySync); if not ok and S.inventoryError~=tostring(err) then S.inventoryError=tostring(err); warn('[SillyHub / Atelier] Native local list: '..S.inventoryError) end
 		end
-		S.inventoryDestroy=function() inv.enabled=false; clearViews(); S.inventoryEnabled=false end
+		S.inventoryDestroy=function() inv.enabled=false; clearViews(); clearTabs(); S.inventoryEnabled=false end
 	end
 	local accumulator=0
 	track(LocalPlayer.CharacterRemoving:Connect(function()
