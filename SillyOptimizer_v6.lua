@@ -18649,7 +18649,7 @@ function G.mm2PredictionValue(value,default,minimum,maximum)
 end
 
 function G.mm2SheriffPreferences(source)
-	local out={shootMurder=false,shootPrediction=false,shootPredictionAmount=100,shootPredictionExtra=35,shootPredictionOwn=0,shootPredictionPing=100,shootPredictionVertical=100,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
+	local out={shootMurder=false,shootPrediction=false,shootPredictionAmount=100,shootPredictionExtra=35,shootPredictionOwn=0,shootPredictionPing=100,shootPredictionVertical=100,knifePrediction=false,knifePredictionAmount=100,knifePredictionExtra=35,knifePredictionOwn=0,knifePredictionPing=100,knifePredictionVertical=100,silentAim=false,silentKnife=false,autoGetGun=false,autoFarm=false,touchFling=false,farmSpeed=16,farmMode="Tween",farmReset=false,farmGoal=0,farmTime=0,farmAutoStop=true,farmStopDeath=false,farmPauseRespawn=false,farmHumanize=true,buttonPos=nil}
 	if type(source)~="table" then return out end
 	if type(source.farmSpeed)=="number" and source.farmSpeed==source.farmSpeed then out.farmSpeed=math.clamp(math.floor(source.farmSpeed+0.5),10,60) end
 	if type(source.farmMode)=="string" and ({Tween=true,Walk=true,Glide=true,["Instant TP"]=true,["Void TP"]=true})[source.farmMode] then out.farmMode=source.farmMode end
@@ -18667,6 +18667,12 @@ function G.mm2SheriffPreferences(source)
 	out.shootPredictionOwn=G.mm2PredictionValue(source.shootPredictionOwn,0,0,100)
 	out.shootPredictionPing=G.mm2PredictionValue(source.shootPredictionPing,100,0,200)
 	out.shootPredictionVertical=G.mm2PredictionValue(source.shootPredictionVertical,100,0,200)
+	out.knifePrediction=source.knifePrediction==true
+	out.knifePredictionAmount=G.mm2PredictionValue(source.knifePredictionAmount,100,0,200)
+	out.knifePredictionPing=G.mm2PredictionValue(source.knifePredictionPing,100,0,200)
+	out.knifePredictionExtra=G.mm2PredictionValue(source.knifePredictionExtra,35,-100,250)
+	out.knifePredictionVertical=G.mm2PredictionValue(source.knifePredictionVertical,100,0,200)
+	out.knifePredictionOwn=G.mm2PredictionValue(source.knifePredictionOwn,0,0,100)
 	local pos=type(source.buttonPos)=="table" and source.buttonPos or nil
 	local x=pos and tonumber(pos.x) or nil
 	local y=pos and tonumber(pos.y) or nil
@@ -18712,6 +18718,12 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 			shootPredictionOwn = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionOwn,0,0,100),
 			shootPredictionPing = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionPing,100,0,200),
 			shootPredictionVertical = G.mm2PredictionValue(Ext.mm2Sheriff.shootPredictionVertical,100,0,200),
+			knifePrediction = Ext.mm2Sheriff.knifePrediction == true,
+			knifePredictionAmount = G.mm2PredictionValue(Ext.mm2Sheriff.knifePredictionAmount,100,0,200),
+			knifePredictionPing = G.mm2PredictionValue(Ext.mm2Sheriff.knifePredictionPing,100,0,200),
+			knifePredictionExtra = G.mm2PredictionValue(Ext.mm2Sheriff.knifePredictionExtra,35,-100,250),
+			knifePredictionVertical = G.mm2PredictionValue(Ext.mm2Sheriff.knifePredictionVertical,100,0,200),
+			knifePredictionOwn = G.mm2PredictionValue(Ext.mm2Sheriff.knifePredictionOwn,0,0,100),
 			silentAim = Ext.mm2Sheriff.silentAim == true,
 			silentKnife = Ext.mm2Sheriff.silentKnife == true,
 			autoGetGun = Ext.mm2Sheriff.autoGetGun == true,
@@ -23462,6 +23474,12 @@ G.onFirstVisit("murder", function()
 	sheriffState.shootPredictionOwn=G.mm2PredictionValue(sheriffState.shootPredictionOwn,0,0,100)
 	sheriffState.shootPredictionPing=G.mm2PredictionValue(sheriffState.shootPredictionPing,100,0,200)
 	sheriffState.shootPredictionVertical=G.mm2PredictionValue(sheriffState.shootPredictionVertical,100,0,200)
+	sheriffState.knifePrediction=sheriffState.knifePrediction==true
+	sheriffState.knifePredictionAmount=G.mm2PredictionValue(sheriffState.knifePredictionAmount,100,0,200)
+	sheriffState.knifePredictionPing=G.mm2PredictionValue(sheriffState.knifePredictionPing,100,0,200)
+	sheriffState.knifePredictionExtra=G.mm2PredictionValue(sheriffState.knifePredictionExtra,35,-100,250)
+	sheriffState.knifePredictionVertical=G.mm2PredictionValue(sheriffState.knifePredictionVertical,100,0,200)
+	sheriffState.knifePredictionOwn=G.mm2PredictionValue(sheriffState.knifePredictionOwn,0,0,100)
 	if type(sheriffState.buttonPos)~="table" then sheriffState.buttonPos=nil end
 	Ext.mm2Sheriff = sheriffState
 	body.Active=true
@@ -23631,7 +23649,8 @@ G.onFirstVisit("murder", function()
 			last.p=p; last.v=v; last.raw=raw; last.a=a; last.t=now; last.ground=ground
 			return last
 		end
-		local function ping(now,force)
+		local function ping(now,force,measure)
+			local P=measure or P
 			if not force and now<P.nextPing then return end
 			P.nextPing=now+0.20
 			local ok,rtt=pcall(LocalPlayer.GetNetworkPing,LocalPlayer)
@@ -23741,6 +23760,75 @@ G.onFirstVisit("murder", function()
 				d=d-displacement(P.own,ownTime,ownTime,gravity,P.own.ground)*ownWeight
 			end
 			return pos+cap(d,24)
+		end
+		-- Knife: independent history and latency, sampled outside the namecall hook.
+		local K={nextPing=0}
+		function shotUtil.stopKnifePrediction()
+			table.clear(K); K.nextPing=0
+		end
+		function shotUtil.sampleKnife(root,hum,char,knife)
+			if not (sheriffState.knifePrediction and sheriffState.knifePredictionAmount>0 and root and hum and char and knife) then
+				shotUtil.stopKnifePrediction(); return
+			end
+			local now=os.clock()
+			local previous=K.target
+			K.target=sample(root,hum,previous,now)
+			K.own=sample(char:FindFirstChild("HumanoidRootPart"),char:FindFirstChildOfClass("Humanoid"),K.own,now)
+			if not K.target then return end
+			ping(now,false,K)
+			local speed=knife:GetAttribute("ThrowSpeed")
+			if type(speed)~="number" or speed~=speed or speed<=0 or speed>=math.huge then speed=96 end -- observed ThrowSpeed in both supplied captures
+			K.speed=speed
+			K.gravity=math.clamp(Workspace.Gravity,0,300)
+			local model=root.Parent
+			local height=clearance(root,hum,model)
+			local params=RaycastParams.new()
+			params.FilterType=Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances={model,char}
+			params.RespectCanCollide=true
+			local floor=Workspace:Raycast(root.Position,Vector3.new(0,-height-20,0),params)
+			K.floorY=floor and floor.Normal.Y>0.45 and floor.Position.Y+height or nil
+			K.grounded=math.abs(K.target.v.Y)<2 and ((K.floorY~=nil and root.Position.Y-K.floorY<=0.35) or (not floor and K.target.ground))
+		end
+		-- This function only consumes cached state and value types: no nested Instance namecalls.
+		local function knifeOffset(m,t,vt,gravity,grounded)
+			if not m then return ZERO end
+			local v,a=m.v,m.a*m.confidence
+			local speed=math.sqrt(v.X*v.X+v.Z*v.Z)
+			local x,z=0,0
+			if speed>0.35 then
+				local at=math.min(t,0.25) -- acceleration history is short-lived; don't amplify it over the entire flight
+				local braking=(a.X*v.X+a.Z*v.Z)/speed
+				if braking<0 then at=math.min(at,speed/(-braking)) end
+				x=v.X*at+0.5*a.X*at*at; z=v.Z*at+0.5*a.Z*at*at
+				local vx,vz=v.X+a.X*at,v.Z+a.Z*at
+				if vx*v.X+vz*v.Z>0 then x=x+vx*(t-at); z=z+vz*(t-at) end
+			end
+			local y=grounded and math.abs(v.Y)<2 and 0 or v.Y*vt-(grounded and 0 or 0.5*gravity*vt*vt)
+			return Vector3.new(x,y,z)
+		end
+		function shotUtil.predictKnife(root,pos,origin)
+			local strength=sheriffState.knifePredictionAmount/100
+			local m=K.target
+			if not sheriffState.knifePrediction or strength<=0 or not m or m.part~=root or os.clock()-m.t>0.20 or not K.speed then return pos end
+			local latency=(K.rawPing or K.rtt or 0.06)*0.7+(K.rtt or K.rawPing or 0.06)*0.3
+			local network=latency*sheriffState.knifePredictionPing/100+sheriffState.knifePredictionExtra/1000+math.min(K.jitter or 0,0.06)*0.5
+			local travel=(pos-origin).Magnitude/K.speed
+			local d=ZERO
+			for _=1,4 do
+				local t=math.clamp((travel+network)*strength,0,1.25)
+				local vt=math.clamp(t*sheriffState.knifePredictionVertical/100,0,1.25)
+				d=knifeOffset(m,t,vt,K.gravity,K.grounded)
+				if d.Y<0 and K.floorY then d=Vector3.new(d.X,math.max(d.Y,math.min(0,K.floorY-pos.Y)),d.Z) end
+				local ownWeight=sheriffState.knifePredictionOwn/100
+				if ownWeight>0 and K.own then
+					local ownTime=math.clamp(latency*0.5*strength,0,0.20)
+					d=d-knifeOffset(K.own,ownTime,ownTime,K.gravity,K.own.ground)*ownWeight
+				end
+				d=cap(d,40)
+				travel=(pos+d-origin).Magnitude/K.speed
+			end
+			return pos+d
 		end
 	end
 	local function shootReport(message)
@@ -23904,7 +23992,10 @@ G.onFirstVisit("murder", function()
 		track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			if sheriffButton and sheriffButton.Parent then G.defer(function() if sheriffButton and sheriffButton.Parent then clampSheriffButton(true) end end) end
 		end))
-		sheriffButton.Activated:Connect(function() equipSheriffGun() end)
+		track(sheriffButton.InputBegan:Connect(function(input)
+			if Destroyed or not sheriffButton.Visible or not Gui.Enabled or sheriffState.shootMurder~=true then return end
+			if input.UserInputState==Enum.UserInputState.Begin and isPress(input) then equipSheriffGun() end
+		end))
 		applySheriffButtonTheme()
 		clampSheriffButton(false)
 	end
@@ -24178,8 +24269,12 @@ G.onFirstVisit("murder", function()
 		local legacyHook=silentGenv.__SillyHubMM2Silent
 		if type(legacyHook)=="table" then legacyHook.enabled=false; legacyHook.knifeEnabled=false; legacyHook.rewrite=nil end
 	end
-	local silentHook=silentGenv.__SillyHubMM2SilentHF3
-	if type(silentHook)~="table" then silentHook={installed=false,enabled=false}; silentGenv.__SillyHubMM2SilentHF3=silentHook end
+	do
+		local previous=silentGenv.__SillyHubMM2SilentHF3
+		if type(previous)=="table" then previous.enabled=false; previous.knifeEnabled=false; previous.rewrite=nil end
+	end
+	local silentHook=silentGenv.__SillyHubMM2SilentHF7
+	if type(silentHook)~="table" then silentHook={installed=false,enabled=false}; silentGenv.__SillyHubMM2SilentHF7=silentHook end
 	silentHook.getRoot=function() if Destroyed then return nil end return findMurderer() end
 	-- Use exactly the remote selected by Shoot Murder. Unknown signatures are forwarded unchanged.
 	silentHook.owner=session
@@ -24190,19 +24285,22 @@ G.onFirstVisit("murder", function()
 		local function refresh()
 			if Destroyed then return end
 			local char=LocalPlayer.Character
-			cache.char=char; cache.knifeRemote=nil; cache.knifeRoot=nil; cache.knifeHum=nil; cache.knifeTool=nil
+			cache.char=char; cache.knifeRemote=nil; cache.knifeRoot=nil; cache.knifeHum=nil; cache.knifeTool=nil; cache.knifeFire=nil
 			cache.gunRemote=nil; cache.gunRoot=nil; cache.gunHum=nil; cache.gunTool=nil; cache.gunKind=nil
-			if not char then return end
+			if not char then shotUtil.stopKnifePrediction(); return end
 			if silentHook.knifeEnabled then
 				local knife=char:FindFirstChild("Knife")
 				local events=knife and knife:IsA("Tool") and knife:FindFirstChild("Events")
 				local remote=events and events:FindFirstChild("KnifeThrown")
 				if remote and remote:IsA("RemoteEvent") then
 					cache.knifeRemote=remote; cache.knifeTool=knife
+					-- PC only: obtain the original member outside __namecall, so forwarding need not depend on the executor's saved namecall context.
+					if not touch then cache.knifeFire=remote.FireServer end
 					local root=silentHook.getKnifeRoot and silentHook.getKnifeRoot()
 					cache.knifeRoot=root; cache.knifeHum=root and root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
-				end
-			end
+					shotUtil.sampleKnife(root,cache.knifeHum,char,knife)
+				else shotUtil.stopKnifePrediction() end
+			else shotUtil.stopKnifePrediction() end
 			if silentHook.enabled then
 				local tool=char:FindFirstChild(sheriffToolName)
 				local remote=tool and tool:IsA("Tool") and getGunRemote(tool)
@@ -24217,6 +24315,7 @@ G.onFirstVisit("murder", function()
 		function shotUtil.stopSilentCache()
 			if cache.connection then cache.connection:Disconnect(); Connections[cache.connection]=nil; cache.connection=nil end
 			table.clear(cache)
+			shotUtil.stopKnifePrediction()
 		end
 		function shotUtil.syncSilentCache()
 			if not Destroyed and (silentHook.enabled or silentHook.knifeEnabled) then
@@ -24245,10 +24344,13 @@ G.onFirstVisit("murder", function()
 				if args.n~=2 or typeof(args[1])~="CFrame" or typeof(args[2])~="CFrame" then return nil end
 				local pos=livePosition(cache.knifeRoot,cache.knifeHum)
 				if not pos then return nil end
-				local length=(pos-args[1].Position).Magnitude
+				local origin=args[1].Position
+				pos=shotUtil.predictKnife(cache.knifeRoot,pos,origin)
+				local length=(pos-origin).Magnitude
 				if not (length>=0.5 and length<math.huge) then return nil end
 				args[2]=CFrame.new(pos)
-				return args
+				-- Only the recognized knife call on desktop uses member forwarding; mobile and gun keep the existing path.
+				return args,cache.knifeFire
 			end
 			if not silentHook.enabled or inst~=cache.gunRemote or not cache.gunTool or cache.gunTool.Parent~=cache.char then return nil end
 			local args=table.pack(...)
@@ -24276,8 +24378,11 @@ G.onFirstVisit("murder", function()
 			if (silentHook.enabled or silentHook.knifeEnabled) and silentHook.rewrite then
 				local ok,method=pcall(getMethod)
 				if ok and (method=="FireServer" or method=="InvokeServer") then
-					local pass,args=pcall(silentHook.rewrite,method,self,...)
-					if pass and args then return old(self,table.unpack(args,1,args.n)) end
+					local pass,args,member=pcall(silentHook.rewrite,method,self,...)
+					if pass and args then
+						if type(member)=="function" then return member(self,table.unpack(args,1,args.n)) end
+						return old(self,table.unpack(args,1,args.n))
+					end
 				end
 			end
 			return old(self,...)
@@ -24453,7 +24558,8 @@ G.onFirstVisit("murder", function()
 		end
 		-- A opção de diagnóstico anterior não deve ativar automaticamente a alteração de mira.
 		sheriffState.silentKnife=false
-		toggleCard(2*(cardH+gap)+shootExtra,cardH,"Silent Aim Knife","Tenta direcionar o arremesso ao jogador vivo mais próximo.","silentKnife",function(v)
+		shotUtil.knifeExtra=42+5*(touch and 84 or 68)
+		local knifeCard=toggleCard(2*(cardH+gap)+shootExtra,cardH+shotUtil.knifeExtra,"Silent Aim Knife","Tenta direcionar o arremesso ao jogador vivo mais próximo.","silentKnife",function(v)
 			if v and not installSilentHook("knife") then
 				pcall(toast,"Silent Aim Knife: hook indisponível; lançamento nativo preservado.",C.Warn)
 				silentHook.knifeEnabled=false
@@ -24462,6 +24568,29 @@ G.onFirstVisit("murder", function()
 			silentHook.knifeEnabled=v
 			shotUtil.syncSilentCache()
 		end)
+		do
+			local prediction=make("TextButton",{Name="KnifePrediction",Text="",BackgroundColor3=C.Surface2,AutoButtonColor=false,BorderSizePixel=0,Position=UDim2.fromOffset(14,cardH),Size=UDim2.new(1,-28,0,36),Parent=knifeCard},{corner(9)})
+			text({Text="Prediction",Font=F.Semi,TextSize=13,TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Left,Position=UDim2.fromOffset(10,0),Size=UDim2.new(1,-72,1,0),Parent=prediction})
+			local sw=Switch(prediction,A,sheriffState.knifePrediction==true,true)
+			sw.frame.Position=UDim2.new(1,-6,0.5,0)
+			local sliderH=touch and 84 or 68
+			local sliders={}
+			for i,spec in ipairs({{"knifePredictionAmount","Prediction (%)",0,200,5},{"knifePredictionPing","Peso do ping (%)",0,200,5},{"knifePredictionExtra","Ajuste de latência (ms)",-100,250,5},{"knifePredictionVertical","Prediction vertical (%)",0,200,5},{"knifePredictionOwn","Movimento próprio (%)",0,100,5}}) do
+				local key,label,minimum,maximum,step=table.unpack(spec)
+				local holder=make("Frame",{Name="KnifePredictionSlider"..i,Position=UDim2.fromOffset(14,cardH+42+(i-1)*sliderH),Size=UDim2.new(1,-28,0,sliderH),BackgroundTransparency=1,Parent=knifeCard})
+				local api=Ext.slider(holder,{label=label,min=minimum,max=maximum,step=step,value=sheriffState[key],scroller=body,stableActiveColor=true,onChange=function(v)
+					sheriffState[key]=v; shotUtil.syncSilentCache(); if scheduleSave then scheduleSave() end
+				end},A)
+				api.SetActive(sheriffState.knifePrediction==true); sliders[i]=api
+			end
+			sw.onChange=function(v)
+				sheriffState.knifePrediction=v==true
+				for _,api in ipairs(sliders) do api.SetActive(v==true) end
+				shotUtil.syncSilentCache()
+				if scheduleSave then scheduleSave() end
+			end
+			prediction.Activated:Connect(function() sw.Toggle() end)
+		end
 
 		-- Auto Farm: ciclo de vida independente dos controles visuais.
 		sheriffState.farmGoal=math.clamp(math.floor((tonumber(sheriffState.farmGoal) or 0)+0.5),0,1000)
@@ -25601,7 +25730,7 @@ G.onFirstVisit("murder", function()
 			end
 			local card=Ext.card(sheriffPanel,4,cardH)
 			card.Name="MM2SheriffGetGun"
-			card.Position=UDim2.fromOffset(0,3*(cardH+gap)+shootExtra)
+			card.Position=UDim2.fromOffset(0,3*(cardH+gap)+shootExtra+shotUtil.knifeExtra)
 			local header=make("TextButton",{Name="MM2GridHeader",Text="",AutoButtonColor=false,BackgroundColor3=C.Surface,BorderSizePixel=0,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,cardH-8),Parent=card},{corner(14)})
 			Ext.avatarFeedback(header,A,true)
 			local iconSize=touch and 38 or 34
@@ -25616,9 +25745,9 @@ G.onFirstVisit("murder", function()
 			local action=make("Frame",{Name="MM2GridControl",AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-10,0.5,0),Size=UDim2.fromOffset(58,28),BackgroundColor3=A,BorderSizePixel=0,Parent=header},{corner(9)})
 			text({Text="Pegar",Font=F.Bold,TextSize=11,TextColor3=C.Ink,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=action})
 			track(header.Activated:Connect(function() attempt(true) end))
-			toggleCard(4*(cardH+gap)+shootExtra,cardH,"Auto Get Gun","Pega a Gun dropada sozinho e volta ao lugar.","autoGetGun",setAuto)
+			toggleCard(4*(cardH+gap)+shootExtra+shotUtil.knifeExtra,cardH,"Auto Get Gun","Pega a Gun dropada sozinho e volta ao lugar.","autoGetGun",setAuto)
 		end
-		sheriffPanel.Size=UDim2.new(1,-2,0,5*cardH+4*gap+shootExtra)
+		sheriffPanel.Size=UDim2.new(1,-2,0,5*cardH+4*gap+shootExtra+shotUtil.knifeExtra)
 
 		-- Redesign exclusivamente visual: mesmos cards, icones, callbacks e controles.
 		do
@@ -25676,7 +25805,7 @@ G.onFirstVisit("murder", function()
 					local x=(i-1)*(cell+gap)
 					place(c,x,y,i==count and width-x or cell,maxH)
 					local header=c:FindFirstChild("MM2GridHeader")
-					if header and not c:FindFirstChild("ShootMurderBind") and not c:FindFirstChild("ShootMurderPrediction") and not c:FindFirstChild("MM2GridSlider") then
+					if header and not c:FindFirstChild("ShootMurderBind") and not c:FindFirstChild("ShootMurderPrediction") and not c:FindFirstChild("KnifePrediction") and not c:FindFirstChild("MM2GridSlider") then
 						header.Size=UDim2.new(1,-8,0,maxH-8)
 					end
 				end
@@ -25698,14 +25827,15 @@ G.onFirstVisit("murder", function()
 						bind.Size=UDim2.new(1,-28,0,36)
 						h+=44
 					end
-					local prediction=c:FindFirstChild("ShootMurderPrediction")
+					local prediction=c:FindFirstChild("ShootMurderPrediction") or c:FindFirstChild("KnifePrediction")
 					if prediction then
+						local prefix=prediction.Name=="KnifePrediction" and "KnifePredictionSlider" or "ShootPredictionSlider"
 						prediction.Position=UDim2.fromOffset(14,h)
 						prediction.Size=UDim2.new(1,-28,0,36)
 						h+=42
 						local sliderH=touch and 84 or 68
 						for i=1,5 do
-							local holder=c:FindFirstChild("ShootPredictionSlider"..i)
+							local holder=c:FindFirstChild(prefix..i)
 							if holder then holder.Position=UDim2.fromOffset(14,h); holder.Size=UDim2.new(1,-28,0,sliderH); h+=sliderH end
 						end
 					end
@@ -25713,7 +25843,9 @@ G.onFirstVisit("murder", function()
 				end
 				local y=equalRow({sheriffCards[1]},0,w,height)
 				local cols=w>=490 and 2 or 1
-				for i=2,#sheriffCards,cols do
+				y=equalRow({sheriffCards[2]},y,w,height)
+				y=equalRow({sheriffCards[3]},y,w,height)
+				for i=4,#sheriffCards,cols do
 					local row={sheriffCards[i]}
 					if cols==2 and sheriffCards[i+1] then row[2]=sheriffCards[i+1] end
 					y=equalRow(row,y,w,height)
@@ -26619,7 +26751,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF6"
+local BUILD_ID = "2026-12-09-HF7"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
