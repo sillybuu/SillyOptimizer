@@ -2664,6 +2664,67 @@ local Active = {}
 G.Saved, G.Stat, G.Scanning, G.Watchers = {}, {}, {}, {}
 G.ById, G.ClassOptions, G.FarmIds = {}, {}, {}
 
+-- Observadores de personagens alheios: cada jogador possui apenas um ciclo de vida.
+function Ext.observeOtherCharacters(onChar)
+	local entries, closed = {}, false
+	local function clear(e)
+		local release = e.release
+		e.char, e.release = nil, nil
+		if release then release() end
+	end
+	local function remove(player)
+		local e = entries[player]
+		if not e then return end
+		entries[player] = nil
+		e.added:Disconnect(); e.removing:Disconnect()
+		clear(e)
+	end
+	local function add(player)
+		if closed or player == LocalPlayer or player.Parent ~= Players or entries[player] then return end
+		local e = {}; entries[player] = e
+		local function bind(char)
+			if closed or entries[player] ~= e or player.Character ~= char or e.char == char then return end
+			clear(e); e.char = char; e.release = onChar(char)
+		end
+		e.added = player.CharacterAdded:Connect(bind)
+		e.removing = player.CharacterRemoving:Connect(function(char)
+			if e.char == char then clear(e) end
+		end)
+		if player.Character then bind(player.Character) end
+	end
+	local added = Players.PlayerAdded:Connect(add)
+	local removing = Players.PlayerRemoving:Connect(remove)
+	for _, player in ipairs(Players:GetPlayers()) do add(player) end
+	return function()
+		if closed then return end
+		closed = true; added:Disconnect(); removing:Disconnect()
+		for player in pairs(entries) do remove(player) end
+	end
+end
+
+-- Registro de descendentes por personagem, com restauração na saída e no desligamento.
+function Ext.observeCharacterVisuals(char, apply, restoreVisual)
+	local owned, closed = {}, false
+	local function add(obj)
+		if closed or owned[obj] or not obj:IsDescendantOf(char) then return end
+		local ok, changed = pcall(apply, obj)
+		if ok and changed then owned[obj] = true
+		elseif not ok then pcall(restoreVisual, obj) end
+	end
+	local function remove(obj)
+		if not owned[obj] then return end
+		owned[obj] = nil; pcall(restoreVisual, obj)
+	end
+	local added = char.DescendantAdded:Connect(add)
+	local removing = char.DescendantRemoving:Connect(remove)
+	for _, obj in ipairs(char:GetDescendants()) do add(obj) end
+	return function()
+		if closed then return end
+		closed = true; added:Disconnect(); removing:Disconnect()
+		for obj in pairs(owned) do remove(obj) end
+	end
+end
+
 local OPTIONS
 do -- definição das opções em escopo próprio (economiza variáveis locais)
 local function isTerrain(inst)
@@ -2688,51 +2749,32 @@ local function renderT()
 end
 
 -- animações de outros jogadores
-local animConns, animChars = {}, 0
+local animRelease, animChars = nil, 0
 local function animOff()
-	for _, c in ipairs(animConns) do
-		c:Disconnect()
-	end
-	table.clear(animConns)
+	if animRelease then animRelease(); animRelease = nil end
 	animChars = 0
 end
 local function animHookChar(char)
-	G.spawn(function()
+	local closed, connection = false, nil
+	local function stopTrack(t) pcall(t.Stop, t, 0) end
+	local worker = G.spawn(function()
 		local hum = char:WaitForChild("Humanoid", 10)
-		if not hum or not Active.anim_others then
-			return
-		end
+		if not hum or closed or not Active.anim_others then return end
 		local animator = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 10)
-		if not animator or not Active.anim_others then
-			return
-		end
-		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-			pcall(function()
-				t:Stop(0)
-			end)
-		end
+		if not animator or closed or not Active.anim_others then return end
+		connection = animator.AnimationPlayed:Connect(function(t)
+			if not closed and Active.anim_others then stopTrack(t) end
+		end)
 		animChars += 1
-		table.insert(animConns, animator.AnimationPlayed:Connect(function(t)
-			pcall(function()
-				t:Stop(0)
-			end)
-		end))
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do stopTrack(t) end
 	end)
-end
-local function animHookPlayer(plr)
-	if plr == LocalPlayer then
-		return
+	return function()
+		closed = true; G.cancel(worker)
+		if connection then connection:Disconnect(); connection = nil; animChars -= 1 end
 	end
-	if plr.Character then
-		animHookChar(plr.Character)
-	end
-	table.insert(animConns, plr.CharacterAdded:Connect(animHookChar))
 end
 local function animOn()
-	for _, plr in ipairs(Players:GetPlayers()) do
-		animHookPlayer(plr)
-	end
-	table.insert(animConns, Players.PlayerAdded:Connect(animHookPlayer))
+	animRelease = Ext.observeOtherCharacters(animHookChar)
 	return true
 end
 
@@ -2931,51 +2973,30 @@ Ext.run(function()
 	end
 
 	-- acessórios dos outros jogadores (chapéus, cabelos, asas…)
-	local ACC = { store = {}, conns = {}, n = 0 }
+	local ACC = { store = {}, n = 0 }
 	local function accHide(inst)
-		if inst:IsA("BasePart") and inst:FindFirstAncestorOfClass("Accessory") then
-			if ACC.store[inst] == nil then
-				ACC.store[inst] = inst.LocalTransparencyModifier
-				ACC.n += 1
-			end
-			inst.LocalTransparencyModifier = 1
+		if not inst:IsA("BasePart") or not inst:FindFirstAncestorOfClass("Accessory") then return false end
+		if ACC.store[inst] == nil then
+			ACC.store[inst] = inst.LocalTransparencyModifier; ACC.n += 1
 		end
+		inst.LocalTransparencyModifier = 1
+		return true
 	end
-	local function accChar(char)
-		for _, d in ipairs(char:GetDescendants()) do
-			pcall(accHide, d)
-		end
-		table.insert(ACC.conns, char.DescendantAdded:Connect(function(d)
-			pcall(accHide, d)
-		end))
-	end
-	local function accPlr(plr)
-		if plr == LocalPlayer then
-			return
-		end
-		if plr.Character then
-			accChar(plr.Character)
-		end
-		table.insert(ACC.conns, plr.CharacterAdded:Connect(accChar))
+	local function accRestore(inst)
+		local original = ACC.store[inst]
+		if original == nil then return end
+		ACC.store[inst] = nil; ACC.n -= 1
+		inst.LocalTransparencyModifier = original
 	end
 	local function accOn()
-		for _, plr in ipairs(Players:GetPlayers()) do
-			accPlr(plr)
-		end
-		table.insert(ACC.conns, Players.PlayerAdded:Connect(accPlr))
+		ACC.release = Ext.observeOtherCharacters(function(char)
+			return Ext.observeCharacterVisuals(char, accHide, accRestore)
+		end)
 		return true
 	end
 	local function accOff()
-		for _, c in ipairs(ACC.conns) do
-			c:Disconnect()
-		end
-		table.clear(ACC.conns)
-		for p, v in pairs(ACC.store) do
-			pcall(function()
-				p.LocalTransparencyModifier = v
-			end)
-		end
-		table.clear(ACC.store)
+		if ACC.release then ACC.release(); ACC.release = nil end
+		for inst in pairs(ACC.store) do pcall(accRestore, inst) end
 		ACC.n = 0
 	end
 
@@ -3686,7 +3707,7 @@ Ext.run(function()
 	end
 
 	-- Esconder outros jogadores (só no seu cliente)
-	local hideStore, hideConns, hideChars = {}, {}, {}
+	local hideStore, hideChars, hideRelease = {}, {}, nil
 	local function hideOne(inst)
 		local prop, value
 		if inst:IsA("BasePart") then
@@ -3698,59 +3719,33 @@ Ext.run(function()
 		elseif inst:IsA("Humanoid") then
 			prop, value = "DisplayDistanceType", Enum.HumanoidDisplayDistanceType.None
 		else
-			return
+			return false
 		end
-		if hideStore[inst] == nil then
-			hideStore[inst] = { prop, inst[prop] }
-		end
+		if hideStore[inst] == nil then hideStore[inst] = { prop, inst[prop] } end
 		inst[prop] = value
+		return true
 	end
-	local function hideChar(char)
-		hideChars[char] = true
-		for _, d in ipairs(char:GetDescendants()) do
-			pcall(hideOne, d)
-		end
-		table.insert(hideConns, char.DescendantAdded:Connect(function(d)
-			pcall(hideOne, d)
-		end))
-		table.insert(hideConns, char.AncestryChanged:Connect(function(_, parent)
-			if not parent then
-				hideChars[char] = nil
-			end
-		end))
-	end
-	local function hidePlr(plr)
-		if plr == LocalPlayer then
-			return
-		end
-		if plr.Character then
-			hideChar(plr.Character)
-		end
-		table.insert(hideConns, plr.CharacterAdded:Connect(hideChar))
+	local function hideRestore(inst)
+		local rec = hideStore[inst]
+		if not rec then return end
+		hideStore[inst] = nil; inst[rec[1]] = rec[2]
 	end
 	local function hidePlayersOn()
-		for _, plr in ipairs(Players:GetPlayers()) do
-			hidePlr(plr)
-		end
-		table.insert(hideConns, Players.PlayerAdded:Connect(hidePlr))
+		hideRelease = Ext.observeOtherCharacters(function(char)
+			hideChars[char] = true
+			local release = Ext.observeCharacterVisuals(char, hideOne, hideRestore)
+			return function() hideChars[char] = nil; release() end
+		end)
 		return true
 	end
 	local function hidePlayersOff()
-		for _, c in ipairs(hideConns) do
-			c:Disconnect()
-		end
-		table.clear(hideConns)
+		if hideRelease then hideRelease(); hideRelease = nil end
 		table.clear(hideChars)
-		for inst, rec in pairs(hideStore) do
-			pcall(function()
-				inst[rec[1]] = rec[2]
-			end)
-		end
-		table.clear(hideStore)
+		for inst in pairs(hideStore) do pcall(hideRestore, inst) end
 	end
 
 	-- Esconder telas do jogo (ScreenGuis do PlayerGui, menos as nossas)
-	local guiStore, guiConns, guiCount = {}, {}, 0
+	local guiStore, guiConns, guiWatch, guiCount = {}, {}, {}, 0
 	local function hideScreenGui(g)
 		if not g:IsA("ScreenGui") or g:GetAttribute("SillyOptimizer") then
 			return
@@ -3759,14 +3754,23 @@ Ext.run(function()
 			guiStore[g] = g.Enabled
 			guiCount += 1
 			-- se o jogo religar a tela, ela volta a ser escondida
-			table.insert(guiConns, g:GetPropertyChangedSignal("Enabled"):Connect(function()
-				if Active.hide_game_gui and g.Enabled then
+			guiWatch[g] = g:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if Active.hide_game_gui and guiWatch[g] and g.Enabled then
 					guiStore[g] = true
 					g.Enabled = false
 				end
-			end))
+			end)
 		end
 		g.Enabled = false
+	end
+	local function releaseScreenGui(g)
+		local conn = guiWatch[g]
+		if conn then conn:Disconnect(); guiWatch[g] = nil end
+		local original = guiStore[g]
+		if original ~= nil then
+			guiStore[g] = nil; guiCount -= 1
+			pcall(function() g.Enabled = original end)
+		end
 	end
 	local function gameGuiOn()
 		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -3777,8 +3781,9 @@ Ext.run(function()
 			pcall(hideScreenGui, g)
 		end
 		table.insert(guiConns, pg.ChildAdded:Connect(function(g)
-			pcall(hideScreenGui, g)
+			if Active.hide_game_gui and g.Parent == pg then pcall(hideScreenGui, g) end
 		end))
+		table.insert(guiConns, pg.ChildRemoved:Connect(releaseScreenGui))
 		return true
 	end
 	local function gameGuiOff()
@@ -3786,12 +3791,8 @@ Ext.run(function()
 			c:Disconnect()
 		end
 		table.clear(guiConns)
-		for g, v in pairs(guiStore) do
-			pcall(function()
-				g.Enabled = v
-			end)
-		end
-		table.clear(guiStore)
+		for g in pairs(guiStore) do releaseScreenGui(g) end
+		for g, conn in pairs(guiWatch) do conn:Disconnect(); guiWatch[g] = nil end
 		guiCount = 0
 	end
 
@@ -3831,26 +3832,24 @@ Ext.run(function()
 	end
 
 	-- Desligar tudo após N minutos
-	local timerToken, timerEnds = 0, 0
-	local function timerOn()
+	local timerToken, timerEnds, timerTask = 0, 0, nil
+	local function timerOff()
 		timerToken += 1
+		if timerTask then G.cancel(timerTask); timerTask = nil end
+	end
+	local function timerOn()
+		timerOff()
 		local my = timerToken
-		timerEnds = os.clock() + G.FarmMinutes * 60
-		G.spawn(function()
-			while Active.farm_timer and timerToken == my and not Destroyed do
-				task.wait(2)
-				if os.clock() >= timerEnds and Active.farm_timer and timerToken == my then
-					if Hooks.farmStopAll then
-						Hooks.farmStopAll("Tempo de farm encerrado")
-					end
-					return
-				end
+		local duration = G.FarmMinutes * 60
+		timerEnds = os.clock() + duration
+		timerTask = G.delay(duration, function()
+			if timerToken ~= my then return end
+			timerTask = nil
+			if Active.farm_timer and not Destroyed and Hooks.farmStopAll then
+				Hooks.farmStopAll("Tempo de farm encerrado")
 			end
 		end)
 		return true
-	end
-	local function timerOff()
-		timerToken += 1
 	end
 
 	local function countKeys(t)
@@ -4252,6 +4251,7 @@ Ext.run(function()
 	local ESP = { items = {}, conns = {}, rconn = nil, gui = nil, acc = 0 }
 	local ESP_PARTS = { "hl", "tag", "box", "line", "skeleton", "radarDot" }
 	local BOX_TOP, BOX_BOTTOM = Vector3.new(0, 2.8, 0), Vector3.new(0, -3.2, 0)
+	local HEALTH_LOW, HEALTH_HIGH = rgb(235,73,83), rgb(89,214,139)
 
 	-- Team check: só vale em jogos com times (Team definido); sem time, ninguém é aliado
 	function ESP.mate(plr)
@@ -4487,17 +4487,30 @@ Ext.run(function()
 		if not cam then
 			return
 		end
-		local vp, camPos = cam.ViewportSize, cam.CFrame.Position
+		local vp, cameraFrame = cam.ViewportSize, cam.CFrame
+		local camPos = cameraFrame.Position
 		ESP.acc += dt
 		local doName = ESP.acc >= 0.2
 		if doName then
 			ESP.acc = 0
 		end
+		-- Billboard-only and radar modes do not require per-frame player traversal.
+		if not doName and not (Active.vis_box or Active.vis_lines or Active.vis_skeleton) then return end
+		local radarOrigin, radarRotation
+		if doName and Active.vis_radar then
+			local localChar=LocalPlayer.Character
+			local mine=localChar and localChar:FindFirstChild("HumanoidRootPart")
+			if mine then
+				radarOrigin=mine.Position
+				local _,yaw=cameraFrame:ToOrientation()
+				radarRotation=CFrame.fromOrientation(0,yaw,0)
+			end
+		end
 		for _, it in pairs(ESP.items) do
 			local char = it.char
 			local root = char and char.Parent and char:FindFirstChild("HumanoidRootPart")
 			local rp = root and root.Position
-			local c = rp and cam:WorldToViewportPoint(rp)
+			local c = rp and (it.box or it.line or it.boneLines) and cam:WorldToViewportPoint(rp) or nil
 			local show = c ~= nil and c.Z > 0 and math.abs(c.X) < 1e4 and math.abs(c.Y) < 1e4
 			if it.box then
 				if show then
@@ -4531,7 +4544,7 @@ Ext.run(function()
 					if valid then
 						local ratio=math.clamp(hum.Health/hum.MaxHealth,0,1)
 						it.healthFill.Size=UDim2.new(ratio,-4*ratio,1,-4)
-						it.healthFill.BackgroundColor3=rgb(235,73,83):Lerp(rgb(89,214,139),ratio)
+						it.healthFill.BackgroundColor3=HEALTH_LOW:Lerp(HEALTH_HIGH,ratio)
 					end
 				end
 			end
@@ -4555,12 +4568,7 @@ Ext.run(function()
 				end
 			end
 			if doName and it.radarDot then
-				local mine=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-				local relative
-				if rp and mine then
-					local _,yaw=cam.CFrame:ToOrientation()
-					relative=CFrame.fromOrientation(0,yaw,0):VectorToObjectSpace(rp-mine.Position)
-				end
+				local relative=rp and radarOrigin and radarRotation:VectorToObjectSpace(rp-radarOrigin)
 				local valid=relative and Vector2.new(relative.X,relative.Z).Magnitude<=150
 				it.radarDot.Visible=valid==true
 				if valid then it.radarDot.Position=UDim2.fromScale(0.5+relative.X/320,0.5+relative.Z/320) end
@@ -4573,6 +4581,7 @@ Ext.run(function()
 		if not it then
 			return
 		end
+		if it.rootTask then G.cancel(it.rootTask); it.rootTask=nil end
 		drop(it, "hl")
 		drop(it, "tag")
 		drop(it, "skeleton"); it.boneLines=nil
@@ -4580,12 +4589,15 @@ Ext.run(function()
 		it.label=nil; it.distance=nil; it.health=nil; it.healthFill=nil
 		it.char = char
 		espSync(it)
-		G.spawn(function()
-			char:WaitForChild("HumanoidRootPart", 10)
-			if ESP.items[plr] == it and it.char == char then
-				espSync(it)
-			end
-		end)
+		if not char:FindFirstChild("HumanoidRootPart") then
+			it.rootTask=G.spawn(function()
+				char:WaitForChild("HumanoidRootPart", 10)
+				if ESP.items[plr] == it and it.char == char then
+					it.rootTask=nil
+					espSync(it)
+				end
+			end)
+		end
 	end
 	local function espTrack(plr)
 		if plr == LocalPlayer or ESP.items[plr] then
@@ -4612,6 +4624,7 @@ Ext.run(function()
 			return
 		end
 		ESP.items[plr] = nil
+		if it.rootTask then G.cancel(it.rootTask); it.rootTask=nil end
 		if it.conn then
 			it.conn:Disconnect()
 		end
@@ -4676,7 +4689,7 @@ Ext.run(function()
 		for _, it in pairs(ESP.items) do
 			espSync(it)
 		end
-		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_name or Active.vis_distance or Active.vis_health or Active.vis_skeleton or Active.vis_radar
+		local needLoop = Active.vis_box or Active.vis_lines or Active.vis_distance or Active.vis_health or Active.vis_skeleton or Active.vis_radar
 		if needLoop and not ESP.rconn then
 			ESP.acc = 1
 			ESP.rconn = RunService.RenderStepped:Connect(espStep)
@@ -5757,10 +5770,6 @@ Ext.run(function()
 		}
 	end
 
-	local function myRoot()
-		local ch = LocalPlayer.Character
-		return ch and ch:FindFirstChild("HumanoidRootPart")
-	end
 	local function camPos()
 		local cam = Workspace.CurrentCamera
 		return cam and cam.CFrame.Position
@@ -5821,7 +5830,7 @@ Ext.run(function()
 	end
 
 	-- jogadores distantes somem (só para você)
-	local FC = { dist = 150, store = {}, token = 0, count = 0 }
+	local FC = { dist = 150, store = setmetatable({}, { __mode = "k" }), token = 0, count = 0 }
 	local function fcHide(ch, hide)
 		for _, d in ipairs(ch:GetDescendants()) do
 			if d:IsA("BasePart") then
@@ -5829,7 +5838,7 @@ Ext.run(function()
 					if FC.store[d] == nil then
 						FC.store[d] = d.LocalTransparencyModifier
 					end
-					d.LocalTransparencyModifier = 1
+					if d.LocalTransparencyModifier ~= 1 then d.LocalTransparencyModifier = 1 end
 				elseif FC.store[d] ~= nil then
 					d.LocalTransparencyModifier = FC.store[d]
 					FC.store[d] = nil
@@ -5876,7 +5885,7 @@ Ext.run(function()
 
 	-- efeitos só de perto: partículas, trilhas, feixes, fogo e fumaça longe ficam desligados
 	local FX = { dist = 120, store = {}, token = 0, count = 0 }
-	local FX_CLASSES = { "ParticleEmitter", "Trail", "Beam", "Fire", "Smoke", "Sparkles" }
+	local FX_CLASSES = { ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true }
 	local function fxPos(e)
 		local p = e.Parent
 		if p and p:IsA("Attachment") then
@@ -5891,7 +5900,7 @@ Ext.run(function()
 		local my = FX.token
 		local list
 		list, FX.stopIndex = Ext.indexWorkspace(function(obj)
-			return table.find(FX_CLASSES, obj.ClassName) ~= nil and not obj:GetAttribute("SillyFx")
+			return FX_CLASSES[obj.ClassName] == true and not obj:GetAttribute("SillyFx")
 		end, function(effect)
 			local value = FX.store[effect]
 			if value ~= nil then
@@ -5957,6 +5966,7 @@ Ext.run(function()
 		G.spawn(function()
 			while Active.auto_server and AS.token == my and not Destroyed do
 				task.wait(5)
+				if Destroyed or not Active.auto_server or AS.token ~= my then return end
 				local p = Ext.pings
 				local avg = 0
 				for _, v in ipairs(p) do
@@ -5992,6 +6002,7 @@ Ext.run(function()
 			local wasLag = false
 			while Active.lag_alert and LA.token == my and not Destroyed do
 				task.wait(2)
+				if Destroyed or not Active.lag_alert or LA.token ~= my then return end
 				local label, color = Ext.stability()
 				local lag = color == C.Warn
 				if lag and not wasLag and os.clock() - LA.last > 20 then
@@ -6189,7 +6200,7 @@ Hooks.reapply = function(opt)
 	end
 end
 
-local function applyClassRules(inst, opt)
+function G.rulesForClass(inst, opt)
 	local className = inst.ClassName
 	local rules = opt.rulesByClass[className]
 	if not rules then
@@ -6199,6 +6210,22 @@ local function applyClassRules(inst, opt)
 		end
 		opt.rulesByClass[className] = rules
 	end
+	return rules
+end
+function G.classOptionsFor(inst, options, cache)
+	local className = inst.ClassName
+	local matched = cache[className]
+	if not matched then
+		matched = {}
+		for _, opt in ipairs(options) do
+			if #G.rulesForClass(inst, opt) > 0 then matched[#matched + 1] = opt end
+		end
+		cache[className] = matched
+	end
+	return matched
+end
+local function applyClassRules(inst, opt)
+	local rules = G.rulesForClass(inst, opt)
 	for _, r in ipairs(rules) do
 		if not (r.skip and r.skip(inst)) and not inst:GetAttribute("SillyFx") then
 			local props = r[2]
@@ -6213,38 +6240,34 @@ local function applyClassRules(inst, opt)
 	end
 end
 
+-- Uma restauração antiga não pode escrever depois de outra ativação/desativação.
+G.restoreRevision = {}
 local function restore(opt, sync)
-	local store = G.Saved[opt.id]
+	local id = opt.id
+	G.restoreRevision[id] = (G.restoreRevision[id] or 0) + 1
+	local revision = G.restoreRevision[id]
+	local store = G.Saved[id]
 	if not next(store) then return end
-	local items = {}
-	for inst, rec in pairs(store) do
-		items[#items + 1] = { inst, rec }
-	end
 	local function run()
-		G.Guard = true
-		for i, item in ipairs(items) do
-			if not sync and (Active[opt.id] or Destroyed) then
-				break
-			end
-			for prop, orig in pairs(item[2]) do
-				if not pcall(setProp, item[1], prop, orig) and Env.sethiddenproperty then
-					pcall(Env.sethiddenproperty, item[1], prop, orig)
+		local n = 0
+		for inst, rec in pairs(store) do
+			if not sync and (Active[id] or Destroyed or G.restoreRevision[id] ~= revision) then return end
+			G.Guard = true
+			for prop, orig in pairs(rec) do
+				if not pcall(setProp, inst, prop, orig) and Env.sethiddenproperty then
+					pcall(Env.sethiddenproperty, inst, prop, orig)
 				end
 			end
-			store[item[1]] = nil
-			if not sync and i % 800 == 0 then
-				G.Guard = false
+			G.Guard = false
+			store[inst] = nil
+			n += 1
+			if not sync and n % 800 == 0 then
 				task.wait()
-				G.Guard = true
+				if Active[id] or Destroyed or G.restoreRevision[id] ~= revision then return end
 			end
 		end
-		G.Guard = false
 	end
-	if sync then
-		run()
-	else
-		G.spawn(run)
-	end
+	if sync then run() else G.spawn(run) end
 end
 
 local function scanRoots()
@@ -6269,6 +6292,7 @@ local function scan(optList)
 	G.spawn(function()
 		local n = 0
 		local sliceStart = os.clock()
+		local dispatch = {}
 		local function stillNeeded()
 			for _, opt in ipairs(optList) do
 				if Active[opt.id] and G.Scanning[opt.id] == my then return true end
@@ -6276,15 +6300,17 @@ local function scan(optList)
 			return false
 		end
 		for _, root in ipairs(scanRoots()) do
+			if not stillNeeded() then return end
 			local ok, desc = pcall(root.GetDescendants, root)
 			if ok then
 				for _, inst in ipairs(desc) do
 					if Destroyed then
 						return
 					end
-					for _, opt in ipairs(optList) do
-						if Active[opt.id] and G.Scanning[opt.id] == my then
-							applyClassRules(inst, opt)
+					local candidates = G.classOptionsFor(inst, optList, dispatch)
+					if #candidates > 0 and inst:IsDescendantOf(root) then
+						for _, opt in ipairs(candidates) do
+							if Active[opt.id] and G.Scanning[opt.id] == my then applyClassRules(inst, opt) end
 						end
 					end
 					n += 1
@@ -6306,28 +6332,41 @@ end
 
 G.classSignals = {}
 G.activeClassRules = {}
+G.classDispatch = {}
 local function handleNew(inst)
-	for _, opt in ipairs(G.activeClassRules) do applyClassRules(inst, opt) end
+	for _, opt in ipairs(G.classOptionsFor(inst, G.activeClassRules, G.classDispatch)) do
+		if Active[opt.id] then applyClassRules(inst, opt) end
+	end
 end
 function G.stopClassObservers()
 	for _, conn in ipairs(G.classSignals) do conn:Disconnect() end
-	table.clear(G.classSignals)
-	table.clear(G.activeClassRules)
+	if G.classGuiConn then G.classGuiConn:Disconnect(); G.classGuiConn = nil end
+	G.classGuiRoot = nil
+	table.clear(G.classSignals); table.clear(G.activeClassRules); table.clear(G.classDispatch)
 end
 function G.syncClassObservers()
-	table.clear(G.activeClassRules)
+	table.clear(G.activeClassRules); table.clear(G.classDispatch)
 	for _, opt in ipairs(G.ClassOptions) do
 		if Active[opt.id] then table.insert(G.activeClassRules, opt) end
 	end
 	if #G.activeClassRules == 0 then G.stopClassObservers(); return end
 	if #G.classSignals > 0 then return end
-	local function observe(root)
+	for _, root in ipairs({Workspace, Lighting, SoundService}) do
 		table.insert(G.classSignals, root.DescendantAdded:Connect(handleNew))
 	end
-	for _, root in ipairs(scanRoots()) do observe(root) end
+	local function observeGui(root)
+		if G.classGuiRoot == root then return end
+		if G.classGuiConn then G.classGuiConn:Disconnect(); G.classGuiConn = nil end
+		G.classGuiRoot = root
+		if root then G.classGuiConn = root.DescendantAdded:Connect(handleNew) end
+	end
 	table.insert(G.classSignals, LocalPlayer.ChildAdded:Connect(function(child)
-		if child:IsA("PlayerGui") then observe(child) end
+		if child:IsA("PlayerGui") and child.Parent == LocalPlayer then observeGui(child) end
 	end))
+	table.insert(G.classSignals, LocalPlayer.ChildRemoved:Connect(function(child)
+		if child == G.classGuiRoot then observeGui(LocalPlayer:FindFirstChildOfClass("PlayerGui")) end
+	end))
+	observeGui(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
 end
 
 G.releaseSystems = function(clean)
@@ -6367,6 +6406,7 @@ local function setOptions(map)
 		end
 		if opt and Active[id] ~= v then
 			Active[id] = v
+			G.restoreRevision[id] = (G.restoreRevision[id] or 0) + 1
 			local s = G.Stat[id]
 			s.failed, s.ok = 0, nil
 			if v then
@@ -6487,6 +6527,14 @@ local function statusOf(id)
 		t = t .. " · " .. fmtNum(s.failed) .. " " .. T("bloqueados")
 	end
 	return t, "on"
+end
+
+-- O temporizador do Farm também pode ser ativado por um perfil antes da primeira visita.
+Hooks.farmStopAll = function(msg)
+	local map = {}
+	for id in pairs(G.FarmIds) do map[id] = false end
+	setOptions(map)
+	if Hooks.toast then Hooks.toast(msg or "Modo farm desligado", C.Sub) end
 end
 
 local function countActive(idList)
@@ -8423,14 +8471,27 @@ function Ext.subBar(cfg)
 			local iconSize = cfg.iconSize or (Env.touch and 34 or 32)
 			it.accent = it.accent or cfg.accent or C.Coral
 			local iconColor = navIconColor(it.accent, i == 1)
-		local iimg
-		if it.topNavIndex ~= nil then
+		local iimg, extraImages = nil, {}
+		if it.crossedWeapons then
+			-- Reuse the exact Murder/Sheriff pictograms; no new asset dependency.
+			for j,name in ipairs({"knife","revolver"}) do
+				local sz=math.floor(iconSize*.82+.5)
+				local img=Ext.icon(iconHolder,name,sz,iconColor)
+				local rotation=j==1 and 0 or (#extraImages>0 and -40 or 35)
+				if img then img.Position=UDim2.new(.5,j==1 and -3 or 3,.5,j==1 and -1 or 2); img.Rotation=rotation; img.ZIndex=j+3; extraImages[#extraImages+1]=img
+				else
+					local holder,fg,holes=Ext.drawIcon(iconHolder,name,sz); holder.Rotation=rotation; holder.Position=UDim2.new(.5,j==1 and -3 or 3,.5,j==1 and -1 or 2)
+					for _,part in ipairs(fg) do part.BackgroundColor3=iconColor; ifg[#ifg+1]=part end
+					for _,part in ipairs(holes) do part.BackgroundColor3=C.Surface2; iholes[#iholes+1]=part end
+				end
+			end
+		elseif it.topNavIndex ~= nil then
 			iimg = homeNavAtlasIcon(iconHolder, it.topNavIndex, iconSize, iconColor)
 		end
-		if not iimg then
+		if not it.crossedWeapons and not iimg then
 			iimg = Ext.icon(iconHolder, it.pic, iconSize, iconColor)
 		end
-		if not iimg then
+		if not it.crossedWeapons and not iimg then
 			local _
 			_, ifg, iholes = Ext.drawIcon(iconHolder, it.glyph, iconSize)
 			for _, part in ipairs(ifg) do part.BackgroundColor3 = iconColor end
@@ -8445,7 +8506,7 @@ function Ext.subBar(cfg)
 		label.TextScaled = true
 		make("UITextSizeConstraint",{MinTextSize=10,MaxTextSize=Env.touch and 16 or 14,Parent=label})
 		local pressScale = make("UIScale", { Parent = b })
-		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent, scale = pressScale }
+		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, extraImages=extraImages, label = label, accent = it.accent, scale = pressScale }
 		b.Activated:Connect(function()
 			if cfg.onChange then cfg.onChange(i) end
 		end)
@@ -8483,6 +8544,7 @@ function Ext.subBar(cfg)
 			local color=navIconColor(it.accent,selected)
 			tween(it.label,d*0.8,{TextColor3=color})
 			if it.img then tween(it.img,d,{ImageColor3=color}) end
+			for _,img in ipairs(it.extraImages) do tween(img,d,{ImageColor3=color}) end
 			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
 			for _,p in ipairs(it.holes) do tween(p,d,{BackgroundColor3=C.Surface2}) end
 			if selected then
@@ -8502,6 +8564,7 @@ function Ext.subBar(cfg)
 			local color=navIconColor(it.accent,false)
 			tween(it.label,d,{TextColor3=color})
 			if it.img then tween(it.img,d,{ImageColor3=color}) end
+			for _,img in ipairs(it.extraImages) do tween(img,d,{ImageColor3=color}) end
 			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
 		end
 	end
@@ -8654,7 +8717,9 @@ selectTab = function(i, instant)
 	Ext.cancelNavContent()
 	local prev = G.CurrentTab
 	G.CurrentTab = i
-	G.mountPage(i)
+	local deferHome = i == G.TI.home and G.Boot.active and
+		((G.RestartUiState and G.RestartUiState.wasOpen == false) or (not G.RestartUiState and not Prefs.openOnStart))
+	if not deferHome then G.mountPage(i) end
 	if Destroyed then return end
 	if G.stepPresetGraph and prev == G.TI.presets then G.stepPresetGraph(nil) end
 	local g = G.groupOf[i]
@@ -8747,6 +8812,8 @@ tween(G.IndicatorBar, d, { BackgroundColor3 = indicatorAccent })
 				end
 				sc.Scale = 0.96
 				G.delay(n * 0.03, function()
+					if Destroyed or not sc.Parent then return end
+					if not G.isOpen or not Gui.Enabled or G.CurrentTab ~= i then sc.Scale=1; return end
 					tween(sc, 0.4, { Scale = 1 }, EASE.Back)
 				end)
 			end
@@ -8950,6 +9017,7 @@ Ext.run(function()
 		if G.fitWindow then G.fitWindow() end
 		if Root.Visible then G.defer(function() if not Destroyed and Root.Visible then clampInside(Root,nil,true) end end) end
 		if not enabled then
+			if G.requestVisibleMetadata then G.requestVisibleMetadata() end
 			if G.refreshBadges then G.refreshBadges() end
 			if G.mm2DeferredUi then
 				local pending=G.mm2DeferredUi; G.mm2DeferredUi=nil
@@ -9082,7 +9150,7 @@ function G.hasLiveRows(page)
 end
 function G.syncRows(liveOnly)
 	local rows = G.rowsByTab[G.CurrentTab]
-	if not G.isOpen or not rows then return end
+	if not G.isOpen or not Gui.Enabled or not rows then return end
 	for id, r in pairs(rows) do
 		if liveOnly and not Active[id] then continue end
 		local node = r.frame
@@ -9314,20 +9382,27 @@ Ext.run(function()
 		hum.PlatformStand = true
 	end
 	local function flyOn()
+		FLY.generation=(FLY.generation or 0)+1
+		local generation=FLY.generation
 		if LocalPlayer.Character then
 			flyAttach(LocalPlayer.Character)
 		end
 		table.insert(FLY.conns, LocalPlayer.CharacterAdded:Connect(function(char)
-			char:WaitForChild("Humanoid", 10)
-			char:WaitForChild("HumanoidRootPart", 10)
-			if Active.mv_fly then
-				flyAttach(char)
-			end
+			if FLY.respawnTask then G.cancel(FLY.respawnTask); FLY.respawnTask=nil end
+			FLY.respawnTask=G.defer(function()
+				char:WaitForChild("Humanoid", 10)
+				char:WaitForChild("HumanoidRootPart", 10)
+				if FLY.generation~=generation or LocalPlayer.Character~=char or Destroyed then return end
+				FLY.respawnTask=nil
+				if Active.mv_fly then flyAttach(char) end
+			end)
 		end))
 		table.insert(FLY.conns, RunService.Heartbeat:Connect(flyStep))
 		return true
 	end
 	local function flyOff()
+		FLY.generation=(FLY.generation or 0)+1
+		if FLY.respawnTask then G.cancel(FLY.respawnTask); FLY.respawnTask=nil end
 		for _, c in ipairs(FLY.conns) do
 			c:Disconnect()
 		end
@@ -9452,15 +9527,26 @@ Ext.run(function()
 	end
 
 	-- NoClip: tira a colisão das partes do personagem a cada passo da física e devolve ao desligar
-	local CLIP = { conn = nil, orig = setmetatable({}, { __mode = "k" }) }
+	local CLIP = { conn = nil, orig = setmetatable({}, { __mode = "k" }), parts = {} }
+	local function bindClipCharacter(ch)
+		if CLIP.added then CLIP.added:Disconnect(); CLIP.added=nil end
+		if CLIP.removing then CLIP.removing:Disconnect(); CLIP.removing=nil end
+		table.clear(CLIP.parts); CLIP.char=ch
+		if not ch then return end
+		local function added(p) if CLIP.char==ch and p:IsA("BasePart") then CLIP.parts[p]=true end end
+		CLIP.added=ch.DescendantAdded:Connect(added)
+		CLIP.removing=ch.DescendantRemoving:Connect(function(p) if CLIP.char==ch then CLIP.parts[p]=nil end end)
+		for _,p in ipairs(ch:GetDescendants()) do added(p) end
+	end
 	local function clipOn()
+		if CLIP.conn then return true end
+		bindClipCharacter(LocalPlayer.Character)
 		CLIP.conn = RunService.Stepped:Connect(function()
 			local ch = LocalPlayer.Character
-			if not ch then
-				return
-			end
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") and p.CanCollide then
+			if CLIP.char~=ch then bindClipCharacter(ch) end
+			if not ch then return end
+			for p in pairs(CLIP.parts) do
+				if p:IsDescendantOf(ch) and p.CanCollide then
 					CLIP.orig[p] = true
 					p.CanCollide = false
 				end
@@ -9473,6 +9559,7 @@ Ext.run(function()
 			CLIP.conn:Disconnect()
 			CLIP.conn = nil
 		end
+		bindClipCharacter(nil)
 		for p in pairs(CLIP.orig) do
 			pcall(function()
 				p.CanCollide = true
@@ -9537,17 +9624,18 @@ end
 
 -- Gradiente semântico do gráfico: vermelho (FPS baixo), âmbar (intermediário), verde (bom).
 -- As cores são interpoladas continuamente para evitar mudanças bruscas entre amostras.
-local function graphFpsColor(fps)
+local graphFpsColor
+do
+local red, amber, green = rgb(242, 76, 76), rgb(246, 190, 82), rgb(104, 211, 132)
+graphFpsColor = function(fps)
 	fps = tonumber(fps) or 0
-	local red = rgb(242, 76, 76)
-	local amber = rgb(246, 190, 82)
-	local green = rgb(104, 211, 132)
 	if fps <= 30 then
 		return red:Lerp(amber, math.clamp((fps - 18) / 12, 0, 1))
 	elseif fps < 55 then
 		return amber:Lerp(green, math.clamp((fps - 30) / 25, 0, 1))
 	end
 	return green
+end
 end
 
 Ext.run(function()
@@ -9679,11 +9767,14 @@ Ext.run(function()
 			end
 		end
 		updateFpsBars()
+		local previousBaseline, previousCurrent, metricsReady
 		refreshMetricLabels = function()
 			local e = Ext.Games[GKEY]
-			local fps = e and type(e.fps) == "table" and e.fps or {}
-			local baseline = tonumber(fps.base)
+			local fps = e and type(e.fps) == "table" and e.fps or nil
+			local baseline = fps and tonumber(fps.base)
 			local current = tonumber(G.fpsValue)
+			if metricsReady and baseline == previousBaseline and current == previousCurrent then return end
+			metricsReady, previousBaseline, previousCurrent = true, baseline, current
 			beforeValue.Text = baseline and tostring(math.floor(baseline + 0.5)) or "—"
 			currentValue.Text = current and current > 0 and tostring(math.floor(current + 0.5)) or "—"
 			currentValue.TextColor3 = current and current > 0 and graphFpsColor(current) or C.Sub
@@ -10361,10 +10452,11 @@ Ext.run(function()
 	local rows, headers = {}, {}
 	local filterMode = 1
 	local emptyLabel
+	local seen, pendingFilter = {}, nil
 
 	local function filter()
 		local q = string.lower(search.Text)
-		local seen = {}
+		table.clear(seen)
 		local anyShown = false
 		for _, r in ipairs(rows) do
 			local show = (q == "" or string.find(r.search, q, 1, true) ~= nil)
@@ -10409,8 +10501,12 @@ Ext.run(function()
 		local r = optionRow(body, nextOrder(), opt, A, function(v)
 			State.preset = nil
 			setOptions({ [opt.id] = v })
+			if pendingFilter then G.cancel(pendingFilter); pendingFilter = nil end
 			if filterMode ~= 1 then
-				G.delay(0.4, filter)
+				pendingFilter = G.delay(0.4, function()
+					pendingFilter = nil
+					if not Destroyed then filter() end
+				end)
 			end
 		end)
 		table.insert(rows, {
@@ -10596,17 +10692,8 @@ G.onFirstVisit("farm", function()
 		position = UDim2.new(1, -16, 1, -18),
 	})
 
-	local function farmStopAll(msg)
-		local map = {}
-		for _, opt in ipairs(G.FarmList) do
-			map[opt.id] = false
-		end
-		setOptions(map)
-		toast(msg or "Modo farm desligado", C.Sub)
-	end
-	Hooks.farmStopAll = farmStopAll
 	stopAll.Activated:Connect(function()
-		farmStopAll()
+		Hooks.farmStopAll()
 	end)
 	quick.Activated:Connect(function()
 		local map = { antiafk = true, reconnect = true, render3d = true, mute = true }
@@ -10635,13 +10722,17 @@ G.onFirstVisit("farm", function()
 	end
 
 	local pulseTween
-	local wasOn
+	local wasOn, lastCount, lastElapsed
 	G.TabTick[G.TI.farm] = function()
 		local on = G.FarmSince ~= nil
 		local animate = on and G.isOpen and Gui.Enabled and G.CurrentTab == G.TI.farm and not Prefs.reduceMotion
-		timer.Text = formatDuration(on and (os.clock() - G.FarmSince) or 0)
+		local elapsed = math.floor(on and (os.clock() - G.FarmSince) or 0)
+		if elapsed ~= lastElapsed then lastElapsed = elapsed; timer.Text = formatDuration(elapsed) end
 		local n = countActive(G.FarmList)
-		caption.Text = n .. " " .. T("de") .. " " .. #G.FarmList .. " " .. T(n == 1 and "recurso ligado" or "recursos ligados")
+		if n ~= lastCount then
+			lastCount = n
+			caption.Text = n .. " " .. T("de") .. " " .. #G.FarmList .. " " .. T(n == 1 and "recurso ligado" or "recursos ligados")
+		end
 		if animate ~= wasOn or on ~= G.lastFarmActive then
 			wasOn, G.lastFarmActive = animate, on
 			stateL.Text = T(on and "Farm ativo" or "Farm desligado")
@@ -11373,44 +11464,60 @@ Ext.run(function()
 			return
 		end
 		local targets = pending[key]
-		if targets then targets[imageLabel] = isCurrent or false; return end
-		targets = {[imageLabel] = isCurrent or false}
-		pending[key] = targets
+		local start=not targets
+		if not targets then targets={}; pending[key]=targets end
+		local entry=targets[imageLabel]
+		if entry then entry.valid=isCurrent or false
+		else
+			entry={valid=isCurrent or false}
+			targets[imageLabel]=entry
+			entry.connection=track(imageLabel.Destroying:Connect(function()
+				targets[imageLabel]=nil
+				if entry.connection then Connections[entry.connection]=nil; entry.connection:Disconnect(); entry.connection=nil end
+			end))
+		end
+		if not start then return end
 		G.spawn(function()
 			local ok, image, ready = pcall(function()
 				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, thumbSize)
 			end)
 			pending[key] = nil
+			for _,entry in pairs(targets) do
+				if entry.connection then Connections[entry.connection]=nil; entry.connection:Disconnect(); entry.connection=nil end
+			end
 			if Destroyed or not ok or type(image) ~= "string" or image == "" then return end
 			if ready ~= false then
 				cache[key] = image
 				order[#order + 1] = key
 				if #order > 128 then cache[table.remove(order, 1)] = nil end
 			end
-			for target, valid in pairs(targets) do
+			for target, entry in pairs(targets) do
+				local valid=entry.valid
 				if target.Parent and currentKey[target] == key and (not valid or valid()) then target.Image = image end
 			end
 		end)
 	end
 end)
 
--- nome do jogo (usado na Home, Server e no cartão de benchmark)
-G.spawn(function()
-	local ok, info = pcall(function()
-		return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+-- Metadado visual: consulta única, iniciada ao abrir a interface.
+function Ext.ensureGameName()
+	if Ext.gameNameRequested or Destroyed then return end
+	Ext.gameNameRequested = true
+	G.spawn(function()
+		local ok, info = pcall(function()
+			return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+		end)
+		if Destroyed then return end
+		if ok and type(info) == "table" and type(info.Name) == "string" then
+			Ext.gameName = info.Name
+		end
+		if G.isOpen and Ext.refreshGameCard then Ext.refreshGameCard() end
 	end)
-	if Destroyed then return end
-	if ok and type(info) == "table" and type(info.Name) == "string" then
-		Ext.gameName = info.Name
-	end
-	if Ext.refreshGameCard then
-		Ext.refreshGameCard()
-	end
-end)
+end
 
 --------------------------------------------------------------------------
 -- ABA · HOME: painel de controle, métricas e atalhos reais
-Ext.run(function()
+G.onFirstVisit("home", function()
 	local tab = TABS[G.TI.home]
 	local body = G.Bodies[G.TI.home]
 	local A = tab.accent
@@ -11597,28 +11704,28 @@ Ext.run(function()
 
 	-- Mantém a leitura de tempo de sessão, FPS e ping no mesmo ciclo de atualização já usado pelo app.
 	local function averagePing()
-		local base = Ext.pingBase or { sum = 0, n = 0 }
-		local sum = (base.sum or 0) + (Ext.sessionPingSum or 0)
-		local n = (base.n or 0) + (Ext.sessionPingN or 0)
+		local base = Ext.pingBase
+		local sum = (base and base.sum or 0) + (Ext.sessionPingSum or 0)
+		local n = (base and base.n or 0) + (Ext.sessionPingN or 0)
 		return n > 0 and sum / n or nil
 	end
+	fpsValue.TextColor3, pingValue.TextColor3, stabilityValue.TextColor3 = C.Pink, C.Pink, C.Pink
+	fpsSub.Text = "Quadros por segundo"
+	warningText.Text = Env.canSave and "Nenhuma limitação de compatibilidade detectada." or "Salvamento local de perfis indisponível neste ambiente."
 	local function refreshHome()
 		local fps = math.floor((G.fpsValue or 0) + 0.5)
 		local ping = getPing()
 		local avg = averagePing()
 		local state, stateColor, jitter = Ext.stability()
 		fpsValue.Text = tostring(fps) .. " FPS"
-		fpsValue.TextColor3 = C.Pink
-		fpsSub.Text = "Quadros por segundo"
 		pingValue.Text = avg and (tostring(math.floor(avg + 0.5)) .. " ms") or (ping and (tostring(math.floor(ping + 0.5)) .. " ms") or "—")
-		pingValue.TextColor3 = C.Pink
 		pingSub.Text = avg and "Média da sessão" or "Aguardando amostras"
 		stabilityValue.Text = state
 		stabilityValue.TextSize = #state > 9 and 15 or 18
-		stabilityValue.TextColor3 = C.Pink
 		stabilitySub.Text = jitter and jitter > 0 and ("Oscilação " .. math.floor(jitter + 0.5) .. " ms") or "Variação do ping"
-		presetStatus.Text = State.preset and State.preset.name or (countActive(OPTIONS) > 0 and "Personalizado" or "Padrão")
-		optionStatus.Text = tostring(countActive(OPTIONS))
+		local activeCount = countActive(OPTIONS)
+		presetStatus.Text = State.preset and State.preset.name or (activeCount > 0 and "Personalizado" or "Padrão")
+		optionStatus.Text = tostring(activeCount)
 		protectStatus.Text = tostring(countActive(G.PROTECT_LIST))
 		networkStatus.Text = tostring(countActive(G.NETWORK_OPTIONS))
 		if Ext.streamer then
@@ -11627,13 +11734,6 @@ Ext.run(function()
 		else
 			profileName.Text, profileUser.Text = LocalPlayer.DisplayName, "@" .. LocalPlayer.Name
 			accountAgeText.Text = "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias"
-		end
-		local issues = {}
-		if not Env.canSave then issues[#issues + 1] = "Salvamento local de perfis indisponível neste ambiente." end
-		if #issues == 0 then
-			warningText.Text = "Nenhuma limitação de compatibilidade detectada."
-		else
-			warningText.Text = table.concat(issues, " ")
 		end
 	end
 	G.TabTick[G.TI.home] = refreshHome
@@ -11693,9 +11793,11 @@ G.onFirstVisit("themes", function()
 	local hero = surface(body, UDim2.new(), UDim2.new(1, -4, 0, 154), C.Surface, 19)
 	hero.LayoutOrder = 1
 	local heroEdge = finish(hero, true)
+	local heroGradient = hero:FindFirstChildOfClass("UIGradient")
 	local wave
-	if Ext.iconId("theme_waves") then
-		wave = make("ImageLabel", { Image = Ext.iconId("theme_waves"), ImageColor3 = accent, BackgroundTransparency = 1,
+	local waveId = Ext.iconId("theme_waves")
+	if waveId then
+		wave = make("ImageLabel", { Image = waveId, ImageColor3 = accent, BackgroundTransparency = 1,
 			Position = UDim2.fromScale(0.03, 0.04), Size = UDim2.fromScale(0.94, 0.92), Parent = hero })
 	end
 	local flag = surface(hero, UDim2.fromOffset(20, 15), UDim2.fromOffset(154, 23), C.Surface2:Lerp(accent, 0.20), 12)
@@ -11753,7 +11855,7 @@ G.onFirstVisit("themes", function()
 		tween(heroEdge, 0.22, { Color = tone })
 		tween(flag, 0.22, { BackgroundColor3 = palette.Surface2:Lerp(tone, 0.2) })
 		if wave then tween(wave, 0.22, { ImageColor3 = tone }) end
-		hero:FindFirstChildOfClass("UIGradient").Color = ColorSequence.new({
+		heroGradient.Color = ColorSequence.new({
 			CSK(0, palette.Surface2:Lerp(tone, 0.22)), CSK(0.5, palette.Surface), CSK(1, palette.Surface2:Lerp(tone, 0.25)),
 		})
 		tween(title, 0.22, { TextColor3 = palette.Text })
@@ -11848,6 +11950,15 @@ G.onFirstVisit("players", function()
 	local canvasSyncRevision = 0
 	local pendingCanvasHeight, pendingCanvasScale = 64, 1
 	local refreshRows
+	local refreshPending = false
+	local function requestRows()
+		if refreshPending or Destroyed or not G.isOpen or not Gui.Enabled or G.CurrentTab ~= G.TI.players then return end
+		refreshPending = true
+		G.defer(function()
+			refreshPending = false
+			if not Destroyed and refreshRows then refreshRows() end
+		end)
+	end
 	local spectateTarget, savedCameraSubject, savedCameraType = nil, nil, nil
 	local spectateConn, spectateTargetConn, spectateMaintainConn, spectateCameraConn = nil, nil, nil, nil
 	local spectateGeneration = 0
@@ -12285,9 +12396,11 @@ G.onFirstVisit("players", function()
 			return
 		end
 		detailName.Text, detailUser.Text = player.DisplayName, "@" .. player.Name
-		selectedAvatar.Image = ""
 		idLabel.Text = "USER ID  " .. tostring(player.UserId)
-		Ext.skinThumbnail(player, selectedAvatar, Enum.ThumbnailSize.Size150x150, function() return selectedPlayer == player end)
+		if changed or selectedAvatar.Image == "" then
+			selectedAvatar.Image = ""
+			Ext.skinThumbnail(player, selectedAvatar, Enum.ThumbnailSize.Size150x150, function() return selectedPlayer == player end)
+		end
 		inspectButton.SetStyle("tinted", "Inspecionar avatar", C.Peach)
 		friendButton.SetStyle("filled", "Enviar pedido de amizade", C.Coral)
 		blockButton.SetStyle("danger", "Bloquear jogador", C.Warn)
@@ -12354,7 +12467,7 @@ G.onFirstVisit("players", function()
 	local function fadeAndDestroyRow(info)
 		if not info or not info.row or not info.row.Parent then return end
 		local row = info.row
-		if G.MM2Only then row:Destroy(); return end
+		if G.MM2Only or not G.isOpen or not Gui.Enabled or G.CurrentTab ~= G.TI.players or Prefs.reduceMotion then row:Destroy(); return end
 		row.Active = false
 		tween(row, 0.16, { BackgroundTransparency = 1 }, EASE.Quad)
 		tween(info.avatar, 0.16, { ImageTransparency = 1 }, EASE.Quad)
@@ -12391,7 +12504,7 @@ G.onFirstVisit("players", function()
 						if target.Parent == Players then
 							friendStatus[target.UserId] = ok and result == true or false
 							friendChecking[target.UserId] = nil
-							if refreshRows then refreshRows() end
+							requestRows()
 						else
 							friendStatus[target.UserId], friendChecking[target.UserId] = nil, nil
 						end
@@ -12441,7 +12554,7 @@ G.onFirstVisit("players", function()
 						friendChecking[player.UserId] = nil
 					end
 				end
-				if refreshRows then refreshRows() end
+				requestRows()
 			else
 				-- Fallback para ambientes em que a consulta em lote não esteja disponível.
 				for _, player in ipairs(Players:GetPlayers()) do
@@ -12509,6 +12622,12 @@ G.onFirstVisit("players", function()
 				roster[#roster + 1] = player
 				currentIds[userId] = true
 				if not rowByUserId[userId] then rowByUserId[userId] = createRow(player) end
+				local info = rowByUserId[userId]
+				if info.sortDisplaySource ~= player.DisplayName or info.sortNameSource ~= player.Name then
+					info.sortDisplaySource, info.sortNameSource = player.DisplayName, player.Name
+					info.sortDisplay, info.sortName = string.lower(player.DisplayName), string.lower(player.Name)
+					info.searchable = info.sortDisplay .. " " .. info.sortName .. " " .. tostring(userId)
+				end
 			end
 		end
 		for userId, info in pairs(rowByUserId) do
@@ -12523,9 +12642,10 @@ G.onFirstVisit("players", function()
 			local aFriend = friendStatus[a.UserId] == true
 			local bFriend = friendStatus[b.UserId] == true
 			if aFriend ~= bFriend then return aFriend end
-			local aDisplay, bDisplay = string.lower(a.DisplayName), string.lower(b.DisplayName)
+			local ai, bi = rowByUserId[a.UserId], rowByUserId[b.UserId]
+			local aDisplay, bDisplay = ai.sortDisplay, bi.sortDisplay
 			if aDisplay ~= bDisplay then return aDisplay < bDisplay end
-			local aName, bName = string.lower(a.Name), string.lower(b.Name)
+			local aName, bName = ai.sortName, bi.sortName
 			if aName ~= bName then return aName < bName end
 			return a.UserId < b.UserId
 		end)
@@ -12535,8 +12655,7 @@ G.onFirstVisit("players", function()
 			local userId = player.UserId
 			local info = rowByUserId[userId]
 			if info and info.row and info.row.Parent then
-				local searchable = string.lower(player.DisplayName .. " " .. player.Name .. " " .. tostring(userId))
-				local matches = query == "" or string.find(searchable, query, 1, true) ~= nil
+				local matches = query == "" or string.find(info.searchable, query, 1, true) ~= nil
 				info.row.Visible = matches
 				info.row.Active = matches
 				if matches then
@@ -12549,11 +12668,14 @@ G.onFirstVisit("players", function()
 						tween(info.avatar, 0.20, { ImageTransparency = 0 }, EASE.Quad)
 						tween(info.nameLabel, 0.20, { TextTransparency = 0 }, EASE.Quad)
 						tween(info.userLabel, 0.20, { TextTransparency = 0 }, EASE.Quad)
-					elseif math.abs(info.row.Position.Y.Offset - targetY) > 1 then
-						tween(info.row, 0.22, { Position = targetPosition }, EASE.Quad)
-					else
-						info.row.Position = targetPosition
+					elseif info.targetY ~= targetY then
+						if math.abs(info.row.Position.Y.Offset - targetY) > 1 then
+							tween(info.row, 0.22, { Position = targetPosition }, EASE.Quad)
+						else
+							info.row.Position = targetPosition
+						end
 					end
+					info.targetY = targetY
 					info.justCreated = false
 
 					local isFriend = friendStatus[userId] == true
@@ -12666,10 +12788,10 @@ G.onFirstVisit("players", function()
 		end)
 	end
 	track(listScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		if refreshRows then G.defer(refreshRows) end
+		requestRows()
 	end))
 	track(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		if refreshRows then G.defer(refreshRows) end
+		requestRows()
 	end))
 
 	-- A ScrollingFrame interna continua ativa ao alternar abas ou mudar opções.
@@ -12918,7 +13040,8 @@ G.onFirstVisit("network", function()
 		Parent = live,
 	}, { list(Enum.FillDirection.Horizontal, 2, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Bottom) })
 	local BARS = 24
-	local bars = {}
+	local bars, displayed = {}, {}
+	local previousMax
 	for i = 1, BARS do
 		bars[i] = make("Frame", { LayoutOrder = i, Size = UDim2.new(1 / BARS, -2, 0.05, 0), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = graph }, { corner(2) })
 	end
@@ -12977,20 +13100,25 @@ G.onFirstVisit("network", function()
 		end
 		dataL.Text = T("Dados") .. " ↓" .. readRate("DataReceiveKbps") .. "  ↑" .. readRate("DataSendKbps") .. " KB/s"
 		physicsL.Text = T("Física") .. " ↓" .. readRate("PhysicsReceiveKbps") .. "  ↑" .. readRate("PhysicsSendKbps") .. " KB/s"
-		local base = Ext.pingBase or { sum = 0, n = 0 }
-		local n = base.n + (Ext.sessionPingN or 0)
-		avgL.Text = n > 0 and (T("Média neste jogo") .. ": " .. math.floor((base.sum + (Ext.sessionPingSum or 0)) / n + 0.5) .. " ms") or ""
+		local base = Ext.pingBase
+		local n = (base and base.n or 0) + (Ext.sessionPingN or 0)
+		avgL.Text = n > 0 and (T("Média neste jogo") .. ": " .. math.floor(((base and base.sum or 0) + (Ext.sessionPingSum or 0)) / n + 0.5) .. " ms") or ""
 		local p = Ext.pings
 		local maxv = 150
 		for _, v in ipairs(p) do
 			maxv = math.max(maxv, v)
 		end
+		if maxv ~= previousMax then table.clear(displayed); previousMax = maxv end
 		local offset = BARS - #p
 		for i = 1, BARS do
 			local v = p[i - offset]
-			bars[i].Size = UDim2.new(1 / BARS, -2, v and math.clamp(v / maxv, 0.05, 1) or 0.05, 0)
-			bars[i].BackgroundColor3 = v and pingColor(v):Lerp(A, 0.35) or C.Surface2
-			bars[i].BackgroundTransparency = (i == BARS) and 0 or 0.35
+			local key = v or false
+			if displayed[i] ~= key then
+				displayed[i] = key
+				bars[i].Size = UDim2.new(1 / BARS, -2, v and math.clamp(v / maxv, 0.05, 1) or 0.05, 0)
+				bars[i].BackgroundColor3 = v and pingColor(v):Lerp(A, 0.35) or C.Surface2
+				bars[i].BackgroundTransparency = (i == BARS) and 0 or 0.35
+			end
 		end
 	end
 end)
@@ -13716,7 +13844,8 @@ do
 		if previous then
 			local same=true
 			for k,v in pairs(props) do if previous.props[k]~=v then same=false; break end end
-			if same and previous.tw.PlaybackState==Enum.PlaybackState.Playing and not Prefs.reduceMotion then return end
+			if same then for k in pairs(previous.props) do if props[k]==nil then same=false; break end end end
+			if same and duration>0 and previous.tw.PlaybackState==Enum.PlaybackState.Playing and not Prefs.reduceMotion then return end
 			previous.tw:Cancel(); visualTweens[inst]=nil
 		end
 		local changed=false
@@ -14241,6 +14370,11 @@ function Ext.avatarStage(accent)
 	function api.set(player,head,leg,revision,idleIds,selection,motion,clipId,playing,clonerRevision)
 		local char=player and player.Character
 		local hum=char and char:FindFirstChildOfClass("Humanoid")
+		if not hum and not wanted and not model then
+			if motion then motionId,motionPlaying=clipId,playing end
+			empty.Text=T(player and "Avatar indisponível neste executor" or "Selecione um jogador")
+			return
+		end
 		local selectionKey={}
 		if selection then for _,item in ipairs(Ext.catalogItems) do if item.asset and selection[item.id] then selectionKey[#selectionKey+1]=item.id end end end
 		local nextKey=hum and table.concat({player.UserId,tostring(head),tostring(leg),tostring(motion),table.concat(selectionKey,","),tostring(clonerRevision)},":")
@@ -14249,10 +14383,6 @@ function Ext.avatarStage(accent)
 			return
 		end
 		if motion then motionId,motionPlaying=clipId,playing end
-		if not hum and not wanted and not model then
-			empty.Text=T(player and "Avatar indisponível neste executor" or "Selecione um jogador")
-			return
-		end
 		version+=1
 		key=nextKey
 		wanted=hum and {id=player.UserId,hum=hum,rigType=hum.RigType,head=head,leg=leg,revision=revision,motion=motion,catalog=revision~=nil and not motion,cloner=revision==nil and not motion,idleIds=idleIds,selection=selection and table.clone(selection)}
@@ -14777,9 +14907,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	-- The fixed gutter also keeps the scrollbar clear of the right-hand card.
 	local grid=make("Frame",{Position=UDim2.fromOffset(3,3),Size=UDim2.new(1,-15,0,0),BackgroundTransparency=1,Parent=scroll})
 	local gridLayout=make("UIGridLayout",{CellSize=UDim2.new(0.5,-5,0,cardHeight),CellPadding=UDim2.fromOffset(10,10),FillDirectionMaxCells=2,SortOrder=Enum.SortOrder.LayoutOrder,Parent=grid})
-	local function sizeCatalog()
-		local visibleCount=0
-		for _,entry in ipairs(ui.cards) do if entry.button.Visible then visibleCount+=1 end end
+	local function sizeCatalog(visibleCount)
 		local rows=math.ceil(visibleCount/2)
 		local height=rows>0 and rows*cardHeight+(rows-1)*10 or 0
 		grid.Size=UDim2.new(1,-15,0,height)
@@ -14831,8 +14959,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 	end
 	local thumbnailsQueued=false
+	local thumbnailsRemaining=#Ext.motionPacks
 	local function thumbnails()
-		if thumbnailsQueued or not isVisible() then return end
+		if thumbnailsRemaining==0 or thumbnailsQueued or not isVisible() then return end
 		thumbnailsQueued=true
 		G.defer(function()
 			thumbnailsQueued=false
@@ -14842,6 +14971,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 				local y=c.button.AbsolutePosition.Y
 				if c.button.Visible and c.image.Image=="" and y+c.button.AbsoluteSize.Y>=top-90 and y<=bottom+90 then
 					c.image.Image="rbxthumb://type=BundleThumbnail&id="..c.pack.bundle.."&w=420&h=420"
+					thumbnailsRemaining-=1
 				end
 			end
 		end)
@@ -14856,7 +14986,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 		for k,b in pairs(ui.filters) do Ext.avatarFeedbackState(b,k==ui.filter and accent:Lerp(C.Surface2,0.4) or C.Surface2,k==ui.filter and accent or C.Stroke,k==ui.filter and 0.25 or 0.45) end
 		empty.Visible=n==0
-		sizeCatalog()
+		sizeCatalog(n)
 		thumbnails()
 	end
 	for i,name in ipairs({"Todos","Populares","Realistas","Fantasia","Divertidos","Esportivos"}) do
@@ -16179,8 +16309,16 @@ Ext.run(function()
 			panel.Size=UDim2.new(1,-2,0,y-gap)
 			redraw()
 		end
+		local redrawQueued=false
 		track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
-		track(preview:GetPropertyChangedSignal("AbsoluteSize"):Connect(redraw))
+		track(preview:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			if redrawQueued then return end
+			redrawQueued=true
+			G.defer(function()
+				redrawQueued=false
+				if not Destroyed and preview.Parent then redraw() end
+			end)
+		end))
 		layout(); redraw(); syncAimRuntime()
 	end)
 
@@ -16190,6 +16328,7 @@ Ext.run(function()
 		local accent = A
 		local free = { session = nil }
 		local tuning = {smooth=2, offset=2, perspective=2, inertia=2}
+		local smoothRates={20,12,7}
 		-- Camera modifiers are confined to the native local-player camera.
 		local function nativeCamera(cam)
 			local char=LocalPlayer.Character
@@ -16223,7 +16362,7 @@ Ext.run(function()
 				local raw=cam.CFrame
 				if filter.cam~=cam or not filter.pose or (raw.Position-filter.pose.Position).Magnitude>25 then filter.pose=raw end
 				filter.cam=cam
-				local rate=({20,12,7})[tuning.smooth]
+				local rate=smoothRates[tuning.smooth]
 				local alpha=1-math.exp(-rate*math.clamp(dt,0,0.1))
 				local rotAlpha=Active.vis_cam_shake and math.min(alpha,1-math.exp(-8*math.clamp(dt,0,0.1))) or alpha
 				local old=filter.pose
@@ -16369,6 +16508,15 @@ Ext.run(function()
 			if Active.vis_cam_offset and nativeCamera(Workspace.CurrentCamera) then applyOffset() end
 			if Active.vis_cam_view and viewCompatible(Workspace.CurrentCamera) then refreshView() end
 		end
+		local nativeRefreshQueued=false
+		local function queueNativeRefresh()
+			if nativeRefreshQueued or Destroyed then return end
+			nativeRefreshQueued=true
+			G.defer(function()
+				nativeRefreshQueued=false
+				refreshNative()
+			end)
+		end
 		local function watchNativeCamera()
 			if Destroyed or not (Active.vis_cam_offset or Active.vis_cam_view) then return end
 			for _,c in ipairs(nativeConnections) do Connections[c] = nil; c:Disconnect() end
@@ -16376,11 +16524,11 @@ Ext.run(function()
 			local cam=Workspace.CurrentCamera
 			if cam then
 				for _,prop in ipairs({"CameraType","CameraSubject"}) do
-					local c=cam:GetPropertyChangedSignal(prop):Connect(function() G.defer(refreshNative) end)
+					local c=cam:GetPropertyChangedSignal(prop):Connect(queueNativeRefresh)
 					table.insert(nativeConnections,c); track(c)
 				end
 			end
-			G.defer(refreshNative)
+			queueNativeRefresh()
 		end
 		local cameraWatch
 		local function syncNativeWatch()
@@ -17005,25 +17153,30 @@ Ext.run(function()
 	local paint, roster, run
 	local targetRevision,targetEpoch=0,0
 	local targetAppearance={}
-	local function watchTarget(player)
-		if selected==player and targetConnection then return end
-		targetEpoch+=1
-		if targetConnection then targetConnection:Disconnect(); targetConnection=nil end
+	local targetPaused=false
+	local targetRefreshTask
+	local function clearTargetAppearance()
+		if targetRefreshTask then G.cancel(targetRefreshTask); targetRefreshTask=nil end
 		for _,conn in pairs(targetAppearance) do conn:Disconnect() end
 		table.clear(targetAppearance)
-		selected=player
-		if not player then return end
+	end
+	local function watchTarget(player,paused)
+		paused=paused==true
+		if selected==player and targetPaused==paused and (paused or not player or targetConnection) then return end
+		targetEpoch+=1
+		if targetConnection then targetConnection:Disconnect(); targetConnection=nil end
+		clearTargetAppearance()
+		selected=player; targetPaused=paused
+		if not player or paused then return end
+		targetRevision+=1
 		local epoch=targetEpoch
 		local function bind(char)
 			if Destroyed or targetEpoch~=epoch or selected~=player or player.Character~=char then return end
-			for _,conn in pairs(targetAppearance) do conn:Disconnect() end
-			table.clear(targetAppearance)
-			local queued=false
+			clearTargetAppearance()
 			local function refresh()
-				if queued then return end
-				queued=true
-				G.delay(0.16,function()
-					queued=false
+				if targetRefreshTask then return end
+				targetRefreshTask=G.delay(0.16,function()
+					targetRefreshTask=nil
 					if Destroyed or targetEpoch~=epoch or selected~=player or player.Character~=char then return end
 					targetRevision+=1
 					if mode==6 then paint() end
@@ -17040,7 +17193,10 @@ Ext.run(function()
 				end)
 			end
 			for _,inst in ipairs(char:GetDescendants()) do observe(inst) end
-			targetAppearance[#targetAppearance+1]=char.DescendantAdded:Connect(function(inst) if visual(inst) then observe(inst); refresh() end end)
+			targetAppearance[#targetAppearance+1]=char.DescendantAdded:Connect(function(inst)
+				if visual(inst) then observe(inst); refresh()
+				elseif inst:IsA("Humanoid") then refresh() end
+			end)
 			targetAppearance[#targetAppearance+1]=char.DescendantRemoving:Connect(function(inst)
 				local conn=targetAppearance[inst]
 				if conn then conn:Disconnect(); targetAppearance[inst]=nil end
@@ -17048,11 +17204,8 @@ Ext.run(function()
 			end)
 			refresh()
 		end
-		targetConnection=player.CharacterAdded:Connect(function(char)
-			char:WaitForChild("Humanoid",8)
-			char:WaitForChild("HumanoidRootPart",8)
-			bind(char)
-		end)
+		-- Observe the new rig immediately; DescendantAdded covers delayed appearance parts.
+		targetConnection=player.CharacterAdded:Connect(bind)
 		if player.Character then bind(player.Character) end
 	end
 	local function enabled(button,on)
@@ -17071,7 +17224,6 @@ Ext.run(function()
 	-- Área fixa, independente do corpo rolável de Visual/Movement/Câmera.
 	-- Assim nenhum gesto dentro das listas desloca o preview ou os botões.
 	local skinTop = G.universalBodyY
-	local skinHeight = G.WIN_H - skinTop - 14
 	local skinBody = make("Frame", {
 		Name="SkinViewport", Position=UDim2.fromOffset(20,skinTop),
 		Size=UDim2.new(1,-40,1,-skinTop-14), BackgroundTransparency=1,
@@ -17857,7 +18009,7 @@ Ext.run(function()
 	end
 	local thumbnailsQueued=false
 	local function visibleThumbnails()
-		if thumbnailsQueued or not visible() or mode~=6 then return end
+		if not next(portraits) or thumbnailsQueued or not visible() or mode~=6 then return end
 		thumbnailsQueued=true
 		G.defer(function()
 			thumbnailsQueued=false
@@ -17889,6 +18041,9 @@ Ext.run(function()
 	end
 	roster=function(leaving)
 		if leaving and leaving==selected then watchTarget(nil) end
+		if leaving and entries[leaving] then
+			entries[leaving]:Destroy(); entries[leaving]=nil; portraits[leaving]=nil
+		end
 		if not visible() or mode~=6 then return end
 		local seen={}
 		for _,player in ipairs(Players:GetPlayers()) do
@@ -17932,7 +18087,8 @@ Ext.run(function()
 	local syncMotionWatch
 	local function sync()
 		if syncMotionWatch then syncMotionWatch() end
-		if mode==6 and visible() then roster() else paint() end
+		if mode==6 and visible() then watchTarget(selected); roster()
+		else watchTarget(selected,true); paint() end
 	end
 	page:GetPropertyChangedSignal("Visible"):Connect(sync)
 	Ext.skinMenuChanged=sync
@@ -18609,6 +18765,7 @@ end
 G.flushPreferences=function()
 	if Env.canSave and G.Boot.ready and not G.Loading and not G.benchmarkActive then
 		G.savePending=false
+		if G.saveTask then G.cancel(G.saveTask); G.saveTask=nil end
 		writeSave()
 	end
 end
@@ -18620,8 +18777,9 @@ scheduleSave = function()
 	G.savePending = true
 	G.saveTicket=(G.saveTicket or 0)+1
 	local ticket=G.saveTicket
-	G.delay(0.5, function()
+	G.saveTask=G.delay(0.5, function()
 		if ticket~=G.saveTicket or not G.savePending then return end
+		G.saveTask=nil
 		G.savePending = false
 		if not Destroyed then writeSave() end
 	end)
@@ -19092,6 +19250,15 @@ setOpen = function(v)
 	if G.finishMM2ModeTransition then G.finishMM2ModeTransition() end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
+	if v then
+		-- Closed boot may have selected Home without building its cards.
+		G.Boot.layoutSync = Window
+		G.mountPage(G.CurrentTab)
+		G.Boot.layoutSync = nil
+		if Destroyed then return end
+		if G.refreshBadges then G.refreshBadges() end
+		if G.requestVisibleMetadata then G.requestVisibleMetadata() end
+	end
 	if Ext.aimMenuChanged then Ext.aimMenuChanged() end
 	G.openSerial += 1
 	local serial = G.openSerial
@@ -19130,7 +19297,8 @@ setOpen = function(v)
 		local synced, syncErr = pcall(function()
 			G.syncRows()
 			G.refreshPage()
-			if G.CurrentTab == G.TI.players and Ext.OnShow[G.CurrentTab] then Ext.OnShow[G.CurrentTab]() end
+			if Ext.refreshGameCard then Ext.refreshGameCard() end
+			if G.CurrentTab == G.TI.players and Ext.OnShow and Ext.OnShow[G.CurrentTab] then Ext.OnShow[G.CurrentTab]() end
 			if G.TabTick[G.CurrentTab] then G.TabTick[G.CurrentTab]() end
 		end)
 		G.Boot.layoutSync = nil
@@ -19210,10 +19378,7 @@ do
 	end)
 	Ext.refreshFreecamShotButton()
 end
--- tela girou / mudou de tamanho: o botão volta para dentro
-track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	G.defer(snapFab, true)
-end))
+-- Redimensionamento tratado pelo observador único abaixo (janela, HUD e FAB).
 
 -- círculo que enche enquanto você segura o botão (print limpa)
 FabUI.charge = make("Frame", {
@@ -19568,15 +19733,16 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 end))
 
 track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	if G.Boot.intro and G.Boot.intro.viewport ~= viewportSize() then Ext.cancelStartupIntro() end
-	G.Side.hideTip()
-	fitWindow()
-	G.defer(function()
-		if Root.Visible then
-			clampInside(Root)
-		end
+	if Destroyed or G.resizeTask then return end
+	G.resizeTask=G.defer(function()
+		G.resizeTask=nil
+		if Destroyed then return end
+		if G.Boot.intro and G.Boot.intro.viewport ~= viewportSize() then Ext.cancelStartupIntro() end
+		G.Side.hideTip()
+		-- Enquanto fechada, setOpen atualiza a geometria antes da revelação.
+		if G.isOpen or Root.Visible then fitWindow(); clampInside(Root) end
 		clampInside(Hud)
-		snapFab()
+		snapFab(true)
 	end)
 end))
 
@@ -19798,7 +19964,9 @@ Ext.run(function()
 		rightWidth = 140,
 		pressable = false,
 	})
-	local factoryArmed = 0
+	local factoryArmed = false
+	local factoryTicket = 0
+	local factoryTimer
 	local factoryBtn = Button(factoryRow.frame, {
 		text = "Resetar",
 		style = "danger",
@@ -19807,19 +19975,23 @@ Ext.run(function()
 		position = UDim2.new(1, -16, 0.5, 0),
 	})
 	factoryBtn.Activated:Connect(function()
-		if factoryArmed == 0 then
-			factoryArmed += 1
-			local my = factoryArmed
+		if not factoryArmed then
+			factoryArmed = true
+			factoryTicket += 1
+			local my = factoryTicket
 			factoryBtn.SetStyle("dangerFilled", "Confirmar")
-			G.delay(3, function()
-				if factoryArmed == my and not Destroyed then
-					factoryArmed = 0
+			factoryTimer = G.delay(3, function()
+				if factoryTicket == my and not Destroyed then
+					factoryTimer = nil
+					factoryArmed = false
 					factoryBtn.SetStyle("danger", "Resetar")
 				end
 			end)
 			return
 		end
-		factoryArmed = 0
+		factoryArmed = false
+		factoryTicket += 1
+		if factoryTimer then G.cancel(factoryTimer); factoryTimer = nil end
 		factoryBtn.SetStyle("danger", "Resetar")
 		Ext.restoreEverything()
 		table.clear(Ext.Profiles)
@@ -19951,7 +20123,7 @@ end
 -- ATUALIZAÇÃO GERAL
 --------------------------------------------------------------------------
 local function refreshBadges()
-	if G.MM2Only then return end
+	if G.MM2Only or not G.isOpen or not Gui.Enabled then return end
 	local nOpt = countActive(OPTIONS)
 	local nVis, nExp = 0, 0
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
@@ -19989,12 +20161,29 @@ local function refreshBadges()
 		local v = values[GROUPS[gi].id] or ""
 		if ui.badgeText.Text ~= v then
 			ui.badgeText.Text = v
+			G.Side.rowText(ui)
 		end
-		G.Side.rowText(ui)
 	end
 end
 
 G.refreshBadges=refreshBadges
+function G.requestVisibleMetadata()
+	if Destroyed or not G.isOpen then return end
+	Ext.ensureGameName()
+	if G.MM2Only or Ext.friendBadgeRequested then return end
+	Ext.friendBadgeRequested = true
+	G.spawn(function()
+		local ok, friends = pcall(LocalPlayer.GetFriendsOnline, LocalPlayer, 100)
+		if Destroyed or not ok or type(friends) ~= "table" or Ext.friendsInGame ~= nil then return end
+		local count = 0
+		for _, record in ipairs(friends) do
+			if (record.LocationType == 1 or record.LocationType == 4) and record.PlaceId ~= nil then count += 1 end
+		end
+		Ext.friendsInGame = count
+		refreshBadges()
+	end)
+end
+
 Hooks.changed = function()
 	if Destroyed then
 		return
@@ -20008,12 +20197,11 @@ Hooks.changed = function()
 end
 
 local function Tick()
-	if Destroyed then
-		return
-	end
-	-- amostras de ping para a estabilidade do servidor
-	local page = G.isOpen and G.CurrentTab
-	local needsPing = page == G.TI.home or page == G.TI.presets or page == G.TI.server or page == G.TI.network or (Hud.Visible and (G.OverlayOn.ping or G.OverlayOn.server or G.OverlayOn.stability))
+	if Destroyed then return end
+	-- As funções de rede habilitadas precisam de amostras mesmo com a interface oculta.
+	local page = Gui.Enabled and G.isOpen and G.CurrentTab
+	local needsPing = Active.auto_server or Active.lag_alert or page == G.TI.home or page == G.TI.presets or page == G.TI.server or page == G.TI.network or (Gui.Enabled and Hud.Visible and (G.OverlayOn.ping or G.OverlayOn.server or G.OverlayOn.stability))
+	if not Gui.Enabled and not needsPing then return end
 	local ping = needsPing and getPing(true)
 	if ping then
 		Ext.sessionPingSum = (Ext.sessionPingSum or 0) + ping
@@ -20023,6 +20211,7 @@ local function Tick()
 			table.remove(Ext.pings, 1)
 		end
 	end
+	if not Gui.Enabled then return end
 	if Hud.Visible then
 		updateHud()
 	end
@@ -20071,16 +20260,23 @@ Ext.run(function()
 				nextMode = "hud"
 			end
 		end
+		if G.Boot.ready and not Destroyed and nextMode == "idle" and (Active.auto_server or Active.lag_alert) then nextMode = "hud" end
 		if not G.isOpen or not Gui.Enabled then G.stepPresetGraph(nil) end
 		if nextMode == mode then return end
 		mode = nextMode
-		if connection then connection:Disconnect(); connection = nil end
+		if connection then connection:Disconnect(); Connections[connection]=nil; connection = nil end
 		if timer then G.cancel(timer); timer = nil end
 		acc, frames = 0, 0
-		if mode == "frames" then connection = RunService.RenderStepped:Connect(frame)
+		if mode == "frames" then connection = track(RunService.RenderStepped:Connect(frame))
 		elseif mode == "hud" then timer = G.delay(0.5, slowTick) end
 	end
-	track(Gui:GetPropertyChangedSignal("Enabled"):Connect(G.syncMonitor))
+	track(Gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		if Gui.Enabled and G.isOpen then
+			if G.refreshBadges then G.refreshBadges() end
+			G.syncRows()
+		end
+		G.syncMonitor()
+	end))
 	G.syncMonitor()
 end)
 
@@ -20116,7 +20312,11 @@ function Ext.modal(w, h, accent)
 		make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.84, 1) }),
 	})
 	local api = { overlay = overlay, card = card, open = false }
+	local hideTask
+	local hideRevision = 0
 	function api.Show()
+		hideRevision += 1
+		if hideTask then G.cancel(hideTask); hideTask = nil end
 		local vp = viewportSize()
 		local target = math.max(0.5, math.min(1, (vp.X - 24) / w, (vp.Y - 24) / h))
 		api.open = true
@@ -20129,14 +20329,21 @@ function Ext.modal(w, h, accent)
 		tween(fit, 0.45, { Scale = target }, EASE.Back)
 	end
 	function api.Hide()
+		if not api.open then return end
 		api.open = false
+		hideRevision += 1
+		local revision = hideRevision
 		tween(overlay, 0.2, { BackgroundTransparency = 1 })
 		tween(card, 0.18, { GroupTransparency = 1 })
-		G.delay(Prefs.reduceMotion and 0 or 0.2, function()
-			if not api.open then
-				overlay.Visible = false
-			end
-		end)
+		if Prefs.reduceMotion then
+			overlay.Visible = false
+		else
+			hideTask = G.delay(0.2, function()
+				if revision ~= hideRevision then return end
+				hideTask = nil
+				if not api.open and not Destroyed then overlay.Visible = false end
+			end)
+		end
 	end
 	overlay.Activated:Connect(api.Hide)
 	-- botão fechar
@@ -20638,7 +20845,16 @@ Ext.run(function()
 		return table.concat(names, ", ")
 	end
 	local refreshProfiles
+	local renderedProfiles
 	refreshProfiles = function()
+		-- Perfis só são inseridos/removidos/limpos; a lista existente continua válida.
+		local unchanged = renderedProfiles and #renderedProfiles == #Ext.Profiles
+		if unchanged then
+			for i, p in ipairs(Ext.Profiles) do
+				if renderedProfiles[i] ~= p then unchanged = false; break end
+			end
+		end
+		if unchanged then return end
 		if Env.touch then
 			listParent.Size = UDim2.new(1,0,0,math.clamp(#Ext.Profiles,1,5)*62)
 		end
@@ -20689,6 +20905,7 @@ Ext.run(function()
 				end)
 			end
 		end
+		renderedProfiles = table.clone(Ext.Profiles)
 	end
 
 	-- salvar perfil: nome + quais abas entram
@@ -20773,9 +20990,12 @@ Ext.run(function()
 		{corner(16),stroke(rimColor,1,0.26)})
 	local mark=FabUI.mark:Clone()
 	mark.Parent=tile
+	local previewSize, previewOpacity
 	local function paintPreview()
 		local size=G.FAB_SIZES[Prefs.fabSize]
 		local opacity=G.FAB_ALPHA[Prefs.fabAlpha]
+		if size == previewSize and opacity == previewOpacity then return end
+		previewSize, previewOpacity = size, opacity
 		tile.Size=UDim2.fromOffset(size,size)
 		tile.BackgroundTransparency=1-0.96*opacity
 		mark.Size=UDim2.fromOffset(math.round(size*0.62),math.round(size*0.62))
@@ -20865,9 +21085,9 @@ Ext.mm2Sheriff = G.IsThemeRestart and G.RestartEnvelope and G.RestartEnvelope.da
 	or G.mm2SheriffPreferences(G.SaveData and G.SaveData.mm2Sheriff)
 -- MM2 skin studio: independent cosmetic controller and lazy-loaded catalogue.
 function Ext.buildMM2SkinStudio(panel, accent)
-	local S={enabled=false, category="Knife", rarity=1, page=1, query="", selected={}, requested={}, failures={}, original={}, catalog={}, rows={}, cached={}, revision=0, modelRevision=0, loaded=false, loading=false, closed=false}
-	-- Exact inventory whitelist: 171 unique icons matched to Database.Sync.Weapons.
-	local allowed={["AmericaSword"]=true,["Amerilaser"]=true,["AuroraGun"]=true,["AuroraKnife"]=true,["BattleAxe"]=true,["BattleAxe2"]=true,["Bauble"]=true,["BaubleChroma"]=true,["BaubleKnife"]=true,["BaubleKnifeChroma"]=true,["Bioblade"]=true,["Blaster"]=true,["BlizzardChroma"]=true,["Bloom"]=true,["Blossom_G"]=true,["BlueSeer"]=true,["Boneblade"]=true,["BonebladeChroma"]=true,["Candleflame"]=true,["CandleflameChroma"]=true,["Candy"]=true,["Celestial"]=true,["Chill"]=true,["ChromaDarkbringer"]=true,["ChromaLightbringer"]=true,["Clockwork"]=true,["Constellation"]=true,["ConstellationChroma"]=true,["Cookieblade"]=true,["Darkbringer"]=true,["Darkshot"]=true,["Darksword"]=true,["Deathshard"]=true,["DeathshardChroma"]=true,["Eggblade"]=true,["ElderwoodGun"]=true,["ElderwoodKnife"]=true,["ElderwoodKnifeChroma"]=true,["ElderwoodScythe"]=true,["Eternal"]=true,["Eternal2"]=true,["Eternal3"]=true,["Eternal4"]=true,["EternalCane"]=true,["Fang"]=true,["FangChroma"]=true,["Flames"]=true,["Flora"]=true,["FlowerwoodGun"]=true,["FlowerwoodKnife"]=true,["Frostbite"]=true,["Frostsaber"]=true,["Gemstone"]=true,["GemstoneChroma"]=true,["Ghostblade"]=true,["GingerLuger"]=true,["Gingerblade"]=true,["GingerbladeChroma"]=true,["Gingermint_G"]=true,["Gingermint_K"]=true,["Gingermint_KChroma"]=true,["Gingerscope"]=true,["GreenLuger"]=true,["Hallow"]=true,["Hallowgun"]=true,["HallowsBlade"]=true,["Hallowscythe"]=true,["Handsaw"]=true,["Harvester"]=true,["HeartWand"]=true,["HeartWandChroma"]=true,["Heartblade"]=true,["Heat"]=true,["HeatChroma"]=true,["IceDragon"]=true,["IceShard"]=true,["Icebeam"]=true,["Iceblaster"]=true,["Icebreaker"]=true,["Iceflake"]=true,["Icepiercer"]=true,["Icewing"]=true,["Jinglegun"]=true,["Laser"]=true,["LaserChroma"]=true,["Lightbringer"]=true,["Logchopper"]=true,["Luger"]=true,["LugerChroma"]=true,["Lugercane"]=true,["Makeshift"]=true,["Minty"]=true,["Nebula"]=true,["Nightblade"]=true,["NikKnife"]=true,["Ocean_G"]=true,["OrangeSeer"]=true,["Pearl_G"]=true,["Pearl_K"]=true,["Peppermint"]=true,["Phantom2022"]=true,["Pixel"]=true,["Plasmabeam"]=true,["Plasmablade"]=true,["Prismatic"]=true,["Pumpking"]=true,["PurpleSeer"]=true,["Rainbow_G"]=true,["Rainbow_K"]=true,["Raygun"]=true,["RaygunChroma"]=true,["RedLuger"]=true,["RedSeer"]=true,["Sakura_K"]=true,["Saw"]=true,["SawChroma"]=true,["Scythe"]=true,["SeerChroma"]=true,["Shark"]=true,["SharkChroma"]=true,["Slasher"]=true,["SlasherChroma"]=true,["SnowDagger"]=true,["SnowDaggerChroma"]=true,["Snowcannon"]=true,["SnowcannonChroma"]=true,["Snowflake"]=true,["SnowstormChroma"]=true,["Spectre2022"]=true,["Spider"]=true,["Sugar"]=true,["SunsetGun"]=true,["SunsetGunChroma"]=true,["SunsetKnife"]=true,["SunsetKnifeChroma"]=true,["Sweet"]=true,["SweetChroma"]=true,["SwirlyAxe"]=true,["SwirlyBlade"]=true,["SwirlyGun"]=true,["SwirlyGunChroma"]=true,["TheSeer"]=true,["Tides"]=true,["TidesChroma"]=true,["TravelerAxe"]=true,["TravelerGun"]=true,["TravelerGunChroma"]=true,["TreatChroma"]=true,["TreeGun2023"]=true,["TreeGun2023Chroma"]=true,["TreeKnife2023"]=true,["TreeKnife2023Chroma"]=true,["Turkey2023"]=true,["UFOKnife"]=true,["UFOKnifeChroma"]=true,["VampireAxe"]=true,["VampireGun"]=true,["VampireGunChroma"]=true,["VampiresEdge"]=true,["Virtual"]=true,["Watergun"]=true,["WatergunChroma"]=true,["Waves_K"]=true,["WintersEdge"]=true,["WraithGun"]=true,["WraithKnife"]=true,["XenoGun"]=true,["XenoKnife"]=true,["Xmas"]=true,["YellowSeer"]=true,["ZombieBat"]=true}
+	local S={enabled=false, rarity=1, query="", selected={}, requested={}, failures={}, original={}, catalog={}, cached={}, revision=0, loaded=false, loading=false, closed=false}
+	-- QoL: 165 identity-linked cosmetics with local geometry; no placeholder entries.
+	local allowed={["AmericaSword"]=true,["Amerilaser"]=true,["AuroraGun"]=true,["AuroraKnife"]=true,["BattleAxe"]=true,["BattleAxe2"]=true,["Bauble"]=true,["BaubleChroma"]=true,["BaubleKnife"]=true,["BaubleKnifeChroma"]=true,["Bioblade"]=true,["Blaster"]=true,["BlizzardChroma"]=true,["Bloom"]=true,["Blossom_G"]=true,["BlueSeer"]=true,["Boneblade"]=true,["BonebladeChroma"]=true,["Candleflame"]=true,["CandleflameChroma"]=true,["Candy"]=true,["Celestial"]=true,["Chill"]=true,["ChromaDarkbringer"]=true,["ChromaLightbringer"]=true,["Clockwork"]=true,["Constellation"]=true,["ConstellationChroma"]=true,["Cookieblade"]=true,["Darkbringer"]=true,["Darksword"]=true,["Deathshard"]=true,["DeathshardChroma"]=true,["Eggblade"]=true,["ElderwoodGun"]=true,["ElderwoodKnife"]=true,["ElderwoodKnifeChroma"]=true,["ElderwoodScythe"]=true,["Eternal"]=true,["Eternal2"]=true,["Eternal3"]=true,["Eternal4"]=true,["EternalCane"]=true,["Fang"]=true,["FangChroma"]=true,["Flames"]=true,["Flora"]=true,["FlowerwoodGun"]=true,["FlowerwoodKnife"]=true,["Frostbite"]=true,["Frostsaber"]=true,["Gemstone"]=true,["GemstoneChroma"]=true,["Ghostblade"]=true,["GingerLuger"]=true,["Gingerblade"]=true,["GingerbladeChroma"]=true,["Gingermint_G"]=true,["Gingerscope"]=true,["GreenLuger"]=true,["Hallow"]=true,["Hallowgun"]=true,["HallowsBlade"]=true,["Hallowscythe"]=true,["Harvester"]=true,["HeartWand"]=true,["HeartWandChroma"]=true,["Heartblade"]=true,["Heat"]=true,["HeatChroma"]=true,["IceDragon"]=true,["IceShard"]=true,["Icebeam"]=true,["Iceblaster"]=true,["Icebreaker"]=true,["Iceflake"]=true,["Icepiercer"]=true,["Icewing"]=true,["Jinglegun"]=true,["Laser"]=true,["LaserChroma"]=true,["Lightbringer"]=true,["Logchopper"]=true,["Luger"]=true,["LugerChroma"]=true,["Lugercane"]=true,["Makeshift"]=true,["Minty"]=true,["Nebula"]=true,["Nightblade"]=true,["NikKnife"]=true,["Ocean_G"]=true,["OrangeSeer"]=true,["Pearl_G"]=true,["Pearl_K"]=true,["Peppermint"]=true,["Pixel"]=true,["Plasmabeam"]=true,["Plasmablade"]=true,["Prismatic"]=true,["Pumpking"]=true,["PurpleSeer"]=true,["Rainbow_G"]=true,["Rainbow_K"]=true,["Raygun"]=true,["RaygunChroma"]=true,["RedLuger"]=true,["RedSeer"]=true,["Sakura_K"]=true,["Saw"]=true,["SawChroma"]=true,["Scythe"]=true,["SeerChroma"]=true,["Shark"]=true,["SharkChroma"]=true,["Slasher"]=true,["SlasherChroma"]=true,["SnowDagger"]=true,["SnowDaggerChroma"]=true,["Snowcannon"]=true,["SnowcannonChroma"]=true,["Snowflake"]=true,["SnowstormChroma"]=true,["Spectre2022"]=true,["Spider"]=true,["Sugar"]=true,["SunsetGun"]=true,["SunsetGunChroma"]=true,["SunsetKnife"]=true,["SunsetKnifeChroma"]=true,["SweetChroma"]=true,["SwirlyAxe"]=true,["SwirlyBlade"]=true,["SwirlyGun"]=true,["SwirlyGunChroma"]=true,["TheSeer"]=true,["Tides"]=true,["TidesChroma"]=true,["TravelerAxe"]=true,["TravelerGun"]=true,["TravelerGunChroma"]=true,["TreatChroma"]=true,["TreeGun2023"]=true,["TreeGun2023Chroma"]=true,["TreeKnife2023"]=true,["TreeKnife2023Chroma"]=true,["Turkey2023"]=true,["UFOKnife"]=true,["UFOKnifeChroma"]=true,["VampireAxe"]=true,["VampireGun"]=true,["VampireGunChroma"]=true,["VampiresEdge"]=true,["Virtual"]=true,["Watergun"]=true,["WatergunChroma"]=true,["Waves_K"]=true,["WintersEdge"]=true,["WraithGun"]=true,["WraithKnife"]=true,["XenoGun"]=true,["XenoKnife"]=true,["Xmas"]=true,["YellowSeer"]=true,["ZombieBat"]=true}
 	local pt=Prefs.lang~="en"
 	local function L(a,b) return pt and a or b end
 	local kinds={"Knife","Gun"}
@@ -20968,7 +21188,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		{key="ConstellationChroma",name="Constellation",kind="Gun",rarity="Godly",itemId="114197436469014",image="rbxthumb://type=Asset&w=150&h=150&id=98517109155878",chroma=true},
 		{key="Cookieblade",name="Cookieblade",kind="Knife",rarity="Godly",itemId="6125733703",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6121574620"},
 		{key="Darkbringer",name="Darkbringer",kind="Gun",rarity="Godly",itemId="4749071819",image="http://www.roblox.com/asset/?id=4751387674",angles=v(3.752457892,0,0)},
-		{key="Darkshot",name="Darkshot",kind="Gun",rarity="Godly",itemId="15080280688",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15080280688"},
+
 		{key="Darksword",name="Darksword",kind="Knife",rarity="Godly",itemId="15080267070",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15080267070"},
 		{key="Deathshard",name="Deathshard",kind="Knife",rarity="Godly",itemId="196750305",image="rbxassetid://3175017717",angles=v(0,0,0.7853981634)},
 		{key="DeathshardChroma",name="Deathshard",kind="Knife",rarity="Godly",itemId="3187390667",image="rbxassetid://3187397317",angles=v(0,0,0.7853981634),chroma=true},
@@ -20997,15 +21217,15 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		{key="Gingerblade",name="Gingerblade",kind="Knife",rarity="Godly",itemId="2669336659",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2669336659"},
 		{key="GingerbladeChroma",name="Gingerblade",kind="Knife",rarity="Godly",itemId="2672349340",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=2672351679",chroma=true},
 		{key="Gingermint_G",name="Gingermint",kind="Gun",rarity="Godly",itemId="11872179646",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11872179646"},
-		{key="Gingermint_K",name="Cookiecane",kind="Knife",rarity="Godly",itemId="11855306927",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11855306927"},
-		{key="Gingermint_KChroma",name="Cookiecane",kind="Knife",rarity="Godly",itemId="11873640255",image="rbxassetid://11979596437",chroma=true},
+
+
 		{key="Gingerscope",name="Gingerscope",kind="Gun",rarity="Ancient",itemId="15666469505",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=15666596216"},
 		{key="GreenLuger",name="Green Luger",kind="Gun",rarity="Godly",itemId="332044679",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332044679",angles=v(4.188790205,0,0)},
 		{key="Hallow",name="Hallow's Edge",kind="Knife",rarity="Godly",itemId="531878205",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=531878205"},
 		{key="Hallowgun",name="Hallowgun",kind="Gun",rarity="Godly",itemId="5878721461",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5877089721",angles=v(2.792526803,1.570796327,0.7853981634)},
 		{key="HallowsBlade",name="Hallow's Blade",kind="Knife",rarity="Godly",itemId="1132775323",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=1132775323"},
 		{key="Hallowscythe",name="Hallowscythe",kind="Knife",rarity="Ancient",itemId="5877016863",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=5877016863"},
-		{key="Handsaw",name="Handsaw",kind="Knife",rarity="Godly",itemId="473572138",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=332042435"},
+
 		{key="Harvester",name="Harvester",kind="Gun",rarity="Ancient",itemId="7800847534",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=7800847534",angles=v(0.6108652382,3.141592654,1.570796327)},
 		{key="HeartWand",name="Heart Wand",kind="Knife",rarity="Godly",itemId="118334707962654",image="rbxthumb://type=Asset&w=150&h=150&id=118334707962654"},
 		{key="HeartWandChroma",name="Heart Wand",kind="Knife",rarity="Godly",itemId="78479059410850",image="rbxassetid://99154743764163",chroma=true},
@@ -21038,7 +21258,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		{key="Pearl_G",name="Pearlshine",kind="Gun",rarity="Godly",itemId="18322646152",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322646152"},
 		{key="Pearl_K",name="Pearl",kind="Knife",rarity="Godly",itemId="18322621319",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=18322621319"},
 		{key="Peppermint",name="Peppermint",kind="Knife",rarity="Godly",itemId="6085035357",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=6076067750"},
-		{key="Phantom2022",name="Phantom",kind="Knife",rarity="Godly",itemId="11229732037",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=11229732037"},
+
 		{key="Pixel",name="Pixel",kind="Knife",rarity="Godly",itemId="473573054",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=365347166",positionOffset=v(0,0.2,0.5)},
 		{key="Plasmabeam",name="Plasmabeam",kind="Gun",rarity="Godly",itemId="10014717343",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=10014717343"},
 		{key="Plasmablade",name="Plasmablade",kind="Knife",rarity="Godly",itemId="10014680882",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=10014680882"},
@@ -21073,7 +21293,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		{key="SunsetGunChroma",name="Sunrise",kind="Gun",rarity="Godly",itemId="129480661108374",image="rbxthumb://type=Asset&w=150&h=150&id=124766755976937",chroma=true},
 		{key="SunsetKnife",name="Sunset",kind="Knife",rarity="Godly",itemId="103526268515240",image="rbxthumb://type=Asset&w=150&h=150&id=103526268515240"},
 		{key="SunsetKnifeChroma",name="Sunset",kind="Knife",rarity="Godly",itemId="103526268515240",image="rbxassetid://118232478609755",chroma=true},
-		{key="Sweet",name="Sweet",kind="Knife",rarity="Godly",itemId="126937716954396",image="rbxthumb://type=Asset&w=150&h=150&id=126937716954396"},
+
 		{key="SweetChroma",name="Sweet",kind="Knife",rarity="Godly",itemId="126937716954396",image="rbxassetid://90923771881248",chroma=true},
 		{key="SwirlyAxe",name="Swirly Axe",kind="Knife",rarity="Ancient",itemId="8304801000",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304801000"},
 		{key="SwirlyBlade",name="Swirly Blade",kind="Knife",rarity="Godly",itemId="8304805693",image="http://www.roblox.com/Thumbs/Asset.ashx?format=png&width=250&height=250&assetId=8304805693"},
@@ -22079,7 +22299,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function collect(kind,targets,candidate)
 		local char=LocalPlayer.Character
 		local skin=candidate or S.catalog[S.selected[kind] or ""]
-		if not char or not skin then return end
+		if not char or char==S.removingCharacter or not skin then return end
 		requestTemplate(skin); if not skin.template then return end
 		local ref=char:FindFirstChild("DisplayRef"..kind)
 		local display=ref and ref:IsA("ObjectValue") and ref.Value
@@ -22313,10 +22533,40 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 		return count
 	end
+	-- Fast, non-yielding equipment path: use only already prepared templates.
+	-- The slower Heartbeat still owns discovery, loading, requests and catalogue UI.
+	S.heldRetry=setmetatable({}, {__mode="k"})
+	S.syncHeld=function()
+		if S.closed or Destroyed or not S.enabled then return end
+		local char=LocalPlayer.Character
+		if not char or char==S.removingCharacter or not (S.selected.Knife or S.selected.Gun) then return end
+		for _,tool in ipairs(char:GetChildren()) do
+			if tool:IsA("Tool") then
+				local kind=tool:GetAttribute("ItemType")
+				if kind~="Knife" and kind~="Gun" then kind=tool.Name end
+				local skin=(kind=="Knife" or kind=="Gun") and S.catalog[S.selected[kind] or ""]
+				local handle=skin and skin.template and tool:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					local template,grip,approximate=gripFor(skin,tool,handle)
+					local snap=S.original[handle]
+					if template and grip and (not snap or snap.key~=skin.key or snap.template~=template or snap.tool~=tool) then
+						local retry=S.heldRetry[handle]
+						if not retry or retry.key~=skin.key or retry.template~=template or os.clock()>=retry.at then
+							S.heldRetry[handle]={key=skin.key,template=template,at=os.clock()+.35}
+							local replacement=newReplica(handle,{skin=skin,template=template,tool=tool,grip=grip,approximate=approximate},snap)
+							if replacement then S.heldRetry[handle]=nil end
+						end
+					elseif snap and snap.key==skin.key then S.heldRetry[handle]=nil end
+				end
+			end
+		end
+	end
 	local function renderCosmetics()
 		if S.closed or not S.enabled then return end
+		local char=LocalPlayer.Character
+		local camera=Workspace.CurrentCamera or Workspace
 		for anchor,snap in pairs(S.original) do
-			if not anchor.Parent then restoreReplica(snap); S.original[anchor]=nil
+			if not anchor.Parent or (snap.tool and (snap.tool.Parent~=char or snap.tool:FindFirstChild("Handle")~=anchor)) then restoreReplica(snap); S.original[anchor]=nil
 			else
 				for obj in pairs(snap.hidden) do
 					if not obj.Parent then snap.hidden[obj]=nil
@@ -22333,9 +22583,10 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				for _,entry in ipairs(snap.parts) do
 					local obj=entry.obj
 					if obj.Parent then
-						local camera=Workspace.CurrentCamera or Workspace
 						if obj.Parent~=camera then obj.Parent=camera end
-						obj.CFrame=entry.follow and entry.follow.Parent and cf*anchor.CFrame:ToObjectSpace(entry.follow.CFrame) or cf*entry.rel; obj.LocalTransparencyModifier=hidden and 1 or 0
+						obj.CFrame=entry.follow and entry.follow.Parent and cf*anchor.CFrame:ToObjectSpace(entry.follow.CFrame) or cf*entry.rel
+						local visibility=hidden and 1 or 0
+						if obj.LocalTransparencyModifier~=visibility then obj.LocalTransparencyModifier=visibility end
 						if snap.renderHidden~=hidden then
 							entry.effectEnabled=entry.effectEnabled or {}
 							for _,effect in ipairs(obj:GetDescendants()) do
@@ -22352,17 +22603,26 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 	end
 	local function renderSafely()
-		local ok,err=pcall(renderCosmetics)
+		if S.closed or not S.enabled or (not next(S.selected) and not next(S.original)) then return end
+		local ok,err=pcall(function() S.syncHeld(); renderCosmetics() end)
 		if not ok then local msg=tostring(err); if S.renderError~=msg then S.renderError=msg; warn("[SillyHub / Atelier] Render: "..msg) end end
 	end
 	local renderName="SillyAtelier_"..tostring(S)
-	local bound=pcall(function() RunService:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value-1,renderSafely) end)
-	if bound then S.renderBinding=renderName else track(RunService.RenderStepped:Connect(renderSafely)) end
+	function S.setRenderActive(on)
+		if on then
+			if S.renderBinding or S.renderConnection then return end
+			local bound=pcall(function() RunService:BindToRenderStep(renderName,Enum.RenderPriority.Last.Value-1,renderSafely) end)
+			if bound then S.renderBinding=renderName else S.renderConnection=track(RunService.RenderStepped:Connect(renderSafely)) end
+		else
+			if S.renderBinding then pcall(function() RunService:UnbindFromRenderStep(S.renderBinding) end); S.renderBinding=nil end
+			if S.renderConnection then S.renderConnection:Disconnect(); Connections[S.renderConnection]=nil; S.renderConnection=nil end
+		end
+	end
 	-- Atelier Collection UI: bounded, recycled 2D catalogue; no ViewportFrame or model requests for browsing.
 	local card=Ext.card(panel,1,1)
 		card.ClipsDescendants=false
 	card.Name="MM2SkinStudio"
-	local UI={favorites={},recent={},presets={},category="All",order=1,density=2,year="All",event="All",slot=1,filters=false,filterMenu=nil,settings=false,inspectOpen=false,focus=nil,scroll=0,pool={},list={},imageCache={},imageOrder={},jobs={},tokens=setmetatable({},{__mode="k"}),workers=0}
+	local UI={favorites={},category="All",order=1,density=2,event="All",filters=false,filterMenu=nil,settings=false,focus=nil,scroll=0,pool={},list={},imageCache={},imageOrder={},jobs={},tokens=setmetatable({},{__mode="k"}),workers=0}
 	UI.meta={
 		["AuroraGun"]={year="2024",event="Christmas"},
 		["AuroraKnife"]={year="2024",event="Christmas"},
@@ -22383,7 +22643,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		["Constellation"]={year="2024",event="Christmas"},
 		["ConstellationChroma"]={year="2024",event="Christmas"},
 		["Cookieblade"]={year="2020",event="Christmas"},
-		["Darkshot"]={year="2023",event="Halloween"},
+
 		["Darksword"]={year="2023",event="Halloween"},
 		["ElderwoodGun"]={year="2019",event="Halloween"},
 		["ElderwoodKnife"]={year="2022",event="Halloween"},
@@ -22397,15 +22657,15 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		["Gingerblade"]={year="2018",event="Christmas"},
 		["GingerbladeChroma"]={year="2018",event="Christmas"},
 		["Gingermint_G"]={year="2022",event="Christmas"},
-		["Gingermint_K"]={year="2022",event="Christmas"},
-		["Gingermint_KChroma"]={year="2022",event="Christmas"},
+
+
 		["Gingerscope"]={year="2023",event="Christmas"},
 		["GreenLuger"]={year="2015",event="Christmas"},
 		["Hallow"]={year="2016",event="Halloween"},
 		["Hallowgun"]={year="2020",event="Halloween"},
 		["HallowsBlade"]={year="2017",event="Halloween"},
 		["Hallowscythe"]={year="2020",event="Halloween"},
-		["Handsaw"]={year="2015",event="Christmas"},
+
 		["Harvester"]={year="2021",event="Halloween"},
 		["HeartWand"]={year="2026",event="Valentines"},
 		["HeartWandChroma"]={year="2026",event="Valentines"},
@@ -22423,7 +22683,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		["Makeshift"]={year="2022",event="Halloween"},
 		["Minty"]={year="2019",event="Christmas"},
 		["Peppermint"]={year="2020",event="Christmas"},
-		["Phantom2022"]={year="2022",event="Halloween"},
+
 		["Pumpking"]={year="2017",event="Halloween"},
 		["Raygun"]={year="2025",event="Halloween"},
 		["RaygunChroma"]={year="2025",event="Halloween"},
@@ -22442,7 +22702,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		["SunsetGunChroma"]={year="2025",event="Summer"},
 		["SunsetKnife"]={year="2025",event="Summer"},
 		["SunsetKnifeChroma"]={year="2025",event="Summer"},
-		["Sweet"]={year="2026",event="Valentines"},
+
 		["SweetChroma"]={year="2026",event="Valentines"},
 		["SwirlyAxe"]={year="2021",event="Christmas"},
 		["SwirlyBlade"]={year="2021",event="Christmas"},
@@ -22498,23 +22758,19 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if Ext.avatarFeedbackState then Ext.avatarFeedbackState(b,bg,selected and accent or C.Stroke,selected and .12 or .52)
 		else b.BackgroundColor3=bg; local edge=b:FindFirstChildOfClass("UIStroke"); if edge then edge.Color=selected and accent or C.Stroke; edge.Transparency=selected and .12 or .52 end end
 	end
-	local years={"All","2026","2025","2024","2023","2022","2021","2020","2019","2018","2017","2016","2015","Unknown"}
 	local events={"All","Halloween","Christmas","Summer","Valentines","Roblox20","Unknown"}
 	local eventLabels={All=L("Todos","All"),Halloween="Halloween",Christmas=L("Natal","Christmas"),Summer=L("Verão","Summer"),Valentines=L("Valentine","Valentine"),Roblox20="Roblox20",Unknown=L("Sem evento","No event")}
-	local function yearLabel(y) return y=="All" and L("Todos","All") or y=="Unknown" and L("Sem ano","No year") or y end
 	local prefFile="SillyAtelierCollection.json"
-	local function validKey(k) return type(k)=="string" and S.catalog[k]~=nil end
+	local function validKey(k) return type(k)=="string" and allowed[k]==true and S.catalog[k]~=nil end
 	local function validChoice(list,v,default) return table.find(list,v) and v or default end
 	local function readPrefs()
 		if not Env.canSave then return end
 		local ok,d=pcall(function() if Env.isfile(prefFile) then return HttpService:JSONDecode(Env.readfile(prefFile)) end end)
 		if not ok or type(d)~="table" then return end
 		if type(d.favorites)=="table" then for k,on in pairs(d.favorites) do if validKey(k) and on==true then UI.favorites[k]=true end end end
-		if type(d.recent)=="table" then local seen={}; for _,k in ipairs(d.recent) do if validKey(k) and not seen[k] and #UI.recent<32 then UI.recent[#UI.recent+1]=k; seen[k]=true end end end
-		if type(d.presets)=="table" then for i=1,3 do local p=d.presets[tostring(i)] or d.presets[i]; if type(p)=="table" then UI.presets[i]={Knife=validKey(p.Knife) and S.catalog[p.Knife].kind=="Knife" and p.Knife or nil,Gun=validKey(p.Gun) and S.catalog[p.Gun].kind=="Gun" and p.Gun or nil} end end end
-		UI.category=validChoice({"All","Knife","Gun","Favorites","Recent"},d.category,"All")
+		UI.category=validChoice({"All","Knife","Gun","Favorites"},d.category,"All")
 		UI.order=math.clamp(math.floor(tonumber(d.order) or 1),1,4); UI.density=math.clamp(math.floor(tonumber(d.density) or 2),1,3)
-		UI.year=validChoice(years,d.year,"All"); UI.event=validChoice(events,d.event,"All")
+		UI.event=validChoice(events,d.event,"All")
 		S.rarity=math.clamp(math.floor(tonumber(d.rarity) or 1),1,#rarities)
 		S.query=type(d.query)=="string" and d.query:sub(1,120):lower() or ""
 		UI.scroll=math.clamp(tonumber(d.scroll) or 0,0,1000000)
@@ -22523,8 +22779,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local savePending=false; local saveDirtyAt=0
 	local function saveNow()
 		if not Env.canSave then return end
-		local p={}; for i=1,3 do if UI.presets[i] then p[tostring(i)]=UI.presets[i] end end
-		pcall(function() Env.writefile(prefFile,HttpService:JSONEncode({favorites=UI.favorites,recent=UI.recent,presets=p,category=UI.category,order=UI.order,density=UI.density,year=UI.year,event=UI.event,rarity=S.rarity,query=S.query,scroll=UI.scroll})) end)
+		pcall(function() Env.writefile(prefFile,HttpService:JSONEncode({favorites=UI.favorites,category=UI.category,order=UI.order,density=UI.density,event=UI.event,rarity=S.rarity,query=S.query,scroll=UI.scroll})) end)
 	end
 	local function saveSoon()
 		if not Env.canSave then return end
@@ -22536,90 +22791,86 @@ function Ext.buildMM2SkinStudio(panel, accent)
 			savePending=false; if not S.closed and not Destroyed then saveNow() end
 		end)
 	end
-	local function remember(k)
-		for i=#UI.recent,1,-1 do if UI.recent[i]==k then table.remove(UI.recent,i) end end
-		table.insert(UI.recent,1,k); if #UI.recent>32 then table.remove(UI.recent) end
-	end
 	local render,layout,refreshSelection,refreshTiles,statusFor,setEnabled,loadCatalog,runUpdate
 	local geometry
 	local heading=label(card,"ATELIER  /  COLLECTION",18,C.Text,true)
 	local toggle=btn(card,"Power",L("OFF","OFF"),function() setEnabled(not S.enabled) end)
-	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); table.clear(S.requested); table.clear(S.failures); restoreAll(); setEnabled(false); print("[SillyHub / Atelier] Restored all"); render(false) end)
-	local settings=btn(card,"Settings","⋯",function() UI.settings=not UI.settings; UI.filters=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
+	local restore=btn(card,"RestoreAll",L("Restaurar","Restore"),function() table.clear(S.selected); table.clear(S.requested); table.clear(S.failures); restoreAll(); S.applied={}; S.lastCount=0; UI.focus=nil; runUpdate(); statusFor(0); render(false) end)
+	local settings=btn(card,"Settings","⋯",function() UI.settings=not UI.settings; UI.filters=false; UI.filterMenu=nil; layout() end)
 	local search=make("TextBox",{Name="SkinSearch",Text=S.query,PlaceholderText=L("Pesquisar skins…","Search skins…"),PlaceholderColor3=C.Dim,TextColor3=C.Text,Font=F.Reg,TextSize=13,ClearTextOnFocus=false,TextXAlignment=Enum.TextXAlignment.Left,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=card},{corner(8),stroke(C.Stroke,1,.35),pad(10,0,10,0)})
 	if Ext.avatarSearchFeedback then Ext.avatarSearchFeedback(search,accent) end
-	local filter=btn(card,"Filters",L("Filtros","Filters"),function() UI.filters=not UI.filters; UI.settings=false; UI.filterMenu=nil; UI.inspectOpen=false; layout() end)
+	local filter=btn(card,"Filters",L("Filtros","Filters"),function() UI.filters=not UI.filters; UI.settings=false; UI.filterMenu=nil; layout() end)
 	local orders={L("Raridade","Rarity"),"A–Z","Z–A",L("Mais novas","Newest")}
 	local order=btn(card,"Sort",orders[UI.order],function() UI.order=UI.order%#orders+1; render(true) end)
 	local tabs={}
-	for i,entry in ipairs({{"All",L("Todas","All")},{"Knife",L("Facas","Knives")},{"Gun",L("Armas","Guns")},{"Favorites",L("Favoritas","Favorites")},{"Recent",L("Recentes","Recent")}}) do
-		local key,caption=entry[1],entry[2]; tabs[i]={key=key,b=btn(card,"Tab"..key,caption,function() UI.category=key; UI.inspectOpen=false; render(true) end)}
+	for i,entry in ipairs({{"All",L("Todas","All")},{"Knife",L("Facas","Knives")},{"Gun",L("Armas","Guns")},{"Favorites",L("Favoritas","Favorites")}}) do
+		local key,caption=entry[1],entry[2]; tabs[i]={key=key,b=btn(card,"Tab"..key,caption,function() UI.category=key; render(true) end)}
 	end
 	local count=label(card,"",11,C.Sub)
 	local status=label(card,"",11,C.Sub); status.TextXAlignment=Enum.TextXAlignment.Right
-	local tray=surface(card,"FilterDrawer")
+	local tray=surface(card,"FilterDrawer"); tray.Visible=false
 	local rarityButtons={}
 	for i,rarity in ipairs(rarities) do local index=i; rarityButtons[i]=btn(tray,"Rarity"..rarity,rarity=="All" and L("Todas","All") or rarity,function() S.rarity=index; render(true) end) end
-	local year=btn(tray,"Year","",function() if UI.filterMenu=="year" then UI.filterMenu=nil else UI.filterMenu="year" end; layout() end)
 	local event=btn(tray,"Event","",function() if UI.filterMenu=="event" then UI.filterMenu=nil else UI.filterMenu="event" end; layout() end)
-	local clear=btn(tray,"ClearFilters",L("Limpar filtros","Clear filters"),function() S.rarity=1; UI.year="All"; UI.event="All"; UI.filterMenu=nil; search.Text=""; S.query=""; render(true) end)
-	local extraOptions={year={},event={}}
-	for _,mode in ipairs({"year","event"}) do
-		local values=mode=="year" and years or events
-		for i,value in ipairs(values) do local m,k=mode,value; extraOptions[m][i]=btn(tray,"Option"..m..k,m=="year" and yearLabel(k) or eventLabels[k],function()
-			UI[m]=k; UI.filterMenu=nil; render(true)
-		end) end
+	local clear=btn(tray,"ClearFilters",L("Limpar filtros","Clear filters"),function() S.rarity=1; UI.event="All"; UI.filterMenu=nil; search.Text=""; S.query=""; render(true) end)
+	local eventButtons={}
+	for i,value in ipairs(events) do local key=value; eventButtons[i]=btn(tray,"OptionEvent"..key,eventLabels[key],function() UI.event=key; UI.filterMenu=nil; render(true) end) end
+	-- Keep original rarity indices for migration of existing preference files.
+	local function refreshFilterChoices()
+		local base={}
+		for _,skin in pairs(S.catalog) do
+			local matches=UI.category=="All" or UI.category==skin.kind or UI.category=="Favorites" and UI.favorites[skin.key]
+			if matches and allowed[skin.key] and (skin.MeshId or skin.root or capturedHeld[skin.key] or skin.template) then base[#base+1]=skin end
+		end
+		local function matchesR(skin,key) return key=="All" or skin.rarity==key or key=="Exclusive" and exclusiveNames[skin.name:lower()] end
+		local function matchesE(skin,key) return key=="All" or ((UI.meta[skin.key] or {}).event or "Unknown")==key end
+		local anyR,anyE,anyBoth=false,false,false
+		for _,skin in ipairs(base) do
+			local r,e=matchesR(skin,rarities[S.rarity]),matchesE(skin,UI.event)
+			anyR=anyR or r; anyE=anyE or e; anyBoth=anyBoth or (r and e)
+		end
+		if not anyR then S.rarity=1 end
+		if not anyE or (anyR and not anyBoth) then UI.event="All" end
+		local haveR,haveE={},{}
+		for _,skin in ipairs(base) do
+			if matchesE(skin,UI.event) then haveR[skin.rarity]=true; if exclusiveNames[skin.name:lower()] then haveR.Exclusive=true end end
+			if matchesR(skin,rarities[S.rarity]) then haveE[(UI.meta[skin.key] or {}).event or "Unknown"]=true end
+		end
+		UI.visibleRarities={}; UI.visibleEvents={}
+		for i,key in ipairs(rarities) do if i==1 or haveR[key] then table.insert(UI.visibleRarities,i) else rarityButtons[i].Visible=false end end
+		for i,key in ipairs(events) do if i==1 or haveE[key] then table.insert(UI.visibleEvents,i) else eventButtons[i].Visible=false end end
 	end
-	local tools=surface(card,"SettingsDrawer")
+	local tools=surface(card,"SettingsDrawer"); tools.Visible=false
 	local source=label(tools,L("Catálogo local · build 1468","Local catalog · build 1468"),11,C.Sub)
 	local reload=btn(tools,"Refresh",L("Atualizar catálogo","Refresh catalog"),function() loadCatalog() end)
-	local inventoryButton=btn(tools,"LocalInventory",L("Adicionar 171 skins locais","Add 171 local skins"),function() if S.inventoryToggle then S.inventoryToggle() end end)
 	local densityNames={L("Compacta","Compact"),L("Média","Medium"),L("Grande","Large")}
 	local density=btn(tools,"Density","",function() UI.density=UI.density%3+1; layout(); saveSoon() end)
-	local presetSlot=btn(tools,"PresetSlot","",function() UI.slot=UI.slot%3+1; refreshSelection() end)
-	local presetSave=btn(tools,"SavePreset",L("Salvar conjunto","Save set"),function()
-		UI.presets[UI.slot]={Knife=S.selected.Knife,Gun=S.selected.Gun}; refreshSelection(); saveSoon()
-	end)
-	local presetLoad=btn(tools,"LoadPreset",L("Usar conjunto","Use set"),function()
-		local p=UI.presets[UI.slot]; if not p then return end
-		for _,kind in ipairs(kinds) do local k=p[kind]; S.requested[kind]=nil; S.failures[kind]=nil; if validKey(k) and S.catalog[k].kind==kind then if S.selected[kind]~=k then queueSelection(S.catalog[k]) end else S.selected[kind]=nil; restoreKind(kind) end end
-		setEnabled(next(S.selected)~=nil or next(S.requested)~=nil); render(false)
-	end)
-	local presetClear=btn(tools,"ClearPreset",L("Apagar","Delete"),function() UI.presets[UI.slot]=nil; refreshSelection(); saveSoon() end)
 	local scroll=make("ScrollingFrame",{Name="CatalogueScroll",BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=12,ScrollBarImageColor3=accent,ScrollBarImageTransparency=.08,VerticalScrollBarInset=Enum.ScrollBarInset.None,ElasticBehavior=Enum.ElasticBehavior.WhenScrollable,Active=true,Parent=card})
 	local scrollRail=make("TextButton",{Name="CatalogueScrollRail",Text="",AutoButtonColor=false,BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=card},{corner(7)})
 	local scrollThumb=make("Frame",{Name="Thumb",BackgroundColor3=accent,BackgroundTransparency=.2,BorderSizePixel=0,Active=false,Parent=scrollRail},{corner(7)})
 	local scrollDrag
 	local empty=label(scroll,L("Nenhuma skin encontrada","No skins found"),14,C.Sub,true); empty.TextXAlignment=Enum.TextXAlignment.Center
-	local inspector=surface(card,"Inspector",C.Surface2)
-	local stage=surface(inspector,"Preview2D",C.Bg)
-	local detailImage=make("ImageLabel",{Name="Thumbnail",BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,Size=UDim2.new(1,-12,1,-12),Position=UDim2.fromOffset(6,6),Parent=stage})
-	local detailFallback=label(stage,L("Sem imagem","No image"),10,C.Sub); detailFallback.Size=UDim2.fromScale(1,1); detailFallback.TextXAlignment=Enum.TextXAlignment.Center
-	local detailName=label(inspector,L("Escolha uma skin","Choose a skin"),16,C.Text,true)
-	local detailRarity=label(inspector,"",11,C.Sub,true)
-	local detailMeta=label(inspector,"",11,C.Sub)
-	local equip=btn(inspector,"Equip",L("Equipar","Equip"),function()
-		local skin=S.catalog[UI.focus or ""]; if not skin then return end
+	local function equipSkin(skin)
+		if not skin or not allowed[skin.key] then return end
 		local req=S.requested[skin.kind]
 		if req and req.key==skin.key then S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; runUpdate(); render(false); return end
 		if S.selected[skin.kind]==skin.key then
 			if not S.enabled then setEnabled(true); render(false); return end
-			S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; S.selected[skin.kind]=nil; restoreKind(skin.kind); setEnabled(next(S.selected)~=nil or next(S.requested)~=nil); render(false); return
+			S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; S.selected[skin.kind]=nil; restoreKind(skin.kind); runUpdate(); render(false); return
 		end
-		queueSelection(skin)
-		print("[SillyHub / Atelier] Request "..skin.key); setEnabled(true); render(false)
-	end)
-	local favorite=btn(inspector,"Favorite","♡",function()
-		if not validKey(UI.focus) then return end
-		UI.favorites[UI.focus]=not UI.favorites[UI.focus] or nil; render(false)
-	end)
-	local closeDetail=btn(inspector,"CloseDetail","×",function() UI.inspectOpen=false; layout() end)
-	inspector.ZIndex=4; inspector.Active=false
+		queueSelection(skin); setEnabled(true); render(false)
+	end
 
 	-- Two image workers, stale-token cancellation, and a bounded cache of resolved URLs.
 	local function stopImage(img) UI.tokens[img]=nil end
+	local function releaseImage(img)
+		stopImage(img)
+		local conn=UI.imageSignals and UI.imageSignals[img]
+		if conn then conn:Disconnect(); UI.imageSignals[img]=nil end
+		for i=#UI.jobs,1,-1 do if UI.jobs[i].img==img then table.remove(UI.jobs,i) end end
+	end
 	local function imageValid(job)
-		return not S.closed and not Destroyed and UI.tokens[job.img]==job.token and job.img.Parent and (job.img:IsDescendantOf(card) or (S.inventoryImage and S.inventoryImage(job.img))) and S.catalog[job.skin.key]==job.skin
+		return not S.closed and not Destroyed and UI.tokens[job.img]==job.token and job.img.Parent and job.img:IsDescendantOf(card) and S.catalog[job.skin.key]==job.skin
 	end
 	local function cacheImage(key,uri)
 		if UI.imageCache[key]==nil then UI.imageOrder[#UI.imageOrder+1]=key end
@@ -22675,9 +22926,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		t.fallback=label(t.stage,L("Sem imagem","No image"),10,C.Sub); t.fallback.Size=UDim2.fromScale(1,1); t.fallback.TextXAlignment=Enum.TextXAlignment.Center; t.fallback.Visible=false
 		t.name=label(t.frame,"",12,C.Text,true)
 		t.rare=label(t.frame,"",10,C.Sub,true)
-		t.star=label(t.frame,"",12,C.Gold,true); t.star.TextXAlignment=Enum.TextXAlignment.Right
+		t.star=btn(t.frame,"Favorite","♡",function()
+			if not t.key or not validKey(t.key) then return end
+			UI.favorites[t.key]=not UI.favorites[t.key] or nil; render(false)
+		end); t.star.ZIndex=5; t.star.TextSize=18
+		t.equip=btn(t.frame,"Equip",L("Equipar","Equip"),function() if t.key and UI.focus==t.key then equipSkin(S.catalog[t.key]) end end); t.equip.ZIndex=5; t.equip.Visible=false
 		t.mark=label(t.stage,"✓",13,accent,true); t.mark.TextXAlignment=Enum.TextXAlignment.Center
-		t.frame.Activated:Connect(function() if t.key and S.catalog[t.key] then UI.focus=t.key; UI.inspectOpen=true; refreshSelection(); if statusFor then statusFor(S.lastCount or 0) end; if geometry and not geometry.wide then layout() else refreshTiles(true) end end end)
+		t.frame.Activated:Connect(function() if t.key and S.catalog[t.key] then if UI.focus==t.key then UI.focus=nil else UI.focus=t.key end; refreshSelection(); if statusFor then statusFor(S.lastCount or 0) end; refreshTiles(true) end end)
 		return t
 	end
 	local function tileHide(t)
@@ -22686,7 +22941,11 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	local function tileBind(t,skin,x,y,w,h,lh)
 		local color=rarityColors[skin.rarity] or C.Sub
-		if t.key~=skin.key or t.revision~=S.revision then t.key=skin.key; t.revision=S.revision; queueImage(t.image,t.fallback,skin) end
+		if t.key~=skin.key or t.revision~=S.revision then
+			t.key=skin.key; t.revision=S.revision; queueImage(t.image,t.fallback,skin)
+			t.equip.Visible=false
+			if not Prefs.reduceMotion and Ext.avatarVisualTween then t.image.ImageTransparency=.36; Ext.avatarVisualTween(t.image,.18,{ImageTransparency=0}) end
+		end
 		local selected=UI.focus==skin.key
 		t.frame.Visible=true
 		local active=S.enabled and S.selected[skin.kind]==skin.key
@@ -22696,8 +22955,17 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		t.edge.Thickness=1
 		t.stage.BackgroundColor3=C.Bg:Lerp(color,.12)
 		t.name.Text=skin.name; t.rare.Text=skin.rarity; t.rare.TextColor3=color
-		t.star.Text=UI.favorites[skin.key] and "♥" or ""; local pending=S.requested[skin.kind]; t.mark.Visible=active or pending and pending.key==skin.key or false; t.mark.Text=active and (S.applied and S.applied[skin.key]) and "✓" or "…"
-		local metaH=lh*2+6; place(t.frame,x,y,w,h); place(t.stage,5,5,w-10,h-metaH-6); place(t.name,7,h-metaH+2,w-14,lh); place(t.rare,7,h-lh-3,w-32,lh); place(t.star,w-24,h-lh-3,18,lh); place(t.mark,w-30,2,18,lh)
+		local fav=UI.favorites[skin.key]==true; paint(t.star,fav,fav and "♥" or "♡"); t.star.TextColor3=fav and C.Gold or C.Text
+		local req=S.requested[skin.kind]; local pending=req and req.key==skin.key
+		t.mark.Visible=active or pending or false; t.mark.Text=active and (S.applied and S.applied[skin.key]) and "✓" or "…"
+		local show=selected; local was=t.equip.Visible; t.equip.Visible=show; t.equip.Active=show
+		paint(t.equip,true,pending and L("Cancelar","Cancel") or active and L("Restaurar","Restore") or S.selected[skin.kind]==skin.key and L("Reativar","Enable") or L("Equipar","Equip"))
+		if show and not was and not Prefs.reduceMotion and Ext.avatarVisualTween then t.equip.TextTransparency=.65; Ext.avatarVisualTween(t.equip,.17,{TextTransparency=0}) elseif not show then t.equip.TextTransparency=0 end
+		local metaH=lh*2+7; local actionH=math.max(lh+10,Env.touch and math.ceil(34/math.max(.01,G.FitScale.Scale)) or 30)
+		local starSize=math.max(16,math.min(w-12,math.max(28,Env.touch and math.ceil(34/math.max(.01,G.FitScale.Scale)) or 28)))
+		place(t.frame,x,y,w,h); place(t.stage,5,5,w-10,h-metaH-6-(show and actionH+4 or 0)); place(t.name,7,h-metaH+2,w-14,lh); place(t.rare,7,h-lh-3,w-14,lh)
+		place(t.star,w-starSize-7,7,starSize,starSize); place(t.mark,2,2,20,lh)
+		place(t.equip,8,h-metaH-actionH-5,w-16,actionH)
 	end
 	local function canvasScale()
 		local actual=scroll.AbsoluteCanvasSize
@@ -22763,25 +23031,11 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 		-- Retain at most the visible/overscan capacity, even after a wide-to-narrow resize.
 		local limit=math.max(1,(math.ceil(g.gridH/step)+4)*g.cols)
-		for i=#UI.pool,1,-1 do if #UI.pool<=limit then break end; local t=UI.pool[i]; if not t.key then stopImage(t.image); t.frame:Destroy(); table.remove(UI.pool,i) end end
+		for i=#UI.pool,1,-1 do if #UI.pool<=limit then break end; local t=UI.pool[i]; if not t.key then releaseImage(t.image); t.frame:Destroy(); table.remove(UI.pool,i) end end
 		empty.Visible=#UI.list==0; place(empty,0,0,g.gridW-g.bar-2,math.min(84,g.gridH))
 	end
 	refreshSelection=function()
-		local skin=S.catalog[UI.focus or ""]
-		local key=skin and skin.key or ""
-		if UI.detailKey~=key or UI.detailRevision~=S.revision then UI.detailKey=key; UI.detailRevision=S.revision; queueImage(detailImage,detailFallback,skin) end
-		detailName.Text=skin and skin.name or L("Escolha uma skin","Choose a skin")
-		detailRarity.Text=skin and (skin.rarity.."  ·  "..(skin.kind=="Knife" and L("Faca","Knife") or L("Arma","Gun"))) or ""
-		detailRarity.TextColor3=skin and (rarityColors[skin.rarity] or C.Sub) or C.Sub
-		local meta=skin and UI.meta[skin.key] or nil
-		detailMeta.Text=meta and table.concat({meta.year or "",meta.event and (eventLabels[meta.event] or meta.event) or ""},"  "):gsub("^%s+",""):gsub("%s+$","") or ""
-		local active=skin and S.selected[skin.kind]==skin.key
-		local pending=skin and S.requested[skin.kind] and S.requested[skin.kind].key==key
-		equip.Active=skin~=nil; equip.AutoButtonColor=false; paint(equip,skin~=nil,pending and L("Cancelar pedido","Cancel request") or active and (S.enabled and L("Restaurar","Restore") or L("Reativar","Enable")) or (skin and not skin.template and not skin.MeshId and not skin.root and not capturedHeld[key] and L("Buscar modelo","Find model") or L("Equipar","Equip")))
-		favorite.Active=skin~=nil; paint(favorite,skin and UI.favorites[skin.key],skin and UI.favorites[skin.key] and "♥" or "♡")
-		
 		paint(toggle,S.enabled,S.enabled and "ON" or "OFF")
-		local p=UI.presets[UI.slot]; presetSlot.Text=L("Conjunto ","Set ")..UI.slot..(p and " •" or ""); presetLoad.Active=p~=nil; presetClear.Active=p~=nil; presetLoad.TextTransparency=p and 0 or .5; presetClear.TextTransparency=p and 0 or .5
 	end
 	statusFor=function(n)
 		local focus=S.catalog[UI.focus or ""]
@@ -22793,7 +23047,8 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if focus and not focus.template and not focus.MeshId and not focus.root and not capturedHeld[focus.key]
 			and not S.requested[focus.kind] and not S.failures[focus.kind] then
 			msg=L("Sem geometria local · buscar modelo","No local geometry · find model")
-		elseif not S.enabled then msg=L("Desativado · seleção preservada","Off · selection retained")
+		elseif not S.enabled then msg=L("Desativado · aparência original","Off · original appearance")
+		elseif not next(S.selected) and not next(S.requested) then msg=L("Ativo · aparência original","On · original appearance")
 		elseif focus and S.requested[focus.kind] and S.requested[focus.kind].key==focus.key then
 			msg=focus.template and L("Aguardando arma…","Waiting for weapon…") or L("Carregando modelo…","Loading model…")
 		elseif focus and S.failures[focus.kind] and S.failures[focus.kind].key==focus.key then msg=failureFor(focus.kind)
@@ -22818,7 +23073,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end
 		S.updateError=nil
 		local applied={}; if S.enabled then for _,snap in pairs(S.original) do if S.selected[snap.kind]==snap.key then applied[snap.key]=true end end end
-		if S.committed then for _,key in ipairs(S.committed) do remember(key) end; S.committed=nil; saveSoon() end
+		if S.committed then S.committed=nil; saveSoon() end
 		local old=S.applied or {}; local changed=false
 		for k in pairs(applied) do if not old[k] then changed=true end end
 		for k in pairs(old) do if not applied[k] then changed=true end end
@@ -22830,23 +23085,22 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	end
 	setEnabled=function(on)
 		S.enabled=on
-		if not on then table.clear(S.requested); table.clear(S.failures); restoreAll() end
-		refreshSelection(); runUpdate(); pruneTemplates()
+		S.setRenderActive(on)
+		if not on then table.clear(S.requested); table.clear(S.failures); restoreAll(); S.applied={}; S.lastCount=0 end
+		refreshSelection(); runUpdate(); refreshTiles(true); pruneTemplates()
 	end
 	local rank={Unique=1,Chroma=2,Ancient=3,Godly=4,Vintage=5,Legendary=6,Rare=7,Uncommon=8,Common=9}
 	local function filterList()
-		local result={}; local recent={}; for i,k in ipairs(UI.recent) do recent[k]=i end
+		local result={}
 		local rarity=rarities[S.rarity]; local q=S.query
 		for _,skin in pairs(S.catalog) do
 			local meta=UI.meta[skin.key] or {}
-			local category=UI.category=="All" or UI.category==skin.kind or UI.category=="Favorites" and UI.favorites[skin.key] or UI.category=="Recent" and recent[skin.key]
+			local category=UI.category=="All" or UI.category==skin.kind or UI.category=="Favorites" and UI.favorites[skin.key]
 			local r=rarity=="All" or skin.rarity==rarity or rarity=="Exclusive" and exclusiveNames[skin.name:lower()]
-			local yr=UI.year=="All" or UI.year=="Unknown" and not meta.year or UI.year==meta.year
 			local ev=UI.event=="All" or UI.event=="Unknown" and not meta.event or UI.event==meta.event
-			if category and r and yr and ev and (q=="" or skin.name:lower():find(q,1,true) or skin.key:lower():find(q,1,true)) then result[#result+1]=skin end
+			if allowed[skin.key] and (skin.MeshId or skin.root or capturedHeld[skin.key] or skin.template) and category and r and ev and (q=="" or skin.name:lower():find(q,1,true) or skin.key:lower():find(q,1,true)) then result[#result+1]=skin end
 		end
 		table.sort(result,function(a,b)
-			if UI.category=="Recent" and recent[a.key]~=recent[b.key] then return recent[a.key]<recent[b.key] end
 			if UI.order==1 then local ar,br=rank[a.rarity] or 99,rank[b.rarity] or 99; if ar~=br then return ar<br end
 			elseif UI.order==4 then local ay=tonumber((UI.meta[a.key] or {}).year) or 0; local by=tonumber((UI.meta[b.key] or {}).year) or 0; if ay~=by then return ay>by end end
 			local an,bn=a.name:lower(),b.name:lower(); if an==bn then return a.key<b.key end; if UI.order==3 then return an>bn end; return an<bn
@@ -22857,8 +23111,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	local function dimensions(w,h,touch,density,drawer,scale,filterMenu)
 		scale=scale or 1
 		local p=w<360 and 8 or 12; local gap=8; local inner=w-p*2; local bh=touch and math.clamp(math.ceil(32/scale),42,68) or 34
-		local wide=not touch and inner*scale>=640; local side=wide and math.clamp(math.floor(inner*.29),184,252) or 0
-		local gridW=inner-(wide and side+gap or 0)
+		local gridW=inner
 		local bar=math.clamp(math.ceil((touch and 15 or 12)/scale),12,48); local inset=5; local usable=math.max(1,gridW-bar-inset*2-2)
 		local minW=({94,118,155})[density]+(touch and 8 or 0)
 		if touch then minW=math.max(minW,({76,94,122})[density]/scale) end
@@ -22866,21 +23119,23 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		if usable*scale>=212 and density~=3 then cols=math.max(2,cols) end
 		local tileW=math.floor((usable-(cols-1)*gap)/cols)
 		local labelH=touch and math.max(20,math.ceil(12/scale)) or 20
-		local tileH=math.clamp(math.floor(tileW*.82)+labelH*2+6,100,math.max(190,math.ceil(125/scale)))
-		local tabCols=inner<300 and 3 or 5; local tabRows=math.ceil(5/tabCols)
+		local actionH=math.max(labelH+10,touch and math.ceil(34/scale) or 30)
+		local starH=touch and math.ceil(34/scale) or 28
+		local minTileH=labelH*2+actionH+starH+25
+		local tileH=math.clamp(math.floor(tileW*.80)+labelH*2+8,minTileH,math.max(minTileH,200,math.ceil(140/scale)))
+		local tabCols=inner<300 and 2 or 4; local tabRows=math.ceil(4/tabCols)
 		local compactHeader=touch and h*scale<280 and inner>=360
 		local headerRows=compactHeader and 0 or inner<360 and 2 or 1
 		local y=p+headerRows*(bh+gap)+bh+gap+tabRows*(bh+gap)+labelH+3
 		local rarityCols=math.clamp(math.floor((inner-12+gap)/88),2,6)
-		local filterH=math.ceil(#rarities/rarityCols)*(bh+gap)+bh+18
-		if filterMenu then filterH=filterH+math.ceil((filterMenu=="year" and #years or #events)/rarityCols)*(bh+gap) end
-		local settingsCols=inner<440 and 2 or 4
-		local settingsH=22+math.ceil(7/settingsCols)*(bh+gap)+14
+		local filterH=math.ceil(#UI.visibleRarities/rarityCols)*(bh+gap)+bh+18
+		if filterMenu then filterH=filterH+math.ceil(#UI.visibleEvents/rarityCols)*(bh+gap) end
+		local settingsCols=2
+		local settingsH=22+math.ceil(2/settingsCols)*(bh+gap)+14
 		if drawer=="filters" then y=y+filterH+gap elseif drawer=="settings" then y=y+settingsH+gap end
-		local detailH=wide and 0 or bh+labelH*2+13
-		local gridH=math.max(130,detailH,h-y-p)
+		local gridH=math.max(130,h-y-p)
 		local total=y+gridH+p
-		return {p=p,gap=gap,inner=inner,bh=bh,labelH=labelH,scale=scale,wide=wide,side=side,gridW=gridW,cols=cols,tileW=tileW,tileH=tileH,tabCols=tabCols,tabRows=tabRows,headerRows=headerRows,compactHeader=compactHeader,y=y,rarityCols=rarityCols,filterH=filterH,settingsCols=settingsCols,settingsH=settingsH,bar=bar,inset=inset,detailH=detailH,gridH=gridH,total=total}
+		return {p=p,gap=gap,inner=inner,bh=bh,labelH=labelH,scale=scale,gridW=gridW,cols=cols,tileW=tileW,tileH=tileH,tabCols=tabCols,tabRows=tabRows,headerRows=headerRows,compactHeader=compactHeader,y=y,rarityCols=rarityCols,filterH=filterH,settingsCols=settingsCols,settingsH=settingsH,bar=bar,inset=inset,gridH=gridH,total=total}
 	end
 	local laying=false
 	layout=function()
@@ -22892,7 +23147,7 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		w=w-(body and body.ScrollBarThickness or 0)-4; if w<180 then return end
 		local h=math.floor((body and body.AbsoluteSize.Y or panel.AbsoluteSize.Y)/scale+.5)-(padding and padding.PaddingTop.Offset+padding.PaddingBottom.Offset or 16)-2
 		local old=geometry; local position=old and old.scale==scale and logicalScroll() or UI.scroll
-		local g=dimensions(w,math.max(130,h),Env.touch,UI.density,UI.filters and "filters" or UI.settings and "settings" or nil,scale,UI.filters and UI.filterMenu or nil)
+		refreshFilterChoices(); local g=dimensions(w,math.max(130,h),Env.touch,UI.density,UI.filters and "filters" or UI.settings and "settings" or nil,scale,UI.filters and UI.filterMenu or nil)
 		geometry=g; laying=true
 		local p,gap,inner,bh=g.p,g.gap,g.inner,g.bh; local y=p
 		heading.Visible=not g.compactHeader; heading.Text=inner<560 and "ATELIER" or "ATELIER  /  COLLECTION"
@@ -22919,57 +23174,46 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		local tw=math.floor((inner-(g.tabCols-1)*gap)/g.tabCols)
 		for i,t in ipairs(tabs) do local col=(i-1)%g.tabCols; place(t.b,p+col*(tw+gap),y+math.floor((i-1)/g.tabCols)*(bh+gap),tw,bh); paint(t.b,t.key==UI.category) end
 		y=y+g.tabRows*(bh+gap); place(count,p,y,math.floor(inner*.32),g.labelH); place(status,p+math.floor(inner*.32),y,inner-math.floor(inner*.32),g.labelH); y=y+g.labelH+3
+		local trayWas,toolsWas=tray.Visible,tools.Visible
 		tray.Visible=UI.filters; tools.Visible=UI.settings
+		if not Prefs.reduceMotion and Ext.avatarVisualTween then
+			if UI.filters and not trayWas then tray.BackgroundTransparency=.48; Ext.avatarVisualTween(tray,.18,{BackgroundTransparency=0}) end
+			if UI.settings and not toolsWas then tools.BackgroundTransparency=.48; Ext.avatarVisualTween(tools,.18,{BackgroundTransparency=0}) end
+		end
 		if UI.filters then
 			place(tray,p,y,inner,g.filterH); local rw=math.floor((inner-12-(g.rarityCols-1)*gap)/g.rarityCols)
-			for i,b in ipairs(rarityButtons) do place(b,6+(i-1)%g.rarityCols*(rw+gap),6+math.floor((i-1)/g.rarityCols)*(bh+gap),rw,bh); paint(b,i==S.rarity) end
-			local sy=6+math.ceil(#rarities/g.rarityCols)*(bh+gap); local cw=math.floor((inner-12-2*gap)/3)
-			place(year,6,sy,cw,bh); place(event,6+cw+gap,sy,cw,bh)
-			place(clear,6+2*(cw+gap),sy,cw,bh)
-			for mode,buttons in pairs(extraOptions) do for i,b in ipairs(buttons) do b.Visible=UI.filterMenu==mode; if b.Visible then place(b,6+(i-1)%g.rarityCols*(rw+gap),sy+bh+gap+math.floor((i-1)/g.rarityCols)*(bh+gap),rw,bh); paint(b,(mode=="year" and years[i] or events[i])==UI[mode]) end end end
+			for row,i in ipairs(UI.visibleRarities) do local b=rarityButtons[i]; b.Visible=true; place(b,6+(row-1)%g.rarityCols*(rw+gap),6+math.floor((row-1)/g.rarityCols)*(bh+gap),rw,bh); paint(b,i==S.rarity) end
+			local sy=6+math.ceil(#UI.visibleRarities/g.rarityCols)*(bh+gap); local cw=math.floor((inner-12-gap)/2)
+			place(event,6,sy,cw,bh); place(clear,6+cw+gap,sy,cw,bh)
+			for _,b in ipairs(eventButtons) do b.Visible=false end
+			if UI.filterMenu=="event" then for row,i in ipairs(UI.visibleEvents) do local b=eventButtons[i]; b.Visible=true; place(b,6+(row-1)%g.rarityCols*(rw+gap),sy+bh+gap+math.floor((row-1)/g.rarityCols)*(bh+gap),rw,bh); paint(b,events[i]==UI.event) end end
 			y=y+g.filterH+gap
 		elseif UI.settings then
 			place(tools,p,y,inner,g.settingsH); place(source,8,4,inner-16,20)
-			local items={inventoryButton,density,reload,presetSlot,presetSave,presetLoad,presetClear}; local sw=math.floor((inner-12-(g.settingsCols-1)*gap)/g.settingsCols)
+			local items={density,reload}; local sw=math.floor((inner-12-(g.settingsCols-1)*gap)/g.settingsCols)
 			for i,b in ipairs(items) do place(b,6+(i-1)%g.settingsCols*(sw+gap),26+math.floor((i-1)/g.settingsCols)*(bh+gap),sw,bh) end
 			y=y+g.settingsH+gap
 		end
-		local detailVisible=not g.wide and UI.inspectOpen and UI.focus~=nil
-		if detailVisible then g.gridH=math.max(130,g.gridH-g.detailH-gap); g.total=y+g.gridH+gap+g.detailH+p end
-		local gridY=y+(detailVisible and g.detailH+gap or 0)
+		local gridY=y
 		place(scroll,p,gridY,g.gridW-g.bar-2,g.gridH); scroll.ScrollBarThickness=0
 		place(scrollRail,p+g.gridW-g.bar,gridY,g.bar,g.gridH)
 		local rows=math.ceil(#UI.list/g.cols); g.canvasH=math.max(g.gridH,rows*(g.tileH+gap)-gap+2*g.inset)
-		scroll.CanvasSize=UDim2.fromOffset(0,g.canvasH)
-		inspector.Visible=g.wide or (UI.inspectOpen and UI.focus~=nil); closeDetail.Visible=not g.wide
-		scroll.ScrollingEnabled=true
-		if g.wide then
-			place(inspector,p+g.gridW+gap,y,g.side,g.gridH)
-			local ih=math.max(24,g.gridH-(bh+76)); local imageH=math.min(ih,math.floor(g.side*.85))
-			place(stage,6,6,g.side-12,imageH); place(detailName,8,imageH+9,g.side-16,23); place(detailRarity,8,imageH+32,g.side-16,17); place(detailMeta,8,imageH+49,g.side-16,17)
-			local fy=g.gridH-bh-6; place(equip,6,fy,g.side-bh-18,bh); place(favorite,g.side-bh-6,fy,bh,bh); detailMeta.Visible=g.gridH>=imageH+bh+76
-		else
-			local dY=y; place(inspector,p,dY,inner,g.detailH)
-			local thumbW=math.min(math.ceil(76/scale),math.floor(inner*.23)); place(stage,5,5,thumbW,g.detailH-10)
-			local dx=thumbW+11; local dw=inner-dx-6; local cw=math.min(bh,g.labelH*2)
-			place(detailName,dx,4,dw-cw-gap,g.labelH); place(detailRarity,dx,4+g.labelH,dw-cw-gap,g.labelH); detailMeta.Visible=false
-			place(closeDetail,inner-cw-6,5,cw,cw); place(equip,dx,g.detailH-bh-5,dw-bh-gap,bh); place(favorite,inner-bh-6,g.detailH-bh-5,bh,bh)
-		end
+		scroll.CanvasSize=UDim2.fromOffset(0,g.canvasH); scroll.ScrollingEnabled=true
 		card.Size=UDim2.new(1,0,0,g.total); panel.Size=UDim2.fromOffset(w,g.total)
 		-- The inner catalogue owns wheel/touch; the outer scroller only scrolls expanded drawers.
 		if body and body:IsA("ScrollingFrame") then body.ScrollingEnabled=g.total>h+2; if not body.ScrollingEnabled then body.CanvasPosition=Vector2.zero end end
 		if old and old.cols~=g.cols then position=math.floor(position/(old.tileH+gap))*old.cols/g.cols*(g.tileH+gap) end
 		UI.scroll=math.clamp(position,0,math.max(0,g.canvasH-g.gridH)); scrollTo(UI.scroll); laying=false; syncRail(); refreshTiles(true)
-		paint(filter,UI.filters or S.rarity~=1 or UI.year~="All" or UI.event~="All",L("Filtros","Filters")); paint(settings,UI.settings,"⋯")
-		order.Text=g.compactHeader and ({"★","A–Z","Z–A",L("Novo","New")})[UI.order] or orders[UI.order]; year.Text=L("Ano: ","Year: ")..yearLabel(UI.year); event.Text=L("Evento: ","Event: ")..(eventLabels[UI.event] or UI.event); density.Text=L("Grade: ","Grid: ")..densityNames[UI.density]
+		paint(filter,UI.filters or S.rarity~=1 or UI.event~="All",L("Filtros","Filters")); paint(settings,UI.settings,"⋯")
+		order.Text=g.compactHeader and ({"★","A–Z","Z–A",L("Novo","New")})[UI.order] or orders[UI.order]; event.Text=L("Evento: ","Event: ")..(eventLabels[UI.event] or UI.event); density.Text=L("Grade: ","Grid: ")..densityNames[UI.density]
 	end
 	render=function(reset)
 		if S.closed then return end
-		UI.list=filterList(); count.Text=tostring(#UI.list).." skins"
+		refreshFilterChoices(); UI.list=filterList(); count.Text=tostring(#UI.list).." skins"
 		if reset then UI.scroll=0; scrollTo(0) end
 		local focusFound=false; for _,skin in ipairs(UI.list) do if skin.key==UI.focus then focusFound=true; break end end
-		if not focusFound then UI.focus=UI.list[1] and UI.list[1].key or nil end
-		refreshSelection(); layout(); saveSoon()
+		if not focusFound then UI.focus=nil end
+		refreshSelection(); layout(); statusFor(S.lastCount or 0); saveSoon()
 	end
 	local function metaVector(value)
 		if typeof(value)=="Vector3" then return value end
@@ -23030,7 +23274,6 @@ function Ext.buildMM2SkinStudio(panel, accent)
 				if Env.canSave and sourceKind~="disk cache" then pcall(Env.writefile,cacheFile,raw) end
 			else warn("[SillyHub / Atelier] Community source unavailable: "..tostring(lastError)) end
 			if parsed then
-				S.modelRevision=S.modelRevision+1
 				for key,skin in pairs(parsed) do
 					local existing=S.catalog[key]
 					if existing then
@@ -23098,7 +23341,6 @@ function Ext.buildMM2SkinStudio(panel, accent)
 					if S.closed or Destroyed then return end
 					requestTemplate(skin,true); warmed=warmed+1; task.wait(.15)
 				end
-				for _,key in ipairs(UI.recent) do warm(S.catalog[key]) end
 				for key in pairs(UI.favorites) do warm(S.catalog[key]) end
 				for _,skin in ipairs(UI.list) do if warmed>=limit then break end; warm(skin) end
 			end)
@@ -23108,10 +23350,13 @@ function Ext.buildMM2SkinStudio(panel, accent)
 		end)
 	end
 	S.warmAssets=warmAssets
-	local searchVersion=0
 	track(search:GetPropertyChangedSignal("Text"):Connect(function()
-		S.query=search.Text:sub(1,120):lower(); searchVersion=searchVersion+1; local rev=searchVersion
-		G.delay(.15,function() if not S.closed and not Destroyed and rev==searchVersion then render(true) end end)
+		S.query=search.Text:sub(1,120):lower()
+		if S.searchTask then G.cancel(S.searchTask) end
+		S.searchTask=G.delay(.15,function()
+			S.searchTask=nil
+			if not S.closed and not Destroyed then render(true) end
+		end)
 	end))
 	local scrollPending=false
 	track(scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
@@ -23129,229 +23374,25 @@ function Ext.buildMM2SkinStudio(panel, accent)
 	track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(panel.Parent:GetPropertyChangedSignal("AbsoluteSize"):Connect(requestLayout))
 	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(requestLayout))
-	-- Local cosmetics in the existing MM2 item lists. Never mutate owned inventory,
-	-- invoke native equip/trade callbacks, or report cosmetics as owned items.
-	do
-		local inv={enabled=false,views={},elapsed=0,tabState=setmetatable({},{__mode="k"})}
-		-- Exact 171 icon IDs matched to their observed native list in CompleteScan_v2.
-		local groups={
-			["AmericaSword"]="Classic",["Amerilaser"]="Classic",["AuroraGun"]="Christmas",["AuroraKnife"]="Christmas",["BattleAxe"]="Halloween",
-			["BattleAxe2"]="Halloween",["Bauble"]="Christmas",["BaubleChroma"]="Christmas",["BaubleKnife"]="Christmas",["BaubleKnifeChroma"]="Christmas",
-			["Bioblade"]="Current",["Blaster"]="Classic",["BlizzardChroma"]="Christmas",["Bloom"]="Current",["Blossom_G"]="Current",
-			["BlueSeer"]="Classic",["Boneblade"]="Halloween",["BonebladeChroma"]="Halloween",["Candleflame"]="Halloween",["CandleflameChroma"]="Halloween",
-			["Candy"]="Christmas",["Celestial"]="Christmas",["Chill"]="Christmas",["ChromaDarkbringer"]="Current",["ChromaLightbringer"]="Current",
-			["Clockwork"]="Classic",["Constellation"]="Christmas",["ConstellationChroma"]="Christmas",["Cookieblade"]="Christmas",["Darkbringer"]="Current",
-			["Darkshot"]="Halloween",["Darksword"]="Halloween",["Deathshard"]="Classic",["DeathshardChroma"]="Classic",["Eggblade"]="Current",
-			["ElderwoodGun"]="Halloween",["ElderwoodKnife"]="Halloween",["ElderwoodKnifeChroma"]="Halloween",["ElderwoodScythe"]="Halloween",["Eternal"]="Classic",
-			["Eternal2"]="Classic",["Eternal3"]="Current",["Eternal4"]="Current",["EternalCane"]="Christmas",["Fang"]="Classic",
-			["FangChroma"]="Classic",["Flames"]="Classic",["Flora"]="Current",["FlowerwoodGun"]="Current",["FlowerwoodKnife"]="Current",
-			["Frostbite"]="Christmas",["Frostsaber"]="Christmas",["Gemstone"]="Current",["GemstoneChroma"]="Current",["Ghostblade"]="Halloween",
-			["GingerLuger"]="Christmas",["Gingerblade"]="Christmas",["GingerbladeChroma"]="Christmas",["Gingermint_G"]="Christmas",["Gingermint_K"]="Christmas",
-			["Gingermint_KChroma"]="Christmas",["Gingerscope"]="Christmas",["GreenLuger"]="Christmas",["Hallow"]="Halloween",["Hallowgun"]="Halloween",
-			["HallowsBlade"]="Halloween",["Hallowscythe"]="Halloween",["Handsaw"]="Christmas",["Harvester"]="Halloween",["HeartWand"]="Current",
-			["HeartWandChroma"]="Current",["Heartblade"]="Current",["Heat"]="Classic",["HeatChroma"]="Classic",["IceDragon"]="Christmas",
-			["IceShard"]="Christmas",["Icebeam"]="Christmas",["Iceblaster"]="Christmas",["Icebreaker"]="Christmas",["Iceflake"]="Christmas",
-			["Icepiercer"]="Christmas",["Icewing"]="Christmas",["Jinglegun"]="Christmas",["Laser"]="Classic",["LaserChroma"]="Classic",
-			["Lightbringer"]="Current",["Logchopper"]="Christmas",["Luger"]="Classic",["LugerChroma"]="Classic",["Lugercane"]="Christmas",
-			["Makeshift"]="Halloween",["Minty"]="Christmas",["Nebula"]="Current",["Nightblade"]="Classic",["NikKnife"]="Classic",
-			["Ocean_G"]="Current",["OrangeSeer"]="Classic",["Pearl_G"]="Current",["Pearl_K"]="Current",["Peppermint"]="Christmas",
-			["Phantom2022"]="Halloween",["Pixel"]="Classic",["Plasmabeam"]="Current",["Plasmablade"]="Current",["Prismatic"]="Current",
-			["Pumpking"]="Halloween",["PurpleSeer"]="Classic",["Rainbow_G"]="Current",["Rainbow_K"]="Current",["Raygun"]="Halloween",
-			["RaygunChroma"]="Halloween",["RedLuger"]="Christmas",["RedSeer"]="Classic",["Sakura_K"]="Current",["Saw"]="Classic",
-			["SawChroma"]="Classic",["Scythe"]="Halloween",["SeerChroma"]="Classic",["Shark"]="Classic",["SharkChroma"]="Classic",
-			["Slasher"]="Classic",["SlasherChroma"]="Classic",["SnowDagger"]="Christmas",["SnowDaggerChroma"]="Christmas",["Snowcannon"]="Christmas",
-			["SnowcannonChroma"]="Christmas",["Snowflake"]="Christmas",["SnowstormChroma"]="Christmas",["Spectre2022"]="Halloween",["Spider"]="Halloween",
-			["Sugar"]="Christmas",["SunsetGun"]="Current",["SunsetGunChroma"]="Current",["SunsetKnife"]="Current",["SunsetKnifeChroma"]="Current",
-			["Sweet"]="Current",["SweetChroma"]="Current",["SwirlyAxe"]="Christmas",["SwirlyBlade"]="Christmas",["SwirlyGun"]="Christmas",
-			["SwirlyGunChroma"]="Christmas",["TheSeer"]="Classic",["Tides"]="Classic",["TidesChroma"]="Classic",["TravelerAxe"]="Halloween",
-			["TravelerGun"]="Halloween",["TravelerGunChroma"]="Halloween",["TreatChroma"]="Current",["TreeGun2023"]="Christmas",["TreeGun2023Chroma"]="Christmas",
-			["TreeKnife2023"]="Christmas",["TreeKnife2023Chroma"]="Christmas",["Turkey2023"]="Current",["UFOKnife"]="Halloween",["UFOKnifeChroma"]="Halloween",
-			["VampireAxe"]="Halloween",["VampireGun"]="Halloween",["VampireGunChroma"]="Halloween",["VampiresEdge"]="Halloween",["Virtual"]="Classic",
-			["Watergun"]="Current",["WatergunChroma"]="Current",["Waves_K"]="Current",["WintersEdge"]="Christmas",["WraithGun"]="Halloween",
-			["WraithKnife"]="Halloween",["XenoGun"]="Halloween",["XenoKnife"]="Halloween",["Xmas"]="Christmas",["YellowSeer"]="Classic",
-			["ZombieBat"]="Halloween",
-		}
-		local function path(root,...)
-			for i=1,select('#',...) do if not root then return nil end; root=root:FindFirstChild((select(i,...))) end
-			return root
-		end
-		local function textAt(root,...)
-			local o=path(root,...); return o and (o:IsA('TextLabel') or o:IsA('TextButton')) and o or nil
-		end
-		local function imageAt(root,...)
-			local o=path(root,...); return o and (o:IsA('ImageLabel') or o:IsA('ImageButton')) and o or nil
-		end
-		local function visible(o,on) if o and o:IsA('GuiObject') then o.Visible=on end end
-		local function setText(o,value) if o and o.Text~=value then o.Text=value end end
-		local function removeTile(tile)
-			if tile.conn then tile.conn:Disconnect() end
-			if tile.root then tile.root:Destroy() end
-		end
-		local function detach(view)
-			for _,tile in pairs(view.tiles) do removeTile(tile) end
-			for _,c in ipairs(view.connections) do c:Disconnect() end
-			if view.canvas and view.host.Parent and view.host.CanvasSize==view.canvas.last then view.host.CanvasSize=view.canvas.base end
-		end
-		local function clearViews()
-			for host,view in pairs(inv.views) do detach(view); inv.views[host]=nil end
-		end
-		local function chooseTemplate(host)
-			local function valid(o)
-				return o and o:IsA('GuiObject') and o.Archivable and not o:GetAttribute('SillyLocalCosmetic') and imageAt(o,'Container','Icon') and textAt(o,'ItemName','Label')
-			end
-			local named=host:FindFirstChild('NewItem'); if valid(named) then return named end
-			for _,o in ipairs(host:GetChildren()) do if valid(o) then return o end end
-		end
-		local function localSelect(key)
-			if S.closed or Destroyed or not inv.enabled then return end
-			local skin=S.catalog[key]; if not skin then return end
-			local req=S.requested[skin.kind]
-			if req and req.key==key then S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; runUpdate()
-			elseif S.enabled and S.selected[skin.kind]==key then
-				S.requested[skin.kind]=nil; S.failures[skin.kind]=nil; S.selected[skin.kind]=nil; restoreKind(skin.kind)
-				setEnabled(next(S.selected)~=nil or next(S.requested)~=nil)
-			else
-				if S.selected[skin.kind]~=key then queueSelection(skin) end
-				setEnabled(true)
-			end
-			render(false)
-		end
-		local function makeTile(view,skin,index,template)
-			local root=template:Clone(); if not root then return nil end
-			root.Name='SillyLocal_'..skin.key; root:SetAttribute('SillyLocalCosmetic',true)
-			-- Clone visual structure only; do not copy code, object references or native action buttons.
-			for _,o in ipairs(root:GetDescendants()) do
-				if o:IsA('LuaSourceContainer') or o:IsA('ValueBase') or o:IsA('GuiButton') then o:Destroy()
-				elseif o:IsA('GuiObject') then o.Active=false; o.Selectable=false end
-			end
-			local icon=imageAt(root,'Container','Icon'); local name=textAt(root,'ItemName','Label')
-			if not icon or not name then root:Destroy(); return nil end
-			root.LayoutOrder=100000+index; root.Active=false; root.Selectable=false; root.Visible=true
-			icon.Image=skin.image or ''; icon.ImageTransparency=0; icon.Visible=true
-			name.Text=skin.name; name.TextColor3=rarityColors[skin.rarity] or C.Text
-			local amount=textAt(root,'Container','Amount')
-			if amount then amount.Visible=false end
-			visible(path(root,'Container','TradeAmount'),false); visible(root:FindFirstChild('Locked'),false)
-			local tags=root:FindFirstChild('Tags'); local meta=UI.meta[skin.key] or {}
-			if tags then for _,tag in ipairs(tags:GetChildren()) do if tag:IsA('GuiObject') then
-				tag.Visible=(tag.Name=='Chroma' and skin.rarity=='Chroma') or (tag.Name==groups[skin.key] and (tag.Name=='Christmas' or tag.Name=='Halloween'))
-				if tag.Visible and meta.year then setText(textAt(tag,'Year'),tostring(meta.year)); setText(textAt(tag,'Year2'),tostring(meta.year)) end
-			end end end
-			local badge=Instance.new('TextLabel'); badge.Name='LocalStatus'; badge.BackgroundColor3=Color3.fromRGB(24,24,30); badge.BackgroundTransparency=.15; badge.BorderSizePixel=0
-			badge.AnchorPoint=Vector2.new(0,0); badge.Position=UDim2.fromOffset(2,2); badge.Size=UDim2.new(1,-4,0,16); badge.Font=Enum.Font.GothamBold; badge.TextSize=11; badge.TextScaled=false; badge.TextColor3=Color3.new(1,1,1)
-			local maxZ=root.ZIndex; for _,o in ipairs(root:GetDescendants()) do if o:IsA('GuiObject') then maxZ=math.max(maxZ,o.ZIndex) end end
-			badge.ZIndex=maxZ+1; badge.Parent=root
-			local hit=Instance.new('TextButton'); hit.Name='LocalEquip'; hit.BackgroundTransparency=1; hit.Text=''; hit.AutoButtonColor=false; hit.Size=UDim2.fromScale(1,1); hit.ZIndex=maxZ+2; hit.Parent=root
-			local key=skin.key; local conn=hit.Activated:Connect(function() localSelect(key) end)
-			root.Parent=view.host
-			return {root=root,icon=icon,name=name,badge=badge,conn=conn}
-		end
-		local function stateFor(skin)
-			local req=S.requested[skin.kind]; local fail=S.failures[skin.kind]
-			if req and req.key==skin.key then return L('LOCAL · preparando','LOCAL · preparing') end
-			if fail and fail.key==skin.key then return L('LOCAL · falhou','LOCAL · failed') end
-			if S.enabled and S.selected[skin.kind]==skin.key then
-				return S.applied and S.applied[skin.key] and L('LOCAL · equipada','LOCAL · equipped') or L('LOCAL · selecionada','LOCAL · selected')
-			end
-			return L('LOCAL · testar','LOCAL · try')
-		end
-		local function tabsFor(items)
-			local tabs=path(items,'Tabs'); if not tabs then return nil end
-			local state=inv.tabState[tabs]; if state then return state end
-			state={name=nil,connections={}}; inv.tabState[tabs]=state
-			for _,name in ipairs({'Current','Classic','Event'}) do
-				local b=path(tabs,name,'View'); local n=name
-				if b and b:IsA('GuiButton') then state.connections[#state.connections+1]=b.Activated:Connect(function() state.name=n end) end
-			end
-			return state
-		end
-		local function queryFor(items)
-			local search=path(items,'Tabs','Search'); if not search then return '' end
-			local field=search:FindFirstChildWhichIsA('TextBox',true)
-			return field and field.Text:lower() or ''
-		end
-		local function syncCanvas(view)
-			local host=view.host
-			if not host:IsA('ScrollingFrame') or host.AutomaticCanvasSize~=Enum.AutomaticSize.None then return end
-			local current=host.CanvasSize
-			if not view.canvas then view.canvas={base=current,last=current} elseif current~=view.canvas.last then view.canvas.base=current end
-			local size=view.layout.AbsoluteContentSize; local base=view.canvas.base
-			local wanted=UDim2.new(base.X.Scale,base.X.Offset,base.Y.Scale,math.max(base.Y.Offset,math.ceil(size.Y-base.Y.Scale*host.AbsoluteSize.Y)))
-			if current~=wanted then host.CanvasSize=wanted end; view.canvas.last=wanted
-		end
-		local function syncList(host,items,group,tab,found)
-			if not host or not host:IsA('GuiObject') then return end
-			local layout=host:FindFirstChildOfClass('UIGridLayout') or host:FindFirstChildOfClass('UIListLayout')
-			-- Scanner has no layout properties; do not overlap native cards in an unverified manual layout.
-			if not layout then return end
-			local view=inv.views[host]
-			if view and view.layout~=layout then detach(view); inv.views[host]=nil; view=nil end
-			local template=chooseTemplate(host)
-			if not template and not view then return end
-			found[host]=true
-			if not view then view={host=host,layout=layout,tiles={},connections={}}; inv.views[host]=view end
-			local q=queryFor(items); local list={}
-			for key,skin in pairs(S.catalog) do if allowed[key] and (not group or groups[key]==group) then list[#list+1]=skin end end
-			table.sort(list,function(a,b) if a.name==b.name then return a.key<b.key end; return a.name<b.name end)
-			local retained={}
-			for index,skin in ipairs(list) do
-				local tile=view.tiles[skin.key]; retained[skin.key]=true
-				if tile and tile.root.Parent~=host then removeTile(tile); view.tiles[skin.key]=nil; tile=nil end
-				if not tile and template then tile=makeTile(view,skin,index,template); view.tiles[skin.key]=tile end
-				if tile then
-					local g=groups[skin.key]; local cat=not tab or not tab.name or tab.name==g or tab.name=='Event' and (g=='Halloween' or g=='Christmas')
-					tile.root.Visible=cat and (q=='' or skin.name:lower():find(q,1,true)~=nil or skin.key:lower():find(q,1,true)~=nil)
-					setText(tile.name,skin.name); setText(tile.badge,stateFor(skin))
-					if tile.icon.Image~=(skin.image or '') then tile.icon.Image=skin.image or '' end
-				end
-			end
-			for key,tile in pairs(view.tiles) do if not retained[key] then removeTile(tile); view.tiles[key]=nil end end
-			syncCanvas(view)
-		end
-		S.inventorySync=function()
-			if S.closed or Destroyed or not inv.enabled then return end
-			local gameGui=path(LocalPlayer:FindFirstChild('PlayerGui'),'MainGUI','Game'); local found={}
-			local classic=path(gameGui,'Inventory','Main','Weapons','Items')
-			for _,g in ipairs({'Current','Classic'}) do syncList(path(classic,'Container',g,'Container'),classic,g,nil,found) end
-			for _,g in ipairs({'Halloween','Christmas'}) do syncList(path(classic,'Container','Holiday','Container',g,'Container'),classic,g,nil,found) end
-			local modern=path(gameGui,'Inventory2','Main','Weapons','Items')
-			if modern then syncList(path(modern,'ItemList'),modern,nil,tabsFor(modern),found) end
-			for host,view in pairs(inv.views) do if not found[host] then detach(view); inv.views[host]=nil end end
-			for tabs,state in pairs(inv.tabState) do if not tabs:IsDescendantOf(LocalPlayer) then for _,c in ipairs(state.connections) do c:Disconnect() end; inv.tabState[tabs]=nil end end
-			local count=0; for _,view in pairs(inv.views) do for _ in pairs(view.tiles) do count+=1 end end
-			if count==0 then inventoryButton.Text=L('Aguardando lista nativa…','Waiting for native list…')
-			else inventoryButton.Text=L('Remover skins locais','Remove local skins') end
-		end
-		local function clearTabs() for tabs,state in pairs(inv.tabState) do for _,c in ipairs(state.connections) do c:Disconnect() end; inv.tabState[tabs]=nil end end
-		S.inventoryToggle=function()
-			inv.enabled=not inv.enabled; S.inventoryEnabled=inv.enabled
-			if inv.enabled then if not S.loaded then loadCatalog() end; S.inventorySync()
-			else clearViews(); clearTabs(); inventoryButton.Text=L('Adicionar 171 skins locais','Add 171 local skins') end
-		end
-		S.inventoryTick=function(dt)
-			if not inv.enabled then return end; inv.elapsed=inv.elapsed+dt; if inv.elapsed<.5 then return end; inv.elapsed=0
-			local ok,err=pcall(S.inventorySync); if not ok and S.inventoryError~=tostring(err) then S.inventoryError=tostring(err); warn('[SillyHub / Atelier] Native local list: '..S.inventoryError) end
-		end
-		S.inventoryDestroy=function() inv.enabled=false; clearViews(); clearTabs(); S.inventoryEnabled=false end
-	end
 	local accumulator=0
-	track(LocalPlayer.CharacterRemoving:Connect(function()
-		restoreAll(); accumulator=0
+	track(LocalPlayer.CharacterRemoving:Connect(function(char)
+		S.removingCharacter=char; restoreAll(); table.clear(S.heldRetry); accumulator=0
 	end))
 	track(LocalPlayer.CharacterAdded:Connect(function()
+		S.removingCharacter=nil
 		if not S.closed and S.enabled then accumulator=.35 end
 	end))
 	track(RunService.Heartbeat:Connect(function(dt)
 		if S.closed or Destroyed then return end
-		if S.inventoryTick then S.inventoryTick(dt) end
-		if not S.enabled then return end
+		if not S.enabled or (not next(S.selected) and not next(S.requested) and not next(S.original)) then return end
 		accumulator=accumulator+dt; if accumulator<.35 then return end; accumulator=0
 		runUpdate()
 	end))
 	Ext.mm2WeaponSkinDestroy=function()
-		saveNow(); S.closed=true; S.enabled=false; if S.inventoryDestroy then S.inventoryDestroy() end; if S.renderBinding then pcall(function() RunService:UnbindFromRenderStep(S.renderBinding) end); S.renderBinding=nil end; restoreAll()
+		saveNow(); S.closed=true; S.enabled=false; S.setRenderActive(false); restoreAll()
 		for _,skin in pairs(S.catalog) do releaseSkinTemplates(skin) end
-		table.clear(UI.jobs); table.clear(UI.tokens); table.clear(UI.imageCache); table.clear(S.cached)
+		for _,tile in ipairs(UI.pool) do releaseImage(tile.image) end
+		table.clear(UI.jobs); table.clear(UI.tokens); table.clear(UI.imageCache); table.clear(UI.imageOrder); table.clear(S.cached)
 		Ext.mm2WeaponSkinDestroy=nil; Ext.mm2WeaponSkinOpen=nil
 	end
 	Ext.mm2WeaponSkinOpen=function()
@@ -23424,7 +23465,7 @@ G.onFirstVisit("murder", function()
 		return nil
 	end
 	-- Mesma lógica do MK-MM2: dados da rodada (GetPlayerData) + Knife para achar o Murder vivo, e linha de visão no tiro do botão.
-	local shotUtil={data={},ready=false,remote=nil}
+	local shotUtil={data={},remote=nil}
 	local function hasToolNamed(plr,name)
 		local bp=plr:FindFirstChildOfClass("Backpack")
 		if bp and bp:FindFirstChild(name) then return true end
@@ -23446,7 +23487,7 @@ G.onFirstVisit("murder", function()
 		if ok and type(res)=="table" then
 			local new={}
 			for name,info in pairs(res) do if type(info)=="table" then new[tostring(name)]=info end end
-			shotUtil.data=new; shotUtil.ready=true
+			shotUtil.data=new
 			local sig={}
 			for name,info in pairs(new) do sig[#sig+1]=name..":"..tostring(info.Role)..":"..tostring(info.Dead==true or info.Killed==true) end
 			table.sort(sig)
@@ -23673,7 +23714,7 @@ G.onFirstVisit("murder", function()
 	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"},{id="weaponSkin",name="Skin Changer",glyph="card",pic="skin_hanger"}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Sheriff",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="move"},{id="weaponSkin",name="Skin Changer",glyph="knife",pic="knife",crossedWeapons=true}},
 		height=G.universalBarH,
 		equalWidth=120,
 		labelStart=44,labeledIconX=22,accent=A,parent=page,
@@ -24272,6 +24313,9 @@ G.onFirstVisit("murder", function()
 		local function stopNoclip()
 			farm.noclip=false
 			farm.disconnect(farm.physicsConn); farm.physicsConn=nil
+			farm.disconnect(farm.clipAdded); farm.clipAdded=nil
+			farm.disconnect(farm.clipRemoving); farm.clipRemoving=nil
+			if farm.clipParts then table.clear(farm.clipParts); farm.clipParts=nil end
 			for part,original in pairs(farm.collision) do
 				if part.Parent then pcall(function() part.CanCollide=original end) end
 			end
@@ -24294,10 +24338,15 @@ G.onFirstVisit("murder", function()
 		function farm.enableNoclip(char)
 			if farm.noclip then return end
 			farm.noclip=true
+			local parts={}; farm.clipParts=parts
+			local function added(part) if part:IsA("BasePart") then parts[part]=true end end
+			farm.clipAdded=farm.connect(char.DescendantAdded,added)
+			farm.clipRemoving=farm.connect(char.DescendantRemoving,function(part) parts[part]=nil end)
+			for _,part in ipairs(char:GetDescendants()) do added(part) end
 			local function apply()
 				if Destroyed or not farm.noclip or not sheriffState.autoFarm or LocalPlayer.Character~=char then return end
-				for _,part in ipairs(char:GetDescendants()) do
-					if part:IsA("BasePart") and part.CanCollide then
+				for part in pairs(parts) do
+					if part:IsDescendantOf(char) and part.CanCollide then
 						farm.collision[part]=true; part.CanCollide=false
 					end
 				end
@@ -24316,7 +24365,6 @@ G.onFirstVisit("murder", function()
 			if st.lastClock then st.seconds=st.seconds+math.max(0,now-st.lastClock) end
 			st.lastClock=now
 		end
-		function farm.paintStats() end
 		function farm.stop(reason)
 			if farm.stats.lastClock then farm.clock(os.clock()) end
 			farm.stats.lastClock=nil
@@ -24332,7 +24380,7 @@ G.onFirstVisit("murder", function()
 			farm.deadChar=nil; farm.container=nil
 			if not Destroyed then
 				if farm.setToggle then farm.setToggle(false) end
-				farm.paintStats(true)
+
 				if scheduleSave then scheduleSave() end
 			end
 			if reason and not Destroyed then pcall(toast,reason,C.Warn) end
@@ -24468,7 +24516,7 @@ G.onFirstVisit("murder", function()
 				if bag.estimated>bag.confirmed then farm.stats.estimated=true end
 				bag.progress=progress
 			end
-			farm.paintStats(false)
+
 		end
 		function farm.observe(current,capacity,fromEvent)
 			if not sheriffState.autoFarm or type(current)~="number" or current~=current or current%1~=0 or current<0 or current>1000 then return end
@@ -24761,7 +24809,7 @@ G.onFirstVisit("murder", function()
 				pcall(toast,"Desligue o Fling ativo primeiro.",C.Warn); return false
 			end
 			if v then sheriffState.autoFarm=true; farm.start() else farm.stop() end
-			farm.paintStats(true)
+
 		end,farmPanel)
 		farm.setToggle=farmSetToggle
 		local sliderHolder=make("Frame",{Name="MM2GridSlider",Position=UDim2.fromOffset(12,cardH-2),Size=UDim2.new(1,-24,0,sliderH),BackgroundTransparency=1,Parent=farmCard})
@@ -25137,18 +25185,24 @@ G.onFirstVisit("murder", function()
 				selectedLabel.Text=player and ("Jogador: "..player.Name) or "Jogador: nenhum"
 			end
 			local function refreshRoster(leaving)
-				for _,button in pairs(rosterButtons) do button:Destroy() end
-				table.clear(rosterButtons)
 				local rosterPlayers=Players:GetPlayers()
+				local present={}
 				table.sort(rosterPlayers,function(a,b) return a.Name:lower()<b.Name:lower() end)
 				for i,player in ipairs(rosterPlayers) do
 					if player~=LocalPlayer and player~=leaving then
 						local id=player.UserId
-						local button=make("TextButton",{Text=player.DisplayName.." (@"..player.Name..")",Font=F.Semi,TextSize=12,TextColor3=C.Text,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface,BorderSizePixel=0,AutoButtonColor=false,LayoutOrder=i,Size=UDim2.new(1,-6,0,30),Parent=roster},{corner(8)})
-						rosterButtons[id]=button
-						button.Activated:Connect(function() if fling.active=="flingTarget" then stopFling() end; fling.selected=id; paintRoster() end)
+						present[id]=true
+						local button=rosterButtons[id]
+						if not button then
+							button=make("TextButton",{Text=player.DisplayName.." (@"..player.Name..")",Font=F.Semi,TextSize=12,TextColor3=C.Text,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface,BorderSizePixel=0,AutoButtonColor=false,LayoutOrder=i,Size=UDim2.new(1,-6,0,30),Parent=roster},{corner(8)})
+							rosterButtons[id]=button
+							button.Activated:Connect(function() if fling.active=="flingTarget" then stopFling() end; fling.selected=id; paintRoster() end)
+						else
+							button.LayoutOrder=i; button.Text=player.DisplayName.." (@"..player.Name..")"
+						end
 					end
 				end
+				for id,button in pairs(rosterButtons) do if not present[id] then button:Destroy(); rosterButtons[id]=nil end end
 				paintRoster()
 			end
 			Segmented(selectCard,{items={"Uma vez","Contínuo"},index=1,accent=A,size=UDim2.new(1,-28,0,touch and 34 or 30),position=UDim2.fromOffset(14,selectH-(touch and 42 or 38)),onChange=function(i) fling.continuous=i==2 end})
@@ -25300,9 +25354,6 @@ G.onFirstVisit("murder", function()
 			local function stopAuto()
 				pickup.active=false
 				if pickup.pending then G.cancel(pickup.pending); pickup.pending=nil end
-				if pickup.confirm and not pickup.confirmManual then
-					G.cancel(pickup.confirm); pickup.confirm=nil; pickup.confirmManual=nil; pickup.busy=false
-				end
 				for _,conn in ipairs(pickup.conns) do conn:Disconnect(); Connections[conn]=nil end
 				table.clear(pickup.conns); table.clear(pickup.drops); table.clear(pickup.tries)
 			end
@@ -25329,7 +25380,6 @@ G.onFirstVisit("murder", function()
 			Ext.mm2GunPickupDestroy=function()
 				stopAuto()
 				if pickup.restoreOrigin then pickup.restoreOrigin() end
-				if pickup.confirm then G.cancel(pickup.confirm); pickup.confirm=nil end
 				pickup.busy=false
 				Ext.mm2GunPickupDestroy=nil
 			end
@@ -25689,10 +25739,6 @@ G.onFirstVisit("murder", function()
 		clear(e.conns); clear(e.charConns); clear(e.bpConns); if e.health then e.health:Disconnect(); e.health=nil end
 		clearHighlight(e); e.char=nil; e.hum=nil
 	end
-	local function addNpc(char)
-		if entries[char] or not Ext.isNpcModel(char) then return end
-		local e={key=char,conns={},charConns={},bpConns={}}; entries[char]=e; bindCharacter(e,char)
-	end
 	local function addPlayer(player)
 		if player==LocalPlayer or entries[player] then return end
 		local e={key=player,player=player,conns={},charConns={},bpConns={}}; entries[player]=e
@@ -25782,25 +25828,27 @@ G.onFirstVisit("murder", function()
 		table.insert(e.conns, inst.AncestryChanged:Connect(function()
 			if not inst:IsDescendantOf(Workspace) or isUnderCharacter(inst) then removeGun(inst) end
 		end))
-		G.spawn(function()
-			local t0 = os.clock()
-			local part
-			repeat
-				part = gunPart(inst)
-				if not part then task.wait(0.1) end
-			until part or os.clock() - t0 > 3 or gunEntries[inst] ~= e
-			if part and gunEntries[inst] == e then
-				bb.Adornee = part
-				bb.Enabled = true
-			end
-		end)
+		local function showPart(part)
+			if part and gunEntries[inst]==e then bb.Adornee=part; bb.Enabled=true end
+		end
+		local part=gunPart(inst)
+		if part then showPart(part) else
+			G.spawn(function()
+				local t0=os.clock()
+				while gunEntries[inst]==e and not Destroyed and os.clock()-t0<=3 do
+					part=gunPart(inst)
+					if part then showPart(part); return end
+					task.wait(0.1)
+				end
+			end)
+		end
 	end
-	local function applyGun()
+	local function applyGun(initialWorld)
 		local cfg = state.gun
 		if cfg.enabled then
 			if not gunScanned then
 				gunScanned = true
-				for _, d in ipairs(Workspace:GetDescendants()) do
+				for _, d in ipairs(initialWorld or Workspace:GetDescendants()) do
 					if (d.Name == DROPPED_GUN or d.Name == SHERIFF_TOOL) and isDroppedGun(d) then addGun(d) end
 				end
 			end
@@ -25868,12 +25916,12 @@ G.onFirstVisit("murder", function()
 			if not part:IsDescendantOf(Workspace) then removeCoin(part) end
 		end))
 	end
-	local function applyCoin()
+	local function applyCoin(initialWorld)
 		local cfg = state.coin
 		if cfg.enabled then
 			if not coinScanned then
 				coinScanned = true
-				for _, d in ipairs(Workspace:GetDescendants()) do
+				for _, d in ipairs(initialWorld or Workspace:GetDescendants()) do
 					if d.Name == COIN_NAME and d:IsA("BasePart") then addCoin(d) end
 				end
 			end
@@ -25884,13 +25932,12 @@ G.onFirstVisit("murder", function()
 		end
 	end
 
-	local rosterAdded, rosterRemoving, worldAdded, stopNpcs
+	local rosterAdded, rosterRemoving, worldAdded
 	local function worldChanged(d)
 		if state.coin.enabled and d.Name == COIN_NAME then addCoin(d) end
 		if state.gun.enabled and (d.Name == DROPPED_GUN or d.Name == SHERIFF_TOOL) and isDroppedGun(d) then addGun(d) end
 	end
 	local function stopRoster()
-		if stopNpcs then stopNpcs(); stopNpcs=nil end
 		if rosterAdded then rosterAdded:Disconnect(); rosterAdded = nil end
 		if rosterRemoving then rosterRemoving:Disconnect(); rosterRemoving = nil end
 		for player in pairs(entries) do removePlayer(player) end
@@ -25907,8 +25954,10 @@ G.onFirstVisit("murder", function()
 		if state.gun.enabled or state.coin.enabled then
 			if not worldAdded then worldAdded = Workspace.DescendantAdded:Connect(worldChanged) end
 		elseif worldAdded then worldAdded:Disconnect(); worldAdded = nil end
-		applyGun()
-		applyCoin()
+		local initialWorld
+		if state.gun.enabled and not gunScanned and state.coin.enabled and not coinScanned then initialWorld=Workspace:GetDescendants() end
+		applyGun(initialWorld)
+		applyCoin(initialWorld)
 	end
 	Ext.mm2Apply = applyAll
 	Ext.mm2Destroy = function()
@@ -25919,6 +25968,7 @@ G.onFirstVisit("murder", function()
 		end
 		if not running then return end
 		running = false
+		shotUtil.onData=nil; table.clear(shotUtil.data)
 		Ext.mm2Apply = nil; Ext.mm2Highlight=nil
 		stopRoster()
 		if worldAdded then worldAdded:Disconnect(); worldAdded = nil end
@@ -26278,26 +26328,6 @@ if not Destroyed then
 	if not G.IsThemeRestart then
 		local hint = Env.touch and T("toque no botão flutuante para abrir") or (T(G.KEY_NAMES[Prefs.keybind] or Prefs.keybind) .. " " .. T("abre o menu"))
 		toast(T("Silly Hub pronto") .. " · " .. hint, C.Salmon)
-	end
-	if Ext.autoApplied and not G.IsThemeRestart then
-		local names = { competitive = "Competitivo", performance = "Desempenho", custom = "Meu preset" }
-		G.delay(0.8, function()
-			toast(T("Preset deste jogo aplicado") .. ": " .. T(names[Ext.autoApplied] or ""), C.Salmon)
-		end)
-	end
-	-- O selo lateral só precisa das presenças, sem paginação nem miniaturas.
-	if not Ext.friendBadgeRequested then
-		Ext.friendBadgeRequested = true
-		G.spawn(function()
-			local ok, friends = pcall(LocalPlayer.GetFriendsOnline, LocalPlayer, 100)
-			if Destroyed or not ok or type(friends) ~= "table" or Ext.friendsInGame ~= nil then return end
-			local count = 0
-			for _, record in ipairs(friends) do
-				if (record.LocationType == 1 or record.LocationType == 4) and record.PlaceId ~= nil then count += 1 end
-			end
-			Ext.friendsInGame = count
-			refreshBadges()
-		end)
 	end
 	-- aviso de atualização (compara com a versão publicada no GitHub)
 	G.delay(3, function()
