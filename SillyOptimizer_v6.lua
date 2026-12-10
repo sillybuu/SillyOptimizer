@@ -2655,12 +2655,9 @@ end
 Ext.FF.expSessions = {}
 Ext.FF.expHistory = {}
 Ext.FF.expHalted = false -- indicador de pendências, não bloqueio global
-Ext.FF.fallbacks = { ff_grass="grass", ff_shadows="shadows", ff_postfx="post_fx", ff_textures="quality", ff_lod="quality" }
-Ext.FF.fallbackActive = {}
-Ext.FF.fallbackGroups = {}
+-- Os cartões forçados são independentes: nunca acionam os controles normais.
 -- FFlags can be consumed/cached at engine initialization; readback is not proof of visual restoration.
 Ext.FF.restartNote = "Se o efeito persistir, reinicie o Roblox."
-Ext.FF.approximate = {ff_textures=true, ff_lod=true}
 Ext.FF.expQuarantine = {
     ff_exp_gpu_culling = "Restauração falhou no Vortex; ajuste em quarentena",
     ff_exp_preload_assets = "Limite de assets sem validação de efeito; ajuste em quarentena",
@@ -3260,11 +3257,10 @@ Ext.run(function()
 	-- AVANÇADO · EXECUTOR: coisas que o Roblox não deixa mudar por script comum
 	local function ffOption(id, title, desc, flags, category, noPreset)
 		local experimental = id:sub(1,7) == "ff_exp_"
-		local fallback = Ext.FF.fallbacks[id]
 		return {
 			id = id, cat = experimental and category or "AVANÇADO · EXECUTOR", title = title, exec = true,
-			desc = desc .. (fallback and (Ext.FF.approximate[id] and " · Alternativa aproximada: qualidade gráfica." or " · Alternativa local se a flag falhar.") or ""), ffFlags = flags, experimental = experimental, noPreset = true, manualOnly = true, restartWarning = "FFlag: use por conta e risco. Reinicie se o efeito persistir.",
-			locked = Ext.FF.expQuarantine[id] ~= nil or (not fallback and not (Env.getfflag and Env.setfflag)),
+			desc = desc .. " · FFlags independentes dos ajustes normais.", ffFlags = flags, experimental = experimental, noPreset = true, manualOnly = true, restartWarning = "FFlag: use por conta e risco. Reinicie se o efeito persistir.",
+			locked = Ext.FF.expQuarantine[id] ~= nil or not (Env.getfflag and Env.setfflag),
 			custom = {
 				on = function()
 					return Ext.FF.expSet(id, flags)
@@ -6839,27 +6835,15 @@ function Ext.refreshExperimentalCompatibility()
 		if opt.ffFlags and not Active[id] then
 			local report = Ext.FF.expProbe(id, opt.ffFlags)
 			-- Read failures are diagnostics, not permanent UI locks. Retry on demand.
-			opt.locked = Ext.FF.expQuarantine[id] ~= nil or (not Ext.FF.fallbacks[id] and not (Env.getfflag and Env.setfflag))
+			opt.locked = Ext.FF.expQuarantine[id] ~= nil or not (Env.getfflag and Env.setfflag)
 			Ext.FF.expReport(id, report, false)
 			local row = G.OptionRows and G.OptionRows[id]
 			if row and row.SetLocked then row.SetLocked(opt.locked) end
 		end
 	end
 end
-local function setOptions(map, borrowed)
+local function setOptions(map)
 	local toScan = {}
-	if not borrowed then
-		for target,group in pairs(Ext.FF.fallbackGroups) do
-			if map[target]~=nil then
-				group.manual=map[target]==true
-				if not group.manual then
-					for owner in pairs(group.owners) do
-						if map[owner]~=false then map[target]=nil; break end
-					end
-				end
-			end
-		end
-	end
 	for id, v in pairs(map) do
 		if Destroyed then return end
 		local opt = G.ById[id]
@@ -6896,24 +6880,6 @@ local function setOptions(map, borrowed)
 					local ok, res, why = pcall(opt.custom.on)
 					s.ok = ok and res ~= false
 					s.err = nil
-					if not s.ok and opt.ffFlags and Ext.FF.fallbacks[id] and not Ext.FF.expSessions[id] then
-						local target = Ext.FF.fallbacks[id]
-						local wasActive = Active[target] == true
-						if map[target] ~= false then
-							local group=Ext.FF.fallbackGroups[target] or {manual=wasActive or map[target]==true,owners={}}
-							if not wasActive then setOptions({[target]=true},true) end
-							local targetOpt, targetStat = G.ById[target], G.Stat[target]
-							if Active[target] and targetStat and (not targetOpt.targets or targetStat.failed == 0) then
-								group.owners[id]=true; Ext.FF.fallbackGroups[target]=group
-								Ext.FF.fallbackActive[id] = {target=target}
-								local report = Ext.FF.reports[id] or {errors={},entries={}}
-								report.phase = "fallback"
-								report.message = (Ext.FF.approximate[id] and "Alternativa aproximada: " or "Alternativa local: ") .. targetOpt.title
-								Ext.FF.expReport(id, report, false)
-								s.ok = true
-							elseif not wasActive and Active[target] then setOptions({[target]=false},true) end
-						end
-					end
 					if not s.ok then
 						s.err = tostring(not ok and res or why or "")
 						s.err = s.err:gsub("^.-:%d+: ", "")
@@ -6940,19 +6906,6 @@ local function setOptions(map, borrowed)
 						if not okOff or resOff==false then s.restoreFailed=tonumber(whyOff) or 1; s.err=tostring(whyOff or resOff)
 						else s.restoreFailed=nil end
 					end
-				end
-				local link = Ext.FF.fallbackActive[id]
-				if link then
-					Ext.FF.fallbackActive[id] = nil
-					local group=Ext.FF.fallbackGroups[link.target]
-					if group then
-						group.owners[id]=nil
-						if not next(group.owners) then
-							Ext.FF.fallbackGroups[link.target]=nil
-							if not group.manual and map[link.target]~=true and Active[link.target] then setOptions({[link.target]=false},true) end
-						end
-					end
-					Ext.FF.expReport(id, {phase="restore", message=Active[link.target] and "Alternativa mantida por outro ajuste" or "Alternativa desligada · confira o efeito visual",errors={},entries={}}, false)
 				end
 			end
 		elseif opt and v==false then
@@ -6987,11 +6940,6 @@ local function statusOf(id)
 		if r then
 			if r.phase == "failed" then return r.message, "warn" end
 			if r.phase == "restore" then return r.message, (r.failed or 0)>0 and "warn" or "off" end
-			if r.phase == "fallback" and Active[id] then
-				local link = Ext.FF.fallbackActive[id]
-				if link and G.Stat[link.target].failed > 0 then return r.message .. " · falhas", "warn" end
-				return r.message, "on"
-			end
 			if r.phase == "apply" and Active[id] then return r.message, (r.partial or r.restart > 0) and "warn" or "on" end
 			if r.phase == "probe" then return r.message, r.ready and "off" or "warn" end
 		end
@@ -7026,8 +6974,6 @@ local function statusOf(id)
 		if s.failed > 0 then
 			return T(opt.blockedText or "Sem efeito neste jogo"), "warn"
 		end
-		local group=Ext.FF.fallbackGroups[id]
-		if group and next(group.owners) and not group.manual then return "Ativo por outro ajuste", "on" end
 		return s.backend or T("Ativo"), "on"
 	end
 	if s.items == 0 then
@@ -27923,7 +27869,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-10-HF13"
+local BUILD_ID = "2026-12-10-HF14"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
