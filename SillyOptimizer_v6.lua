@@ -7262,7 +7262,6 @@ function Ext.setExperimentalEnabled(v)
         if Ext.refreshExperimentalNetwork then Ext.refreshExperimentalNetwork() end
         if v and Hooks.toast then Hooks.toast(T("Risco de banimento. Use por conta e risco."),C.Warn) end
     end
-    for _,row in pairs(G.PerformanceExperimentalRows or {}) do row.Set(v) end
     if G.ConfigRows and G.ConfigRows.experimental then G.ConfigRows.experimental.Set(v) end
     if Hooks.changed then Hooks.changed() end
 end
@@ -8247,76 +8246,49 @@ end
 function Ext.performanceNetworkState(samples,fps,loss)
     local ping=samples[#samples]
     local localLag=type(fps)=="number" and fps>0 and fps<25
-    if type(ping)~="number" then return "Sem leitura de ping",localLag and "Local" or "Medindo",localLag and "warn" or "dim",localLag end
+    if type(ping)~="number" then return "Sem leitura",localLag and "Local" or "Indefinido",localLag and "warn" or "dim",localLag end
     local jitter=0
-    for i=2,#samples do jitter+=math.abs(samples[i]-samples[i-1]) end
-    if #samples>1 then jitter/=(#samples-1) end
-    local high=ping>180 or (loss~=nil and loss>2) or (#samples>=4 and jitter>35)
-    local oscillating=ping>150 or (#samples>=4 and jitter>12)
-    if high then return "Conexão instável",localLag and "Ambos" or "Conexão","warn",localLag end
-    if #samples<4 then return "Medindo estabilidade",localLag and "Local" or "Medindo",localLag and "warn" or "dim",localLag end
-    if oscillating then return "Conexão oscilando",localLag and "Local" or "Oscilando",localLag and "warn" or "mid",localLag end
-    return "Conexão estável",localLag and "Local" or (type(fps)=="number" and fps>0 and "Sem sinais" or "Rede OK"),localLag and "warn" or "good",localLag
+    for i=2,#samples do jitter=jitter+math.abs(samples[i]-samples[i-1]) end
+    if #samples>1 then jitter=jitter/(#samples-1) end
+    local unstable=(loss~=nil and loss>2) or (#samples>=4 and jitter>35)
+    local oscillating=#samples>=4 and jitter>12
+    local networkLag=ping>180 or unstable or oscillating
+    local lag=networkLag and (localLag and "Local e rede" or "Rede") or (localLag and "Local" or (#samples>=4 and (type(fps)=="number" and fps>0 and "Sem sinais" or "Rede OK") or "Medindo"))
+    if unstable then return "Instável",lag,"warn",localLag end
+    if oscillating then return "Oscilando",lag,"warn",localLag end
+    if #samples<4 then return "Medindo",lag,(networkLag or localLag) and "warn" or "dim",localLag end
+    return "Estável",lag,(networkLag or localLag) and "warn" or "good",localLag
 end
-function Ext.performanceHistory(parent,accent,unit,bands,capacity)
-    local plot=make("Frame",{Position=UDim2.fromOffset(42,5),Size=UDim2.new(1,-54,1,-24),BackgroundColor3=C.Surface2,BorderSizePixel=0,ClipsDescendants=true,Parent=parent},{corner(8)})
-    Ext.performanceReadable(plot,0.08)
-    local empty=text({Text="Aguardando amostras…",Font=F.Semi,TextSize=11,TextColor3=C.Dim,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=plot})
-    local labels,segments,dots={}, {}, {}
-    local samples,band={},bands[1]
-    for i=0,4 do
-        local y=i/4
-        make("Frame",{Position=UDim2.new(0,0,y,0),Size=UDim2.new(1,0,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.25,BorderSizePixel=0,Parent=plot})
-        labels[i+1]=text({Text="",TextSize=10,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(0,0,y,-3-y*24),Size=UDim2.fromOffset(36,15),Parent=parent})
+-- HF18: numeric cards only; no graph instances, repaint or animated samples.
+function Ext.performanceMetricTiles(parent, labels, top, cols, height)
+    local values={}
+    for i,label in ipairs(labels) do
+        local col=(i-1)%cols
+        local row=math.floor((i-1)/cols)
+        local tile=make("Frame",{Position=UDim2.new(col/cols,12+col*(6-(24+(cols-1)*6)/cols),0,top+row*(height+6)),Size=UDim2.new(1/cols,-(24+(cols-1)*6)/cols,0,height),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=parent},{corner(10)})
+        Ext.performanceReadable(tile)
+        local heading=text({Text=label,TextSize=11,TextScaled=true,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Center,Position=UDim2.fromOffset(4,4),Size=UDim2.new(1,-8,0,18),Parent=tile})
+        make("UITextSizeConstraint",{MinTextSize=8,MaxTextSize=11,Parent=heading})
+        values[i]=text({Text="—",Font=F.Bold,TextScaled=true,TextSize=19,TextXAlignment=Enum.TextXAlignment.Center,Position=UDim2.fromOffset(4,23),Size=UDim2.new(1,-8,0,height-27),Parent=tile})
+        make("UITextSizeConstraint",{MinTextSize=9,MaxTextSize=19,Parent=values[i]})
     end
-    text({Text="−"..tostring(capacity-1).." s",TextSize=10,TextColor3=C.Dim,Position=UDim2.new(0,42,1,-16),Size=UDim2.fromOffset(90,14),Parent=parent})
-    text({Text="Agora · "..unit,TextSize=10,TextColor3=C.Dim,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-112,1,-16),Size=UDim2.fromOffset(100,14),Parent=parent})
-    for i=1,capacity do
-        dots[i]=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(4,4),BackgroundColor3=accent,BorderSizePixel=0,Visible=false,Parent=plot},{corner("full")})
-        if i<capacity then segments[i]=make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(1,2),BackgroundColor3=accent,BorderSizePixel=0,Visible=false,Parent=plot},{corner("full")}) end
+    return values
+end
+-- Samples are timestamped; repeated UI refreshes must not duplicate readings.
+function Ext.performanceRecentSample(state, stamp, value, now, window, gap)
+    if type(stamp)~="number" or type(value)~="number" or value~=value or value<=0 or value==math.huge or now-stamp>gap then
+        state.items={};state.stamp=nil;return nil,nil,0
     end
-    local function paint()
-        local scale=math.max(0.01,G.FitScale and G.FitScale.Scale or 1)
-        local w,h=plot.AbsoluteSize.X/scale,plot.AbsoluteSize.Y/scale
-        if w<4 or h<4 then return end
-        for i=1,5 do labels[i].Text=tostring(math.floor(band*(5-i)/4+0.5)) end
-        empty.Visible=#samples==0
-        local previous
-        local offset=capacity-#samples
-        for i=1,capacity do
-            local v=samples[i-offset]
-            local dot=dots[i];dot.Visible=v~=nil
-            if v then
-                local x=2+(w-4)*(i-1)/(capacity-1);local y=2+(h-4)*(1-math.clamp(v/band,0,1))
-                dot.Position=UDim2.fromOffset(x,y)
-                if i>1 then
-                    local seg=segments[i-1];seg.Visible=previous~=nil
-                    if previous then
-                        local dx,dy=x-previous.x,y-previous.y
-                        seg.Position=UDim2.fromOffset((x+previous.x)/2,(y+previous.y)/2)
-                        seg.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
-                        seg.Rotation=math.deg(math.atan2(dy,dx))
-                    end
-                end
-                previous={x=x,y=y}
-            else
-                if i>1 then segments[i-1].Visible=false end
-                previous=nil
-            end
-        end
+    if state.stamp and (stamp-state.stamp>gap or stamp<state.stamp) then state.items={} end
+    if state.stamp~=stamp then
+        state.items[#state.items+1]={at=stamp,value=value};state.stamp=stamp
     end
-    plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(paint)
-    local api={}
-    function api.push(v)
-        if type(v)~="number" or v~=v or v<0 or v==math.huge then return end
-        if v>band then
-            for _,b in ipairs(bands) do if b>=v then band=b;break end end
-            if v>band then band=math.ceil(v/100)*100 end
-        end
-        samples[#samples+1]=v;if #samples>capacity then table.remove(samples,1) end;paint()
-    end
-    function api.clear() table.clear(samples);band=bands[1];paint() end
-    paint();return api
+    while #state.items>0 and (now-state.items[1].at>window or #state.items>32) do table.remove(state.items,1) end
+    local sum,minimum=0,math.huge
+    for _,item in ipairs(state.items) do sum=sum+item.value;minimum=math.min(minimum,item.value) end
+    local n=#state.items
+    if n==0 then return nil,nil,0 end
+    return sum/n,minimum,n
 end
 local function Row(parent, order, cfg)
     if parent:GetAttribute("PerformanceGroup") then return Ext.performanceRow(parent,order,cfg) end
@@ -9929,7 +9901,6 @@ selectTab = function(i, instant)
 		((G.RestartUiState and G.RestartUiState.wasOpen == false) or (not G.RestartUiState and not Prefs.openOnStart))
 	if not deferHome then G.mountPage(i) end
 	if Destroyed then return end
-	if G.stepPresetGraph and prev == G.TI.presets then G.stepPresetGraph(nil) end
 	local g = G.groupOf[i]
 	local pg = prev and G.groupOf[prev]
 	G.groupSub[g] = i
@@ -11005,20 +10976,36 @@ local function fpsColor(fps)
 	return fps >= 55 and STATUS_COLORS.Good or (fps >= 30 and STATUS_COLORS.Mid or STATUS_COLORS.Bad)
 end
 
--- Gradiente semântico do gráfico: vermelho (FPS baixo), âmbar (intermediário), verde (bom).
--- As cores são interpoladas continuamente para evitar mudanças bruscas entre amostras.
-local graphFpsColor
+-- HF18: share a short numerical sample window between Presets and Rede.
 do
-local red, amber, green = rgb(242, 76, 76), rgb(246, 190, 82), rgb(104, 211, 132)
-graphFpsColor = function(fps)
-	fps = tonumber(fps) or 0
-	if fps <= 30 then
-		return red:Lerp(amber, math.clamp((fps - 18) / 12, 0, 1))
-	elseif fps < 55 then
-		return amber:Lerp(green, math.clamp((fps - 30) / 25, 0, 1))
-	end
-	return green
-end
+    local recent={items={}}
+    local loss,lossAt=nil,-math.huge
+    local function readLoss()
+        local ok,v=pcall(function()
+            local group=Stats.Network.ServerStatsItem
+            local item=group:FindFirstChild("Packet Loss") or group:FindFirstChild("PacketLoss")
+            return item and item:GetValueString()
+        end)
+        if ok and type(v)=="string" then
+            local number=v:match("([%d%.,]+)%s*%%")
+            local n=number and tonumber((number:gsub(",",".")))
+            if n and n>=0 and n<=100 then return n end
+        end
+        return nil
+    end
+    function Ext.performanceConnectionSnapshot()
+        local now=os.clock()
+        local ping=getPing()
+        if now-G.pingSampleAt>3 then ping=nil end
+        local average=Ext.performanceRecentSample(recent,G.pingSampleAt,ping,now,10,3)
+        if now-lossAt>=2 then loss=readLoss();lossAt=now end
+        local values={}
+        for _,item in ipairs(recent.items) do values[#values+1]=item.value end
+        local fps=G.performanceFPSAt and now-G.performanceFPSAt<2 and G.fpsValue or nil
+        local stability,lag,kind=Ext.performanceNetworkState(values,fps,loss)
+        local color=kind=="good" and C.Good or (kind=="warn" and C.Warn or C.Dim)
+        return {ping=ping,average=average,loss=loss,stability=stability,lag=lag,color=color}
+    end
 end
 
 Ext.run(function()
@@ -11041,15 +11028,15 @@ Ext.run(function()
 		end
 
 
-        -- HF17: fixed-second samples, stable stepped scale and a readable line history.
-        local compare=make("Frame",{LayoutOrder=1,Size=UDim2.new(1,0,0,275),BackgroundColor3=C.Surface,BorderSizePixel=0,Parent=body},{corner(18),stroke(C.Stroke,1,0.04)})
+        -- HF18: compact numerical dashboard fed by the existing shared monitor.
+        local compare=make("Frame",{LayoutOrder=1,Size=UDim2.new(1,0,0,224),BackgroundColor3=C.Surface,BorderSizePixel=0,Parent=body},{corner(18),stroke(C.Stroke,1,0.04)})
         local tile=make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.fromOffset(34,34),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=compare},{corner(10)})
         Ext.performanceReadable(compare)
         Ext.icon(tile,"perf_gauge",25,A)
         text({Text="DESEMPENHO AO VIVO",Font=F.Bold,TextSize=14,TextColor3=A,Position=UDim2.fromOffset(54,9),Size=UDim2.new(1,-66,0,21),Parent=compare})
         local currentProfile=text({Text="Visual original",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(54,30),Size=UDim2.new(1,-66,0,16),TextTruncate=Enum.TextTruncate.AtEnd,Parent=compare})
-        local restoreDefault=Button(compare,{text="Restaurar padrão",style="ghost",accent=A,size=UDim2.new(0.5,-16,0,32),position=UDim2.fromOffset(12,236),textSize=11,radius=9})
-        local gotoBenchmark=Button(compare,{text="Benchmark",style="tinted",accent=A,size=UDim2.new(0.5,-16,0,32),position=UDim2.new(0.5,4,0,236),textSize=11,radius=9})
+        local restoreDefault=Button(compare,{text="Restaurar padrão",style="ghost",accent=A,size=UDim2.new(0.5,-16,0,32),position=UDim2.fromOffset(12,184),textSize=11,radius=9})
+        local gotoBenchmark=Button(compare,{text="Benchmark",style="tinted",accent=A,size=UDim2.new(0.5,-16,0,32),position=UDim2.new(0.5,4,0,184),textSize=11,radius=9})
         gotoBenchmark.Activated:Connect(function()
             if benchmarkCard and benchmarkCard.Parent then
                 local scale=math.max(.01,G.FitScale.Scale)
@@ -11059,37 +11046,31 @@ Ext.run(function()
         end)
         restoreDefault.Activated:Connect(function() if G.benchmarkActive then toast("Cancele o benchmark primeiro",C.Warn);return end;applyPreset(nil);toast("Ajustes padrão solicitados",C.Sub) end)
         G.TabUI[G.TI.presets].restoreDefault=restoreDefault
-        local metrics=make("Frame",{Position=UDim2.fromOffset(12,55),Size=UDim2.new(1,-24,0,65),BackgroundTransparency=1,Parent=compare})
-        local vals={}
-        for i,label in ipairs({"FPS atual","Referência","Quadro médio"}) do
-            local box=make("Frame",{Position=UDim2.new((i-1)/3,(i-1)*2,0,0),Size=UDim2.new(1/3,-4,1,0),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=metrics},{corner(11)})
-            text({Text=label,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(9,6),Size=UDim2.new(1,-18,0,16),Parent=box})
-            Ext.performanceReadable(box)
-            vals[i]=text({Text="—",Font=F.Heavy,TextSize=22,Position=UDim2.fromOffset(9,23),Size=UDim2.new(1,-18,0,34),Parent=box})
-        end
-        local graph=make("Frame",{Position=UDim2.fromOffset(12,130),Size=UDim2.new(1,-24,0,99),BackgroundTransparency=1,Parent=compare})
-        local history=Ext.performanceHistory(graph,A,"FPS",{60,120,240,360,480,720,1000},30)
-        local sampleTime,sampleFrames,lastFPS,lastMs=0,0,nil,nil
+        local vals=Ext.performanceMetricTiles(compare,{"FPS atual","Média · 10 s","Mínimo · 10 s","Referência","Tempo por quadro","Vs. referência"},48,3,51)
+        text({Text="Referência: último benchmark · comparação não controlada",TextSize=10,TextColor3=C.Dim,TextWrapped=true,Position=UDim2.fromOffset(12,159),Size=UDim2.new(1,-24,0,22),Parent=compare})
+        local recent={items={}}
+        local lastPaint=-math.huge
+        local lastProfile
         refreshMetricLabels=function()
+            local profile=State.preset and ("Perfil: "..State.preset.name) or (countAvailableActive(OPTIONS)>0 and "Ajustes personalizados" or "Sem ajustes ativos")
+            if profile~=lastProfile then currentProfile.Text=profile;lastProfile=profile end
+            local now=os.clock()
+            if now-lastPaint<0.45 then return end
+            lastPaint=now
+            local valid=G.performanceFPSAt and now-G.performanceFPSAt<2 and type(G.fpsValue)=="number" and G.fpsValue>0
+            local fps=valid and G.fpsValue or nil
+            local avg,minimum=Ext.performanceRecentSample(recent,G.performanceFPSAt,fps,now,10,2)
             local e=Ext.Games[GKEY];local baseline=e and type(e.fps)=="table" and tonumber(e.fps.base)
-            vals[1].Text=lastFPS and string.format("%.0f",lastFPS) or "—"
-            vals[1].TextColor3=lastFPS and graphFpsColor(lastFPS) or C.Sub
-            vals[2].Text=baseline and string.format("%.0f",baseline) or "—"
-            vals[3].Text=lastMs and string.format("%.1f ms",lastMs) or "—"
-            currentProfile.Text=(State.preset and ("Perfil: "..State.preset.name) or (countAvailableActive(OPTIONS)>0 and "Ajustes personalizados" or "Sem ajustes ativos")).." · histórico de 30 s"
-        end
-        G.stepPresetGraph=function(dt)
-            if Destroyed then return end
-            if not dt or not G.isOpen or G.CurrentTab~=G.TI.presets then
-                if sampleTime>0 or lastFPS~=nil then sampleTime,sampleFrames=0,0;lastFPS,lastMs=nil,nil;history.clear() end;return
-            end
-            if type(dt)~="number" or dt~=dt or dt<=0 or dt==math.huge then return end
-            if dt>5 then sampleTime,sampleFrames=0,0;lastFPS,lastMs=nil,nil;history.clear();refreshMetricLabels();return end
-            sampleTime+=dt;sampleFrames+=1
-            if sampleTime>=1 then
-                lastFPS=sampleFrames/sampleTime;lastMs=1000*sampleTime/sampleFrames
-                history.push(lastFPS);sampleTime,sampleFrames=0,0;refreshMetricLabels()
-            end
+            if not baseline or baseline<=0 or baseline~=baseline or baseline==math.huge then baseline=nil end
+            vals[1].Text=fps and string.format("%.0f",fps) or "—"
+            vals[1].TextColor3=fps and fpsColor(fps) or C.Dim
+            vals[2].Text=avg and string.format("%.0f",avg) or "—"
+            vals[3].Text=minimum and string.format("%.0f",minimum) or "—"
+            vals[4].Text=baseline and string.format("%.0f FPS",baseline) or "—"
+            vals[5].Text=fps and string.format("%.1f ms",1000/fps) or "—"
+            local diff=avg and baseline and (avg/baseline-1)*100
+            vals[6].Text=diff and string.format("%+.0f%%",diff) or "—"
+            vals[6].TextColor3=diff and (diff>=0 and C.Good or C.Warn) or C.Dim
         end
         G.addRefresh("presets",refreshMetricLabels);refreshMetricLabels()
 
@@ -11497,11 +11478,11 @@ Ext.run(function()
 		paint()
 	end
 
-	G.presetCustomizationHeader = Section(body, 2, "PERFIS DE DESEMPENHO", A)
+	G.presetCustomizationHeader = Section(body, 3, "PERFIS DE DESEMPENHO", A)
 
     local profileGroups={}
     for n,label in ipairs({"Clássicos","Gráficos","Especializados"}) do
-        local frame,content=Ext.performanceGroup(body,2+n,label,"perf_"..(n==1 and "layers" or n==2 and "monitor" or "cpu"))
+        local frame,content=Ext.performanceGroup(body,3+n,label,"perf_"..(n==1 and "layers" or n==2 and "monitor" or "cpu"))
         profileGroups[n]={frame=frame,content=content,flow=Ext.performanceFlow(content),cards={}}
     end
     local cards={}
@@ -11590,11 +11571,11 @@ Ext.run(function()
 	end
 
     for _,g in ipairs(profileGroups) do local shown=false;for _,card in ipairs(g.cards) do if card.Visible then shown=true;break end end;g.frame.Visible=shown;g.flow.layout() end
-	-- Resumo rápido abaixo dos perfis: somente leitura e acesso às páginas dedicadas.
+	-- Resumo rápido no topo: somente leitura e acesso às páginas dedicadas.
 	-- Os comandos em massa permanecem exclusivamente na página Ajustes.
 	local quickSummary = make("Frame", {
-		LayoutOrder = 6,
-		Size = UDim2.new(1, 0, 0, 106),
+		LayoutOrder = 2,
+		Size = UDim2.new(1, 0, 0, 110),
 		BackgroundTransparency = 1,
 		Parent = body,
 	}, { list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
@@ -11616,12 +11597,13 @@ Ext.run(function()
 		local _, fg = Ext.drawIcon(activeIconTile, "pulse", 25)
 		for _, part in ipairs(fg) do part.BackgroundColor3 = STATUS_COLORS.Good end
 	end
-	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9.5, TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(49,9), Size = UDim2.new(1, -58, 0, 13), Parent = activeSummary })
+	local activeHeading=text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 9.5, TextScaled=true,TextColor3 = C.Dim,
+		Position = UDim2.fromOffset(49,9), Size = UDim2.new(1, -58, 0, 15), Parent = activeSummary })
+    make("UITextSizeConstraint",{MinTextSize=7,MaxTextSize=10,Parent=activeHeading})
 	local activeSummaryValue = text({ Text = "0 de " .. countAvailable(OPTIONS), Font = F.Heavy, TextSize = 18, TextColor3 = C.Text,
 		Position = UDim2.fromOffset(49,26), Size = UDim2.new(1, -58, 0, 23), Parent = activeSummary })
 	local activeSummaryMeta = text({ Text = "", Font = F.Reg, TextSize = 8.5, TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(9,50), Size = UDim2.new(1, -58, 0, 12), TextTruncate = Enum.TextTruncate.AtEnd, Parent = activeSummary })
+		Position = UDim2.fromOffset(9,50), Size = UDim2.new(1, -18, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = activeSummary })
 	local viewTweaks = Button(activeSummary, {
 		text = "Ver ajustes", style = "ghost", accent = A,
 		size = UDim2.new(1,-18,0,29),
@@ -11651,6 +11633,12 @@ Ext.run(function()
 		Position = UDim2.fromOffset(49,9), Size = UDim2.new(1, -58, 0, 13), Parent = networkSummary })
 	local networkSummaryValue = text({ Text = "—", Font = F.Heavy, TextSize = 17, TextColor3 = C.Text,
 		Position = UDim2.fromOffset(49,26), Size = UDim2.new(1, -58, 0, 24), Parent = networkSummary })
+    local networkSummaryMeta=text({Text="Medindo estabilidade",TextSize=10,TextColor3=C.Dim,TextTruncate=Enum.TextTruncate.AtEnd,Position=UDim2.fromOffset(9,50),Size=UDim2.new(1,-18,0,14),Parent=networkSummary})
+    Ext.performanceReadable(activeSummary);Ext.performanceReadable(networkSummary)
+    for _,label in ipairs({activeSummaryValue,networkSummaryValue}) do
+        label.TextScaled=true
+        make("UITextSizeConstraint",{MinTextSize=9,MaxTextSize=18,Parent=label})
+    end
 	local viewNetwork = Button(networkSummary, {
 		text = "Ver ajustes de rede", style = "ghost", accent = C.Peach,
 		size = UDim2.new(1,-18,0,29),
@@ -11662,17 +11650,16 @@ Ext.run(function()
 	local function refreshQuickSummary()
 		local activeCount = countAvailableActive(OPTIONS)
 		local availableCount = countAvailable(OPTIONS)
-		local unavailableCount = #OPTIONS - availableCount
+		local visibleCount=0
+        for _,opt in ipairs(OPTIONS) do if Ext.experimentalVisible(opt) then visibleCount=visibleCount+1 end end
+        local unavailableCount = visibleCount - availableCount
 		activeSummaryValue.Text = tostring(activeCount) .. " de " .. tostring(availableCount)
-		activeSummaryMeta.Text = unavailableCount > 0 and (tostring(unavailableCount) .. " sem suporte") or (tostring(#OPTIONS) .. " ajustes compatíveis")
-		local ping = getPing()
-		if ping then
-			networkSummaryValue.Text = tostring(math.floor(ping + 0.5)) .. " ms"
-			networkSummaryValue.TextColor3 = ping <= 80 and STATUS_COLORS.Good or (ping <= 150 and STATUS_COLORS.Mid or STATUS_COLORS.Bad)
-		else
-			networkSummaryValue.Text = "—"
-			networkSummaryValue.TextColor3 = C.Sub
-		end
+		activeSummaryMeta.Text = unavailableCount > 0 and (tostring(unavailableCount) .. " sem suporte") or (tostring(availableCount) .. " ajustes disponíveis")
+        local net=Ext.performanceConnectionSnapshot()
+        networkSummaryValue.Text=net.ping and string.format("%.0f ms",net.ping) or "—"
+        networkSummaryValue.TextColor3=net.ping and (net.ping<=80 and C.Good or (net.ping<=150 and C.Peach or C.Warn)) or C.Dim
+        networkSummaryMeta.Text=net.stability.." · Lag: "..net.lag
+        networkSummaryMeta.TextColor3=net.color
 	end
 	G.addRefresh("presets", refreshQuickSummary)
 	G.TabTick[G.TI.presets] = function()
@@ -11709,22 +11696,22 @@ Ext.run(function()
 		return order
 	end
 
-	-- resumo
+	-- resumo abaixo da busca e navegação
 	local summary = make("Frame", {
-		LayoutOrder = nextOrder(),
-		Size = UDim2.new(1, 0, 0, 108),
+		LayoutOrder = nextOrder()+2,
+		Size = UDim2.new(1, 0, 0, 114),
 		BackgroundColor3 = C.Surface,
 		BorderSizePixel = 0,
 		Parent = body,
 	}, { corner(16), stroke(C.Stroke, 1, 0) })
 	Ext.performanceReadable(summary)
-	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 12), Size = UDim2.fromOffset(200, 14), Parent = summary })
-	local count = text({ Text = "0 " .. T("de") .. " " .. countAvailable(OPTIONS), Font = F.Heavy, TextSize = 25, Position = UDim2.fromOffset(18, 28), Size = UDim2.new(1, -180, 0, 30), Parent = summary })
+	text({ Text = "OTIMIZAÇÕES ATIVAS", Font = F.Bold, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1,-24,0,14), Parent = summary })
+	local count = text({ Text = "0 " .. T("de") .. " " .. countAvailable(OPTIONS), Font = F.Heavy, TextSize = 25, Position = UDim2.fromOffset(12, 23), Size = UDim2.new(1, -24, 0, 29), Parent = summary })
 	local availabilityNote = text({ Text = "", Font = F.Reg, TextSize = 9.5, TextColor3 = C.Dim,
-		Position = UDim2.fromOffset(18, 64), Size = UDim2.new(1, -184, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = summary })
+		Position = UDim2.fromOffset(12, 53), Size = UDim2.new(1, -24, 0, 13), TextTruncate = Enum.TextTruncate.AtEnd, Parent = summary })
 	local pbar = make("Frame", {
-		Position = UDim2.fromOffset(18, 88),
-		Size = UDim2.new(1, -184, 0, 5),
+		Position = UDim2.fromOffset(12, 69),
+		Size = UDim2.new(1, -24, 0, 4),
 		BackgroundColor3 = C.Surface2,
 		BorderSizePixel = 0,
 		Parent = summary,
@@ -11734,22 +11721,20 @@ Ext.run(function()
 		text = "Ligar normais",
 		style = "filled",
 		accent = A,
-		size = UDim2.fromOffset(130, 30),
-		anchor = Vector2.new(1, 0),
-		position = UDim2.new(1, -16, 0, 14),
+		size = UDim2.new(0.5,-15,0,30),
+		position = UDim2.fromOffset(12,79),
 	})
 	local allOff = Button(summary, {
 		text = "Restaurar",
 		style = "tinted",
 		accent = A,
-		size = UDim2.fromOffset(130, 30),
-		anchor = Vector2.new(1, 1),
-		position = UDim2.new(1, -16, 1, -14),
+		size = UDim2.new(0.5,-15,0,30),
+		position = UDim2.new(0.5,3,0,79),
 	})
 
 	-- legenda
 	local legend = make("Frame", {
-		LayoutOrder = nextOrder(),
+		LayoutOrder = nextOrder()+2,
 		Size = UDim2.new(1, 0, 0, 20),
 		BackgroundTransparency = 1,
 		Parent = body,
@@ -11762,9 +11747,9 @@ Ext.run(function()
 	make("Frame", { LayoutOrder = 3, Size = UDim2.fromOffset(8, 1), BackgroundTransparency = 1, Parent = legend })
 	legendItem(4, C.Off, "Desligado")
 
-	-- busca + filtro
+	-- busca + filtro no topo
 	local controls = make("Frame", {
-		LayoutOrder = nextOrder(),
+		LayoutOrder = nextOrder()-2,
 		Size = UDim2.new(1, 0, 0, 80),
 		BackgroundTransparency = 1,
 		Parent = body,
@@ -11852,7 +11837,7 @@ Ext.run(function()
 		end,
 	})
 	search:GetPropertyChangedSignal("Text"):Connect(filter)
-    nav=Ext.performanceNav(body,categoryOrder,{{"lighting","Luz e ambiente"},{"effects","Efeitos e UI"},{"objects","Texturas e objetos"},{"system","Sistema"},{"forced","Forçados"},{"experimental","Experimental",true}},A,function(key) subpage=key;filter() end)
+    nav=Ext.performanceNav(body,categoryOrder-2,{{"lighting","Luz e ambiente"},{"effects","Efeitos e UI"},{"objects","Texturas e objetos"},{"system","Sistema"},{"forced","Forçados"},{"experimental","Experimental",true}},A,function(key) subpage=key;filter() end)
 
     local groupMap,groupCount={},0
     local ordered={}
@@ -11949,8 +11934,6 @@ Ext.run(function()
 		Parent = body,
 	})
 
-    G.PerformanceExperimentalRows=G.PerformanceExperimentalRows or {}
-    G.PerformanceExperimentalRows.tweaks=SwitchRow(body,nextOrder(),{title="Recursos experimentais",desc="Exibe as opções avançadas; não ativa nenhuma FFlag.",accent=A,initial=Ext.experimentalEnabled,tall=true,onToggle=Ext.setExperimentalEnabled})
 	Ext.refreshExperimentalTweaks = function() nav.refresh() end
 	nav.refresh()
 	local function setAll(v)
@@ -14386,21 +14369,14 @@ G.onFirstVisit("network", function()
 		return order
 	end
 
-    local live=Ext.card(body,nextOrder(),228)
+    local live=Ext.card(body,nextOrder(),192)
     Ext.performanceReadable(live)
     local ico=make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.fromOffset(34,34),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=live},{corner(10)})
     Ext.icon(ico,"perf_wifi",25,A)
     text({Text="QUALIDADE DA CONEXÃO",Font=F.Bold,TextSize=14,TextColor3=A,Position=UDim2.fromOffset(54,9),Size=UDim2.new(1,-66,0,19),Parent=live})
     local stabL=text({Text="Medindo…",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(54,29),Size=UDim2.new(1,-66,0,16),Parent=live})
-    local stats={}
-    for i,label in ipairs({"Ping","Perda","Lag"}) do
-        local tile=make("Frame",{Position=UDim2.new((i-1)/3,12-(i-1)*6,0,54),Size=UDim2.new(1/3,-12,0,52),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=live},{corner(10)})
-        text({Text=label,TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.new(1,0,0,20),Parent=tile})
-        Ext.performanceReadable(tile)
-        stats[i]=text({Text="—",Font=F.Bold,TextSize=16,TextXAlignment=Enum.TextXAlignment.Center,Position=UDim2.fromOffset(0,20),Size=UDim2.new(1,0,0,27),Parent=tile})
-    end
-    local graph=make("Frame",{Position=UDim2.fromOffset(12,116),Size=UDim2.new(1,-24,0,104),BackgroundTransparency=1,Parent=live})
-    local history=Ext.performanceHistory(graph,A,"ms",{100,200,400,800,1600},30)
+    local stats=Ext.performanceMetricTiles(live,{"Ping atual","Ping médio · 10 s","Perda de pacotes","Estabilidade","Lag detectado","Jogadores"},50,3,51)
+    text({Text="Região não informada · estabilidade estimada pelo ping/perda · — = indisponível",TextSize=10,TextColor3=C.Dim,TextWrapped=true,Position=UDim2.fromOffset(12,160),Size=UDim2.new(1,-24,0,29),Parent=live})
     local subpage="connection"
     local groupRoot=make("Frame",{LayoutOrder=nextOrder()+1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=body},{list(Enum.FillDirection.Vertical,8)})
     local navOrder=order;order+=1
@@ -14429,20 +14405,6 @@ G.onFirstVisit("network", function()
         Button(f,{text=label,style=style,accent=A,size=UDim2.new(1,0,1,0)}).Activated:Connect(callback)
         g.flow.add(f)
     end
-    local serverGroup=getGroup("AÇÕES DE SERVIDOR","connection",false)
-    local function searchServer(kind)
-        if not Ext.searchServers then toast("Busca de servidores indisponível",C.Warn);return end
-        selectTab(G.TI.server,false);Ext.searchServers(kind,false)
-    end
-    addButton(serverGroup,"Buscar menor ping","filled",function() searchServer("ping") end)
-    addButton(serverGroup,"Servidores menos lotados","tinted",function() searchServer("empty") end)
-    local reconnectAt=-math.huge
-    addButton(serverGroup,"Reconectar","ghost",function()
-        if os.clock()-reconnectAt<8 then toast("Reconexão já solicitada",C.Warn);return end
-        if not Ext.teleport then toast("Reconexão indisponível",C.Warn);return end
-        reconnectAt=os.clock();toast("Solicitando reconexão…",A)
-        Ext.teleport(game.PlaceId,game.JobId~="" and game.JobId or nil)
-    end)
     local function addOption(opt)
         local cat,page
         if opt.experimental then cat="FFLAGS DE REDE";page="experimental"
@@ -14476,36 +14438,20 @@ G.onFirstVisit("network", function()
     text({LayoutOrder=nextOrder(),Text="Perda: — se não houver contador confiável. Distância reduz a carga local, não o ping da rota.",TextSize=11,TextColor3=C.Dim,TextWrapped=true,Size=UDim2.new(1,0,0,34),Parent=body})
     Ext.refreshExperimentalNetwork=function() nav.refresh() end
     nav.refresh()
-    G.PerformanceExperimentalRows=G.PerformanceExperimentalRows or {}
-    G.PerformanceExperimentalRows.network=SwitchRow(body,nextOrder(),{title="Recursos experimentais",desc="Exibe FFlags de rede. Use por conta e risco.",accent=A,initial=Ext.experimentalEnabled,tall=true,onToggle=Ext.setExperimentalEnabled})
-    local function readLoss()
-        local ok,v=pcall(function()
-            local group=Stats.Network.ServerStatsItem
-            local item=group:FindFirstChild("Packet Loss") or group:FindFirstChild("PacketLoss")
-            return item and item:GetValueString()
-        end)
-        if ok and type(v)=="string" then
-            local number=v:match("([%d%.,]+)%s*%%")
-            local n=number and tonumber((number:gsub(",",".")))
-            if n and n>=0 and n<=100 then return n end
-        end
-    end
     local last=-math.huge
-    local recent={}
     G.TabTick[G.TI.network]=function()
-        local now=os.clock();if now-last<0.9 then return end
-        if now-last>3 then history.clear();table.clear(recent) end;last=now
-        local ping=getPing()
-        stats[1].Text=ping and string.format("%.0f ms",ping) or "—"
-        stats[1].TextColor3=ping and (ping<=80 and C.Good or (ping<=150 and C.Peach or C.Warn)) or C.Dim
-        if ping then history.push(ping);recent[#recent+1]=ping;if #recent>12 then table.remove(recent,1) end
-        else history.clear();table.clear(recent) end
-        local loss=readLoss();stats[2].Text=loss and string.format("%.1f%%",loss) or "—";stats[2].TextColor3=loss and (loss>2 and C.Warn or C.Good) or C.Dim
-        local fps=G.performanceFPSAt and now-G.performanceFPSAt<2 and G.fpsValue or nil
-        local st,lag,kind,localLag=Ext.performanceNetworkState(recent,fps,loss)
-        local colors={good=C.Good,mid=C.Peach,warn=C.Warn,dim=C.Dim}
-        stats[3].Text=lag;stats[3].TextColor3=colors[kind]
-        stabL.Text=st..(localLag and " · FPS baixo" or "");stabL.TextColor3=(st=="Conexão estável" and C.Good or colors[kind])
+        local now=os.clock();if now-last<0.9 then return end;last=now
+        local net=Ext.performanceConnectionSnapshot()
+        stats[1].Text=net.ping and string.format("%.0f ms",net.ping) or "—"
+        stats[1].TextColor3=net.ping and (net.ping<=80 and C.Good or (net.ping<=150 and C.Peach or C.Warn)) or C.Dim
+        stats[2].Text=net.average and string.format("%.0f ms",net.average) or "—"
+        stats[3].Text=net.loss and string.format("%.1f%%",net.loss) or "—"
+        stats[3].TextColor3=net.loss and (net.loss>2 and C.Warn or C.Good) or C.Dim
+        stats[4].Text=net.stability;stats[4].TextColor3=net.stability=="Estável" and C.Good or ((net.stability=="Oscilando" or net.stability=="Instável") and C.Warn or C.Dim)
+        stats[5].Text=net.lag;stats[5].TextColor3=net.color
+        stats[6].Text=tostring(#Players:GetPlayers()).."/"..tostring(Players.MaxPlayers)
+        stabL.Text=net.stability=="Estável" and ((net.lag=="Rede" or net.lag=="Local e rede") and "Estável · ping alto" or "Conexão estável") or ("Conexão: "..net.stability)
+        stabL.TextColor3=net.color
     end
 
 end)
@@ -21785,7 +21731,8 @@ Ext.run(function()
 		if mode == "hud" then timer = G.delay(0.5, slowTick) end
 	end
 	local function frame(dt)
-		if G.isOpen and G.CurrentTab == G.TI.presets then G.stepPresetGraph(dt) end
+        if type(dt)~="number" or dt~=dt or dt<=0 or dt==math.huge then return end
+        if dt>5 then acc,frames=0,0;G.performanceFPSAt=nil;return end
 		acc += dt
 		frames += 1
 		if acc >= 0.5 then
@@ -21814,7 +21761,6 @@ Ext.run(function()
 			end
 		end
 		if G.Boot.ready and not Destroyed and nextMode == "idle" and (Active.auto_server or Active.lag_alert) then nextMode = "hud" end
-		if not G.isOpen or not Gui.Enabled then G.stepPresetGraph(nil) end
 		if nextMode == mode then return end
 		mode = nextMode
 		if connection then connection:Disconnect(); Connections[connection]=nil; connection = nil end
