@@ -2650,6 +2650,177 @@ function Ext.FF.reset(owner, flags)
     return report.failed == 0 and report.restart == 0, report.message
 end
 
+-- Aplicação independente: falha de uma flag não cancela outras flags confirmadas.
+-- Não escreve sem original válido; o valor lido não comprova efeito gráfico.
+Ext.FF.expSessions = {}
+Ext.FF.expHistory = {}
+Ext.FF.expHalted = false -- indicador de pendências, não bloqueio global
+Ext.FF.fallbacks = { ff_grass="grass", ff_shadows="shadows", ff_postfx="post_fx", ff_textures="quality", ff_lod="quality" }
+Ext.FF.fallbackActive = {}
+Ext.FF.fallbackGroups = {}
+-- FFlags can be consumed/cached at engine initialization; readback is not proof of visual restoration.
+Ext.FF.restartNote = "Se o efeito persistir, reinicie o Roblox."
+Ext.FF.approximate = {ff_textures=true, ff_lod=true}
+Ext.FF.expQuarantine = {
+    ff_exp_gpu_culling = "Restauração falhou no Vortex; ajuste em quarentena",
+    ff_exp_preload_assets = "Limite de assets sem validação de efeito; ajuste em quarentena",
+    net_packet_queue = "Limites de fila sem validação de efeito; ajuste em quarentena",
+    net_packet_codec = "Limites do codec sem validação de efeito; ajuste em quarentena",
+}
+function Ext.FF.expValue(name, value)
+    if value == nil then return nil end
+    if name:match("^DFInt") or name:match("^FInt") then
+        local n = tonumber(value)
+        if n and n == n and n ~= math.huge and n ~= -math.huge and n % 1 == 0 then return tostring(math.floor(n)) end
+        return nil
+    end
+    if name:match("^DFFlag") or name:match("^FFlag") then
+        local s = tostring(value):lower()
+        if s == "true" or s == "false" then return s end
+        return nil
+    end
+    return nil
+end
+function Ext.FF.expRead(name)
+    local ok, raw, why = ffRead(name)
+    if not ok then return nil, why end
+    local normalized = Ext.FF.expValue(name, raw)
+    if normalized == nil then return nil, "valor original inválido: " .. tostring(raw) end
+    return normalized
+end
+function Ext.FF.expReport(owner, report, notify)
+    Ext.FF.reports[owner] = report
+    Ext.FF.lastReport = report
+    if report.phase ~= "probe" then
+        local history = Ext.FF.expHistory
+        history[#history+1] = {owner=owner, report=report}
+        if #history > 100 then table.remove(history, 1) end
+    end
+    if notify and Hooks.toast then
+        G.defer(function()
+            if not Destroyed and Hooks.toast then Hooks.toast(report.message, C.Warn) end
+        end)
+    end
+end
+function Ext.FF.expProbe(owner, flags)
+    local r = {phase="probe", errors={}, unavailable={}, total=0, readable=0, already=0, changes={}, entries={}}
+    local names = {}
+    for name in pairs(flags) do names[#names+1] = name end
+    table.sort(names)
+    r.total = #names
+    for _, name in ipairs(names) do
+        local wanted = Ext.FF.expValue(name, flags[name])
+        local old, why = Ext.FF.expRead(name)
+        if wanted and old then
+            r.readable = r.readable + 1
+            if old == wanted then r.already = r.already + 1
+            else r.changes[#r.changes+1] = {name=name, original=old, wanted=wanted} end
+            r.entries[#r.entries+1] = name .. ": original=" .. old .. "; pedido=" .. wanted
+        else
+            r.unavailable[#r.unavailable+1] = name
+            r.errors[#r.errors+1] = name .. ": " .. (not wanted and "valor solicitado inválido" or tostring(why))
+        end
+    end
+    r.ready = false
+    if Ext.FF.expQuarantine[owner] then r.message = Ext.FF.expQuarantine[owner]
+    elseif Ext.FF.expSessions[owner] then r.message = "Restauração deste ajuste pendente"
+    elseif not Env.setfflag or not Env.getfflag then r.message = "API de FFlags indisponível"
+    elseif r.readable == 0 then r.message = "Nenhum valor original legível"
+    else
+        r.ready = true
+        r.message = "Leitura válida: " .. r.readable .. "/" .. r.total .. " · efeito não medido"
+    end
+    return r
+end
+function Ext.FF.expRestore(owner, entries)
+    local failed, errors, restored, remaining, details = 0, {}, 0, {}, {}
+    for i=#entries,1,-1 do
+        local item = entries[i]
+        local actual = Ext.FF.expRead(item.name)
+        if actual ~= item.original then
+            local ok, result = pcall(Env.setfflag, item.name, item.original)
+            actual = Ext.FF.expRead(item.name)
+            if actual ~= item.original then
+                errors[#errors+1] = item.name .. ": restauração não confirmada (" .. tostring(ok) .. ", " .. tostring(result) .. ")"
+            end
+        end
+        details[#details+1] = item.name .. ": original=" .. item.original .. "; leitura após restauração=" .. tostring(actual)
+        if actual == item.original then restored = restored + 1
+        else failed = failed + 1; table.insert(remaining, 1, item) end
+    end
+    Ext.FF.expSessions[owner] = #remaining > 0 and remaining or nil
+    return restored, failed, errors, details
+end
+function Ext.FF.expPending()
+    for _, entries in pairs(Ext.FF.expSessions) do
+        for _, item in ipairs(entries) do if item.pending then return true end end
+    end
+    return false
+end
+function Ext.FF.expSet(owner, flags)
+    -- Uma nova tentativa no mesmo cartão primeiro recupera pendências anteriores.
+    if Ext.FF.expSessions[owner] then
+        local ok = Ext.FF.expReset(owner)
+        if not ok then return false, "Restauração deste ajuste pendente · reinicie o Roblox" end
+    end
+    local r = Ext.FF.expProbe(owner, flags)
+    if not r.ready then
+        r.phase = "failed"
+        Ext.FF.expReport(owner, r, false)
+        return false, r.message
+    end
+    r.phase = "apply"
+    r.applied, r.failed, r.restart = 0, 0, 0
+    local changed = {}
+    for _, item in ipairs(r.changes) do
+        local current = Ext.FF.expRead(item.name)
+        if current ~= item.original then
+            r.errors[#r.errors+1] = item.name .. ": valor mudou após a leitura inicial"
+        else
+            local called, result = pcall(Env.setfflag, item.name, item.wanted)
+            local actual, why = Ext.FF.expRead(item.name)
+            if called and result ~= false and actual == item.wanted then
+                r.applied = r.applied + 1
+                changed[#changed+1] = item
+                r.entries[#r.entries+1] = item.name .. ": valor confirmado"
+            else
+                r.errors[#r.errors+1] = item.name .. ": escrita não confirmada; retorno=" .. tostring(result) .. "; leitura=" .. tostring(actual or why)
+                -- Uma escrita que falhou pode ter alterado o valor. Restaure só ela.
+                local _, failed, errors, details = Ext.FF.expRestore(owner, {item})
+                for _, e in ipairs(errors) do r.errors[#r.errors+1] = e end
+                for _, e in ipairs(details) do r.entries[#r.entries+1] = e end
+                if failed > 0 then
+                    item.pending = true; changed[#changed+1] = item; r.restart = r.restart + 1
+                end
+            end
+        end
+    end
+    Ext.FF.expSessions[owner] = #changed > 0 and changed or nil
+    Ext.FF.expHalted = Ext.FF.expPending()
+    r.failed = r.total - r.applied - r.already
+    r.partial = r.applied + r.already > 0 and r.failed > 0
+    if r.restart > 0 then r.message = "Restauração pendente neste ajuste · reinicie se necessário"
+    elseif r.applied > 0 then
+        r.message = (r.partial and "Parcial: " or "Confirmadas: ") .. (r.applied+r.already) .. "/" .. r.total .. " · efeito não medido"
+    elseif r.already > 0 then r.message = "Já configuradas: " .. r.already .. "/" .. r.total .. " · sem alteração"
+    else r.message = "Nenhuma flag alterada · consulte o relatório" end
+    local active = r.applied > 0 or r.already > 0
+    if not active then r.phase = "failed" end
+    Ext.FF.expReport(owner, r, r.restart > 0 or r.partial)
+    return active, r.message
+end
+function Ext.FF.expReset(owner)
+    local entries = Ext.FF.expSessions[owner]
+    if not entries then return true end
+    local restored, failed, errors, details = Ext.FF.expRestore(owner, entries)
+    for _, item in ipairs(Ext.FF.expSessions[owner] or {}) do item.pending = true end
+    Ext.FF.expHalted = Ext.FF.expPending()
+    local r = {phase="restore", restored=restored, failed=failed, restart=failed, errors=errors, entries=details}
+    r.message = failed > 0 and "Restauração pendente · reinicie o Roblox" or "Valores restaurados · efeito visual não verificado"
+    Ext.FF.expReport(owner, r, true)
+    return failed == 0, r.message
+end
+
 -- limite de FPS central: o "Limitar FPS" do Farm tem prioridade sobre o "FPS desbloqueado"
 local Fps = { original = nil, unlock = 240 }
 function Fps.readCap()
@@ -2892,7 +3063,7 @@ OPTIONS = {
 
 	-- Sistema
 	{ id = "quality", cat = "SISTEMA", title = "Reduzir qualidade gráfica",
-	  desc = "Nível 1 é o mais leve. O preset escolhe o nível",
+	  desc = "Nível 1 é o mais leve. Se usar a qualidade do usuário, restaure antes de sair.",
 	  blockedText = "Sem permissão neste ambiente",
 	  choices = { 1, 3, 5, 7 }, choiceIndex = 1, fmt = qualityFmt,
 	  targets = { { renderT, function()
@@ -3088,38 +3259,53 @@ Ext.run(function()
 	}
 	-- AVANÇADO · EXECUTOR: coisas que o Roblox não deixa mudar por script comum
 	local function ffOption(id, title, desc, flags, category, noPreset)
+		local experimental = id:sub(1,7) == "ff_exp_"
+		local fallback = Ext.FF.fallbacks[id]
 		return {
-			id = id, cat = category or "AVANÇADO · EXECUTOR", title = title, exec = true,
-			desc = desc, ffFlags = flags, experimental = true, noPreset = true, manualOnly = true,
-			locked = Ext.FF.count(flags) == 0,
+			id = id, cat = experimental and category or "AVANÇADO · EXECUTOR", title = title, exec = true,
+			desc = desc .. (fallback and (Ext.FF.approximate[id] and " · Alternativa aproximada: qualidade gráfica." or " · Alternativa local se a flag falhar.") or ""), ffFlags = flags, experimental = experimental, noPreset = true, manualOnly = true, restartWarning = "FFlag: use por conta e risco. Reinicie se o efeito persistir.",
+			locked = Ext.FF.expQuarantine[id] ~= nil or (not fallback and not (Env.getfflag and Env.setfflag)),
 			custom = {
 				on = function()
-					return Ext.FF.set(id, flags)
+					return Ext.FF.expSet(id, flags)
 				end,
 				off = function()
-					Ext.FF.reset(id, flags)
+					return Ext.FF.expReset(id)
 				end,
 			},
 		}
 	end
 	local TECH = { orig = nil }
+	local function techRead()
+		local ok,v=pcall(function() return Lighting.Technology end)
+		if (not ok or v==nil) and Env.gethiddenproperty then ok,v=pcall(Env.gethiddenproperty,Lighting,"Technology") end
+		if ok and typeof(v)=="EnumItem" then return v end
+	end
+	local function techWrite(v)
+		pcall(function() Lighting.Technology=v end)
+		if techRead()~=v and Env.sethiddenproperty then pcall(Env.sethiddenproperty,Lighting,"Technology",v) end
+		return techRead()==v
+	end
 	table.insert(extra, {
 		id = "tech_compat", cat = "AVANÇADO · EXECUTOR", title = "Iluminação leve forçada", exec = true,
-		desc = Env.sethiddenproperty and "Troca a tecnologia de luz do jogo pela mais leve (Compatibility)"
-			or "Indisponível: precisa de executor (sethiddenproperty)",
-		locked = not Env.sethiddenproperty,
+		desc = "Tecnologia Compatibility, se disponível.", restartWarning="Se a iluminação não voltar, reinicie o Roblox.",
+		locked = false,
+		statusText = function() return "Tecnologia confirmada · efeito visual não medido" end,
 		custom = {
 			on = function()
-				if TECH.orig == nil and Env.gethiddenproperty then
-					local ok, v = pcall(Env.gethiddenproperty, Lighting, "Technology")
-					TECH.orig = ok and v or false
-				end
-				return (pcall(Env.sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility))
+				if TECH.orig~=nil and not techWrite(TECH.orig) then return false,"Restauração anterior pendente · reinicie" end
+				TECH.orig=techRead()
+				if TECH.orig==nil then return false,"Tecnologia original indisponível" end
+				local ok,wanted=pcall(function() return Enum.Technology.Compatibility end)
+				if not ok then TECH.orig=nil; return false,"Tecnologia Compatibility indisponível" end
+				if techWrite(wanted) then return true end
+				if techWrite(TECH.orig) then TECH.orig=nil end
+				return false,"Alteração não confirmada · reinicie se a luz mudou"
 			end,
 			off = function()
-				if TECH.orig then
-					pcall(Env.sethiddenproperty, Lighting, "Technology", TECH.orig)
-				end
+				if TECH.orig==nil then return true end
+				if techWrite(TECH.orig) then TECH.orig=nil; return true end
+				return false,"Restauração da iluminação pendente · reinicie"
 			end,
 		},
 	})
@@ -5925,14 +6111,14 @@ Ext.run(function()
 	local function ffNet(id, title, desc, flags)
 		return {
 			id = id, cat = "FFLAGS EXPERIMENTAIS · REDE", tab = "network", title = title, exec = true,
-			desc = desc, ffFlags = flags, experimental = true, noPreset = true, manualOnly = true,
-			locked = Ext.FF.count(flags) == 0,
+			desc = desc, ffFlags = flags, experimental = true, noPreset = true, manualOnly = true, restartWarning = "FFlag: use por conta e risco. Reconecte ou reinicie se persistir.",
+			locked = not (Env.getfflag and Env.setfflag) or Ext.FF.expQuarantine[id] ~= nil,
 			custom = {
 				on = function()
-					return Ext.FF.set(id, flags)
+					return Ext.FF.expSet(id, flags)
 				end,
 				off = function()
-					Ext.FF.reset(id, flags)
+					return Ext.FF.expReset(id)
 				end,
 			},
 		}
@@ -5945,6 +6131,15 @@ Ext.run(function()
 
 	-- animações só de perto: congela (velocidade 0) quem está longe e solta quando chega perto
 	local FA = { dist = 80, frozen = setmetatable({}, { __mode = "k" }), token = 0, count = 0 }
+	local function setTrackSpeed(t,v)
+		local ok,actual=pcall(function() t:AdjustSpeed(v); return t.Speed end)
+		return ok and type(actual)=="number" and math.abs(actual-v)<0.001
+	end
+	local function restoreTrack(t,v)
+		if setTrackSpeed(t,v) then return true end
+		local ok,playing=pcall(function() return t.IsPlaying end)
+		return ok and not playing -- ended tracks no longer have a visible effect
+	end
 	local function faOn()
 		FA.token += 1
 		local my = FA.token
@@ -5964,18 +6159,10 @@ Ext.run(function()
 								n += 1
 							end
 							for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-								if far and FA.frozen[t] == nil then
-									FA.frozen[t] = t.Speed
-									pcall(function()
-										t:AdjustSpeed(0)
-									end)
-								elseif not far and FA.frozen[t] ~= nil then
-									local sp = FA.frozen[t]
-									FA.frozen[t] = nil
-									pcall(function()
-										t:AdjustSpeed(sp)
-									end)
-								end
+								if far then
+									if FA.frozen[t]==nil then FA.frozen[t]=t.Speed end
+									if t.Speed~=0 then setTrackSpeed(t,0) end
+								elseif FA.frozen[t]~=nil and restoreTrack(t,FA.frozen[t]) then FA.frozen[t]=nil end
 							end
 						end
 					end
@@ -5988,17 +6175,25 @@ Ext.run(function()
 	end
 	local function faOff()
 		FA.token += 1
-		for t, sp in pairs(FA.frozen) do
-			pcall(function()
-				t:AdjustSpeed(sp)
-			end)
+		local failed=0
+		for t,sp in pairs(FA.frozen) do
+			if restoreTrack(t,sp) then FA.frozen[t]=nil else failed+=1 end
 		end
-		table.clear(FA.frozen)
-		FA.count = 0
+		FA.count=0
+		return failed==0, failed
 	end
 
 	-- jogadores distantes somem (só para você)
 	local FC = { dist = 150, store = setmetatable({}, { __mode = "k" }), token = 0, count = 0 }
+	local function networkProp(obj,prop,v)
+		local ok,actual=pcall(function() obj[prop]=v; return obj[prop] end)
+		return ok and actual==v
+	end
+	local function networkRestore(obj,prop,v)
+		if networkProp(obj,prop,v) then return true end
+		local ok,parent=pcall(function() return obj.Parent end)
+		return ok and parent==nil
+	end
 	local function fcHide(ch, hide)
 		for _, d in ipairs(ch:GetDescendants()) do
 			if d:IsA("BasePart") then
@@ -6007,8 +6202,7 @@ Ext.run(function()
 						FC.store[d] = d.LocalTransparencyModifier
 					end
 					if d.LocalTransparencyModifier ~= 1 then d.LocalTransparencyModifier = 1 end
-				elseif FC.store[d] ~= nil then
-					d.LocalTransparencyModifier = FC.store[d]
+				elseif FC.store[d] ~= nil and networkRestore(d,"LocalTransparencyModifier",FC.store[d]) then
 					FC.store[d] = nil
 				end
 			end
@@ -6042,17 +6236,30 @@ Ext.run(function()
 	end
 	local function fcOff()
 		FC.token += 1
-		for p, v in pairs(FC.store) do
-			pcall(function()
-				p.LocalTransparencyModifier = v
-			end)
+		local failed=0
+		for p,v in pairs(FC.store) do
+			if networkRestore(p,"LocalTransparencyModifier",v) then FC.store[p]=nil else failed+=1 end
 		end
-		table.clear(FC.store)
-		FC.count = 0
+		FC.count=0
+		return failed==0,failed
 	end
 
 	-- efeitos só de perto: partículas, trilhas, feixes, fogo e fumaça longe ficam desligados
 	local FX = { dist = 120, store = {}, token = 0, count = 0 }
+	Ext.FF.farFXStore=FX.store
+	local function globalFX(e)
+		for _,id in ipairs({"particles","fire_smoke"}) do
+			local rec=Active[id] and G.Saved[id] and G.Saved[id][e]
+			if rec and rec.Enabled~=nil then return true,rec.Enabled end
+		end
+		return false
+	end
+	local function fxRestore(e)
+		local v=FX.store[e]
+		if v==nil then return true end
+		if globalFX(e) or networkRestore(e,"Enabled",v) then FX.store[e]=nil; FX.count=math.max(0,FX.count-1); return true end
+		return false
+	end
 	local FX_CLASSES = { ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true }
 	local function fxPos(e)
 		local p = e.Parent
@@ -6070,12 +6277,7 @@ Ext.run(function()
 		list, FX.stopIndex = Ext.indexWorkspace(function(obj)
 			return FX_CLASSES[obj.ClassName] == true and not obj:GetAttribute("SillyFx")
 		end, function(effect)
-			local value = FX.store[effect]
-			if value ~= nil then
-				FX.store[effect] = nil
-				FX.count -= 1
-				pcall(function() effect.Enabled = value end)
-			end
+			fxRestore(effect)
 		end)
 		G.spawn(function()
 			local idx = 1
@@ -6088,20 +6290,14 @@ Ext.run(function()
 						local pos = e.Parent and fxPos(e)
 						if pos then
 							local far = (pos - origin).Magnitude > FX.dist
-							if far and FX.store[e] == nil then
-								FX.store[e] = e.Enabled
-								FX.count += 1
-								pcall(function()
-									e.Enabled = false
-								end)
-							elseif not far and FX.store[e] ~= nil then
-								local v = FX.store[e]
-								FX.store[e] = nil
-								FX.count -= 1
-								pcall(function()
-									e.Enabled = v
-								end)
-							end
+							if far then
+								if FX.store[e]==nil then
+									local owned,original=globalFX(e)
+									if not owned then original=e.Enabled end
+									FX.store[e]=original; FX.count+=1
+								end
+								if e.Enabled~=false then networkProp(e,"Enabled",false) end
+							elseif FX.store[e]~=nil then fxRestore(e) end
 						end
 					end
 					idx = stop + 1
@@ -6117,13 +6313,10 @@ Ext.run(function()
 	local function fxOff()
 		if FX.stopIndex then FX.stopIndex(); FX.stopIndex = nil end
 		FX.token += 1
-		for e, v in pairs(FX.store) do
-			pcall(function()
-				e.Enabled = v
-			end)
-		end
-		table.clear(FX.store)
-		FX.count = 0
+		local failed=0
+		for e in pairs(FX.store) do if not fxRestore(e) then failed+=1 end end
+		FX.count=failed
+		return failed==0,failed
 	end
 
 	-- trocar de servidor sozinho quando o ping ficar alto
@@ -6266,6 +6459,16 @@ end)
 -- APLICAR / RESTAURAR
 --------------------------------------------------------------------------
 -- verify = lê de volta depois de escrever (alvos únicos: Lighting, Terrain, qualidade)
+-- Os três métodos locais compartilhados com FFlags precisam de snapshots verificáveis.
+Ext.FF.localRestore = {grass=true, shadows=true, post_fx=true, quality=true, particles=true, fire_smoke=true}
+Ext.FF.networkRestoreIds={far_anim=true,far_chars=true,far_fx=true}
+function Ext.FF.readLocal(inst, prop)
+	local ok, value = pcall(getProp, inst, prop)
+	if (not ok or value == nil) and Env.gethiddenproperty then
+		ok, value = pcall(Env.gethiddenproperty, inst, prop)
+	end
+	return ok and value ~= nil, value
+end
 local function applyProps(id, inst, props, verify)
 	local store, stat = G.Saved[id], G.Stat[id]
 	local rec = store[inst]
@@ -6275,6 +6478,9 @@ local function applyProps(id, inst, props, verify)
 		stat.items += 1
 	end
 	for prop, value in pairs(props) do
+		if rec[prop]==nil and prop=="Enabled" and (id=="particles" or id=="fire_smoke") and Ext.FF.farFXStore and Ext.FF.farFXStore[inst]~=nil then
+			rec[prop]=Ext.FF.farFXStore[inst]
+		end
 		if rec[prop] == nil then
 			local ok, cur = pcall(getProp, inst, prop)
 			if not ok and Env.gethiddenproperty then
@@ -6284,14 +6490,21 @@ local function applyProps(id, inst, props, verify)
 				rec[prop] = cur
 			end
 		end
+		if Ext.FF.localRestore[id] and rec[prop] == nil then
+			stat.failed += 1
+			stat.why = tostring(inst.Name) .. "." .. tostring(prop) .. ": original indisponível; não alterado"
+			continue
+		end
 		local ok, err = pcall(setProp, inst, prop, value)
-		if not ok and Env.sethiddenproperty then
+		if not ok and Env.sethiddenproperty and prop~="SavedQualityLevel" then
 			-- executor: força propriedades que o Roblox não deixa mudar por script
 			local ok2, err2 = pcall(Env.sethiddenproperty, inst, prop, value)
 			ok, err = ok2, ok2 and nil or (tostring(err) .. " | hidden: " .. tostring(err2))
 		end
-		if ok and verify then
-			local okGet, now = pcall(getProp, inst, prop)
+		if ok and (verify or Ext.FF.localRestore[id]) then
+			local okGet, now
+			if Ext.FF.localRestore[id] then okGet, now = Ext.FF.readLocal(inst, prop)
+			else okGet, now = pcall(getProp, inst, prop) end
 			ok = okGet and same(now, value)
 			if not ok then
 				err = "não fixou (" .. tostring(now) .. ")"
@@ -6300,8 +6513,14 @@ local function applyProps(id, inst, props, verify)
 		if not ok then
 			stat.failed += 1
 			stat.why = tostring(inst.Name) .. "." .. tostring(prop) .. ": " .. tostring(err):gsub("^.-:%d+: ", "")
+			-- If we can prove no change, discard this unused snapshot; retain uncertain writes.
+			if Ext.FF.localRestore[id] and rec[prop]~=nil then
+				local readable,actual=Ext.FF.readLocal(inst,prop)
+				if readable and same(actual,rec[prop]) then rec[prop]=nil end
+			end
 		end
 	end
+	if Ext.FF.localRestore[id] and not next(rec) then store[inst]=nil; stat.items=math.max(0,stat.items-1) end
 end
 
 local function clearWatchers(id)
@@ -6324,17 +6543,24 @@ local function watchTarget(id, inst, props)
 				if G.Guard or not Active[id] then
 					return
 				end
-				local okv, cur = pcall(getProp, inst, prop)
+				local okv, cur
+				if Ext.FF.localRestore[id] then okv,cur=Ext.FF.readLocal(inst,prop) else okv,cur=pcall(getProp,inst,prop) end
 				if not okv or same(cur, value) then
 					return
 				end
 				local rec = G.Saved[id][inst]
-				if rec then
+				if Ext.FF.localRestore[id] and (not rec or rec[prop] == nil) then return end
+				if rec and not Ext.FF.localRestore[id] then
 					rec[prop] = cur
 				end
 				G.Guard = true
-				pcall(setProp, inst, prop, value)
+				local okWrite=pcall(setProp, inst, prop, value)
+				if not okWrite and Env.sethiddenproperty and prop~="SavedQualityLevel" then pcall(Env.sethiddenproperty,inst,prop,value) end
 				G.Guard = false
+				if Ext.FF.localRestore[id] then
+					local readable,actual=Ext.FF.readLocal(inst,prop)
+					if not readable or not same(actual,value) then G.Stat[id].failed += 1; G.Stat[id].why="Reaplicação não confirmada" end
+				end
 			end))
 		end
 	end
@@ -6343,7 +6569,9 @@ end
 local function applyTargets(opt)
 	clearWatchers(opt.id)
 	G.Stat[opt.id].failed = 0
+	local qualityUser=opt.id=="quality" and G.Stat.quality.backend~=nil
 	for _, t in ipairs(opt.targets) do
+		if qualityUser then G.Stat.quality.failed=1; break end
 		local okI, inst = pcall(t[1])
 		if okI and inst then
 			local props = t[2]
@@ -6356,6 +6584,21 @@ local function applyTargets(opt)
 			G.Stat[opt.id].failed += 1
 		end
 	end
+	if opt.id=="quality" and G.Stat.quality.failed>0 then
+		G.Stat.quality.backend=nil
+		local ok,settingsObject,wanted=pcall(function()
+			return UserSettings():GetService("UserGameSettings"), Enum.SavedQualitySetting["QualityLevel"..tostring(G.QualityChoice)]
+		end)
+		if ok and settingsObject and wanted then
+			local previous=G.Stat.quality.failed
+			G.Stat.quality.failed=0
+			applyProps("quality",settingsObject,{SavedQualityLevel=wanted},true)
+			if G.Stat.quality.failed==0 then
+				G.Stat.quality.backend="Qualidade do usuário · ajuste global"
+				watchTarget("quality",settingsObject,{SavedQualityLevel=wanted})
+			else G.Stat.quality.failed += previous end
+		end
+	elseif opt.id=="quality" then G.Stat.quality.backend=nil end
 end
 
 -- reaplica alvos quando uma escolha muda (horário, zoom, qualidade…)
@@ -6418,21 +6661,40 @@ local function restore(opt, sync)
 	if not next(store) then return end
 	local function run()
 		local n = 0
+		local checked = Ext.FF.localRestore[id]
+		local failed = 0
 		for inst, rec in pairs(store) do
 			if not sync and (Active[id] or Destroyed or G.restoreRevision[id] ~= revision) then return end
 			G.Guard = true
 			for prop, orig in pairs(rec) do
-				if not pcall(setProp, inst, prop, orig) and Env.sethiddenproperty then
+				if prop=="Enabled" and (id=="particles" or id=="fire_smoke") and Active.far_fx and Ext.FF.farFXStore and Ext.FF.farFXStore[inst]~=nil then
+					rec[prop]=nil -- the distance-based option still owns this property
+					continue
+				end
+				if not pcall(setProp, inst, prop, orig) and Env.sethiddenproperty and prop~="SavedQualityLevel" then
 					pcall(Env.sethiddenproperty, inst, prop, orig)
+				end
+				if checked then
+					local ok, value = Ext.FF.readLocal(inst, prop)
+					if (not ok or not same(value,orig)) and Env.sethiddenproperty and prop~="SavedQualityLevel" then
+						pcall(Env.sethiddenproperty,inst,prop,orig)
+						ok,value=Ext.FF.readLocal(inst,prop)
+					end
+					if ok and same(value, orig) then rec[prop] = nil
+					else failed += 1 end
 				end
 			end
 			G.Guard = false
-			store[inst] = nil
+			if not checked or not next(rec) then store[inst] = nil end
 			n += 1
 			if not sync and n % 800 == 0 then
 				task.wait()
 				if Active[id] or Destroyed or G.restoreRevision[id] ~= revision then return end
 			end
+		end
+		if checked then
+			G.Stat[id].restoreFailed = failed
+			if not Destroyed and Hooks.changed then Hooks.changed() end
 		end
 	end
 	if sync then run() else G.spawn(run) end
@@ -6558,6 +6820,10 @@ G.releaseSystems = function(clean)
 		end
 		if G.Saved[opt.id] and next(G.Saved[opt.id]) then clean(restore, opt, true) end
 	end
+	-- Also retry pending restores from cards whose switch is already off.
+	for owner in pairs(Ext.FF.expSessions) do clean(Ext.FF.expReset, owner) end
+	if G.ById.tech_compat then clean(G.ById.tech_compat.custom.off) end
+	for id in pairs(Ext.FF.networkRestoreIds) do if G.ById[id] and (G.Stat[id].restoreFailed or 0)>0 then clean(G.ById[id].custom.off) end end
 	clean(Audio.shutdown)
 	clean(Ext.clearCatalogCache)
 	if G.BlackGui then clean(G.BlackGui.Destroy, G.BlackGui) end
@@ -6568,8 +6834,32 @@ Ext.experimentalEnabled = false
 function Ext.experimentalVisible(opt)
 	return opt == nil or not opt.experimental or Ext.experimentalEnabled == true
 end
-local function setOptions(map)
+function Ext.refreshExperimentalCompatibility()
+	for id, opt in pairs(G.ById) do
+		if opt.ffFlags and not Active[id] then
+			local report = Ext.FF.expProbe(id, opt.ffFlags)
+			-- Read failures are diagnostics, not permanent UI locks. Retry on demand.
+			opt.locked = Ext.FF.expQuarantine[id] ~= nil or (not Ext.FF.fallbacks[id] and not (Env.getfflag and Env.setfflag))
+			Ext.FF.expReport(id, report, false)
+			local row = G.OptionRows and G.OptionRows[id]
+			if row and row.SetLocked then row.SetLocked(opt.locked) end
+		end
+	end
+end
+local function setOptions(map, borrowed)
 	local toScan = {}
+	if not borrowed then
+		for target,group in pairs(Ext.FF.fallbackGroups) do
+			if map[target]~=nil then
+				group.manual=map[target]==true
+				if not group.manual then
+					for owner in pairs(group.owners) do
+						if map[owner]~=false then map[target]=nil; break end
+					end
+				end
+			end
+		end
+	end
 	for id, v in pairs(map) do
 		if Destroyed then return end
 		local opt = G.ById[id]
@@ -6582,6 +6872,8 @@ local function setOptions(map)
 			local s = G.Stat[id]
 			s.failed, s.ok = 0, nil
 			if v then
+				s.restoreFailed = nil
+				if id=="quality" then s.backend=nil end
 				local n = 0
 				for _ in pairs(G.Saved[id]) do
 					n += 1
@@ -6604,6 +6896,24 @@ local function setOptions(map)
 					local ok, res, why = pcall(opt.custom.on)
 					s.ok = ok and res ~= false
 					s.err = nil
+					if not s.ok and opt.ffFlags and Ext.FF.fallbacks[id] and not Ext.FF.expSessions[id] then
+						local target = Ext.FF.fallbacks[id]
+						local wasActive = Active[target] == true
+						if map[target] ~= false then
+							local group=Ext.FF.fallbackGroups[target] or {manual=wasActive or map[target]==true,owners={}}
+							if not wasActive then setOptions({[target]=true},true) end
+							local targetOpt, targetStat = G.ById[target], G.Stat[target]
+							if Active[target] and targetStat and (not targetOpt.targets or targetStat.failed == 0) then
+								group.owners[id]=true; Ext.FF.fallbackGroups[target]=group
+								Ext.FF.fallbackActive[id] = {target=target}
+								local report = Ext.FF.reports[id] or {errors={},entries={}}
+								report.phase = "fallback"
+								report.message = (Ext.FF.approximate[id] and "Alternativa aproximada: " or "Alternativa local: ") .. targetOpt.title
+								Ext.FF.expReport(id, report, false)
+								s.ok = true
+							elseif not wasActive and Active[target] then setOptions({[target]=false},true) end
+						end
+					end
 					if not s.ok then
 						s.err = tostring(not ok and res or why or "")
 						s.err = s.err:gsub("^.-:%d+: ", "")
@@ -6616,30 +6926,40 @@ local function setOptions(map)
 						warn("[Silly Hub] " .. tostring(opt.id) .. ": " .. s.err)
 						Ext.errLog = Ext.errLog or {}
 						Ext.errLog[opt.id] = s.err
-						-- FFlag incompatível: a opção permanece visível, mas fica bloqueada
-						if opt.ffFlags and Ext.FF.count(opt.ffFlags) == 0 then
-							opt.locked = true
-							Active[id] = false
-							G.defer(function()
-								-- Mantém a opção visível, mas desabilitada e identificada como incompatível.
-								local row = G.OptionRows[id]
-								if row and row.SetLocked then row.SetLocked(true) end
-								if Hooks.changed then Hooks.changed() end
-								if Hooks.toast then
-									Hooks.toast(T("Esse ajuste não é compatível com esta versão e ficou desabilitado"), C.Warn)
-								end
-							end)
-						end
+						if opt.ffFlags or id=="tech_compat" then Active[id] = false end
 					end
 				end
 			else
 				s.items = 0
 				G.Scanning[id] = nil
 				clearWatchers(id)
-				restore(opt, opt.cat == "CÂMERA")
+				restore(opt, opt.cat == "CÂMERA" or opt.targets ~= nil and Ext.FF.localRestore[id])
 				if opt.custom then
-					pcall(opt.custom.off)
+					local okOff,resOff,whyOff=pcall(opt.custom.off)
+					if id=="tech_compat" or Ext.FF.networkRestoreIds[id] then
+						if not okOff or resOff==false then s.restoreFailed=tonumber(whyOff) or 1; s.err=tostring(whyOff or resOff)
+						else s.restoreFailed=nil end
+					end
 				end
+				local link = Ext.FF.fallbackActive[id]
+				if link then
+					Ext.FF.fallbackActive[id] = nil
+					local group=Ext.FF.fallbackGroups[link.target]
+					if group then
+						group.owners[id]=nil
+						if not next(group.owners) then
+							Ext.FF.fallbackGroups[link.target]=nil
+							if not group.manual and map[link.target]~=true and Active[link.target] then setOptions({[link.target]=false},true) end
+						end
+					end
+					Ext.FF.expReport(id, {phase="restore", message=Active[link.target] and "Alternativa mantida por outro ajuste" or "Alternativa desligada · confira o efeito visual",errors={},entries={}}, false)
+				end
+			end
+		elseif opt and v==false then
+			if opt.ffFlags and Ext.FF.expSessions[id] then Ext.FF.expReset(id) end
+			if Ext.FF.localRestore[id] and next(G.Saved[id]) then restore(opt,opt.targets~=nil) end
+			if id=="tech_compat" or (Ext.FF.networkRestoreIds[id] and (G.Stat[id].restoreFailed or 0)>0) then
+				local ok,res,why=pcall(opt.custom.off); if ok and res~=false then G.Stat[id].restoreFailed=nil else G.Stat[id].restoreFailed=tonumber(why) or 1 end
 			end
 		end
 		Ext.bootSlice()
@@ -6662,23 +6982,28 @@ end
 -- texto e tipo do estado de cada opção (o que aparece embaixo do título)
 local function statusOf(id)
 	local opt, s = G.ById[id], G.Stat[id]
-	if opt and opt.experimental then
+	if opt and opt.ffFlags then
 		local r = Ext.FF.reports[id]
 		if r then
-			if r.restored ~= nil and (r.restart > 0 or r.failed > 0) then return r.message, "warn" end
-			if r.applied ~= nil then
-				if r.applied == 0 then return r.message, "warn" end
-				if Active[id] then
-					if r.partial or r.unverified > 0 then return r.message, "warn" end
-					return "Valor confirmado · efeito não medido", "on"
-				end
+			if r.phase == "failed" then return r.message, "warn" end
+			if r.phase == "restore" then return r.message, (r.failed or 0)>0 and "warn" or "off" end
+			if r.phase == "fallback" and Active[id] then
+				local link = Ext.FF.fallbackActive[id]
+				if link and G.Stat[link.target].failed > 0 then return r.message .. " · falhas", "warn" end
+				return r.message, "on"
 			end
+			if r.phase == "apply" and Active[id] then return r.message, (r.partial or r.restart > 0) and "warn" or "on" end
+			if r.phase == "probe" then return r.message, r.ready and "off" or "warn" end
 		end
 	end
 	if opt and opt.locked then
 		return T("Indisponível neste executor/versão do Roblox"), "warn"
 	end
 	if not Active[id] then
+		if s and (s.restoreFailed or 0) > 0 then
+			return "Restauração pendente: " .. s.restoreFailed .. " · reinicie se persistir", "warn"
+		end
+		if id=="tech_compat" and s and s.ok==false then return s.err or "Iluminação indisponível", "warn" end
 		return T("Desligado"), "off"
 	end
 	if opt.custom then
@@ -6701,7 +7026,9 @@ local function statusOf(id)
 		if s.failed > 0 then
 			return T(opt.blockedText or "Sem efeito neste jogo"), "warn"
 		end
-		return T("Ativo"), "on"
+		local group=Ext.FF.fallbackGroups[id]
+		if group and next(group.owners) and not group.manual then return "Ativo por outro ajuste", "on" end
+		return s.backend or T("Ativo"), "on"
 	end
 	if s.items == 0 then
 		return T("Ativo · nada disso neste mapa"), "on"
@@ -7308,7 +7635,7 @@ local function Row(parent, order, cfg)
 	if parent:GetAttribute("SettingsGroup") then return Ext.settingsRow(parent,order,cfg) end
 	local accent = cfg.accent
 	local hasStatus = cfg.status == true
-	local h = Env.touch and (cfg.tall and 124 or (hasStatus and 90 or 74)) or (cfg.tall and 108 or (hasStatus and 78 or 64))
+	local h = cfg.restartWarning and (Env.touch and 158 or 144) or (Env.touch and (cfg.tall and 124 or (hasStatus and 90 or 74)) or (cfg.tall and 108 or (hasStatus and 78 or 64)))
 	local row = make("Frame", {
 		LayoutOrder = order,
 		Size = UDim2.new(1, 0, 0, h),
@@ -7346,18 +7673,23 @@ local function Row(parent, order, cfg)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = row,
 	})
-	local tallExtra = cfg.tall and (Env.touch and 20 or 16) or 0
+	local tallExtra = cfg.restartWarning and (Env.touch and 65 or 62) or (cfg.tall and (Env.touch and 20 or 16) or 0)
 	local desc = text({
 		Text = cfg.desc or "",
 		TextSize = 12,
 		TextColor3 = C.Dim,
 		Position = UDim2.fromOffset(20, y0 + (Env.touch and 22 or 20)),
-		Size = UDim2.new(1, -(20 + (cfg.tall and 176 or right)), 0, Env.touch and (cfg.tall and 38 or 19) or (cfg.tall and 32 or 16)),
-		TextWrapped = cfg.tall == true,
+		Size = UDim2.new(1, -(20 + (cfg.tall and 176 or right)), 0, cfg.restartWarning and (Env.touch and 46 or 42) or (Env.touch and (cfg.tall and 38 or 19) or (cfg.tall and 32 or 16))),
+		TextWrapped = cfg.tall == true or cfg.restartWarning ~= nil,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		TextTruncate = cfg.tall and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd,
+		TextTruncate = (cfg.tall or cfg.restartWarning) and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd,
 		Parent = row,
 	})
+	if cfg.restartWarning then
+		text({Text=cfg.restartWarning,Font=F.Semi,TextSize=11,TextColor3=C.Warn,TextWrapped=true,
+			TextYAlignment=Enum.TextYAlignment.Top,Position=UDim2.fromOffset(20,y0+(Env.touch and 70 or 64)),
+			Size=UDim2.new(1,-(20+right),0,32),Parent=row})
+	end
 	local api = { frame = row, hit = hit, title = title, desc = desc, accent = accent }
 	if hasStatus then
 		local dot = make("Frame", {
@@ -9377,6 +9709,7 @@ local function optionRow(parent, order, opt, accent, onToggle)
 		desc = opt.desc,
 		accent = accent,
 		status = true,
+		restartWarning = opt.restartWarning,
 		initial = Active[opt.id],
 		locked = opt.locked,
 		onLocked = function()
@@ -10805,6 +11138,7 @@ Ext.run(function()
 	end)
 
 	local rows, headers = {}, {}
+	local parking=make("Folder",{Name="HiddenExperimentalTweaks",Parent=body})
 	local filterMode = 1
 	local emptyLabel
 	local seen, pendingFilter = {}, nil
@@ -10823,16 +11157,18 @@ Ext.run(function()
 			elseif filterMode == 3 then
 				show = show and not Active[r.id] and not unavailable
 			end
+			if opt and opt.experimental then r.frame.Parent=Ext.experimentalEnabled and body or parking end
 			r.frame.Visible = show
 			if show then
-				seen[r.cat] = true
+				seen[r.header] = true
 				anyShown = true
 			end
 		end
-		for cat, h in pairs(headers) do
-			h.Visible = seen[cat] == true
+		for _, h in ipairs(headers) do
+			if h.experimental then h.frame.Parent=Ext.experimentalEnabled and body or parking end
+			h.frame.Visible = seen[h.frame] == true
 		end
-		emptyLabel.Visible = not anyShown
+		if emptyLabel then emptyLabel.Visible = not anyShown end
 	end
 
 	Segmented(controls, {
@@ -10848,11 +11184,13 @@ Ext.run(function()
 	})
 	search:GetPropertyChangedSignal("Text"):Connect(filter)
 
-	local lastCat
+	local lastCat,lastHeader,lastExperimental
 	for _, opt in ipairs(OPTIONS) do
-		if opt.cat ~= lastCat then
-			lastCat = opt.cat
-			headers[opt.cat] = Section(body, nextOrder(), opt.cat, A)
+		if opt.cat ~= lastCat or (opt.experimental==true)~=lastExperimental then
+			lastCat=opt.cat; lastExperimental=opt.experimental==true
+			lastHeader=Section(body,nextOrder(),opt.cat,A)
+			if lastExperimental and not Ext.experimentalEnabled then lastHeader.Visible=false; lastHeader.Parent=parking end
+			headers[#headers+1]={frame=lastHeader,experimental=lastExperimental}
 		end
 		local r = optionRow(body, nextOrder(), opt, A, function(v)
 			State.preset = nil
@@ -10865,10 +11203,11 @@ Ext.run(function()
 				end)
 			end
 		end)
+		if opt.experimental and not Ext.experimentalEnabled then r.frame.Visible=false; r.frame.Parent=parking end
 		table.insert(rows, {
 			frame = r.frame,
 			id = opt.id,
-			cat = opt.cat,
+			cat = opt.cat, header=lastHeader,
 			search = string.lower(T(opt.title) .. " " .. T(opt.desc) .. " " .. opt.title),
 		})
 	end
@@ -10888,8 +11227,8 @@ Ext.run(function()
 			rightWidth = 130,
 			pressable = false,
 		})
-		headers.__mem = memHeader
-		rows[#rows + 1] = { frame = memRow.frame, id = "__mem", cat = "__mem", search = string.lower(T("Limpar memória") .. " memoria ram cache") }
+		headers[#headers+1]={frame=memHeader,experimental=false}
+		rows[#rows + 1] = { frame = memRow.frame, id = "__mem", cat = "__mem", header=memHeader, search = string.lower(T("Limpar memória") .. " memoria ram cache") }
 		local busy = false
 		Button(memRow.frame, {
 			text = "Limpar",
@@ -10950,7 +11289,7 @@ Ext.run(function()
 	local function setAll(v)
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do
-			if not v or not opt.experimental then map[opt.id] = v end
+			if not v or (not opt.experimental and not opt.ffFlags) then map[opt.id] = v end
 		end
 		State.preset = nil
 		setOptions(map)
@@ -13414,6 +13753,7 @@ G.onFirstVisit("network", function()
 	end)
 
 	local lastCat, experimentalNodes = nil, {}
+	local parking=make("Folder",{Name="HiddenExperimentalNetwork",Parent=body})
 	for _, opt in ipairs(G.NETWORK_OPTIONS) do
 		if opt.experimental or not opt.locked then
 			if opt.cat ~= lastCat then
@@ -13427,16 +13767,19 @@ G.onFirstVisit("network", function()
 			if opt.experimental then table.insert(experimentalNodes, row.frame) end
 		end
 	end
-	Ext.refreshExperimentalNetwork = function()
-		for _, node in ipairs(experimentalNodes) do node.Visible = Ext.experimentalEnabled == true end
+	text({
+		LayoutOrder=nextOrder(), Text="Esconder jogadores, pausar animações e desligar efeitos distantes reduz trabalho visual local; não reduz necessariamente os dados recebidos nem o ping.",
+		TextSize=11,TextColor3=C.Dim,TextWrapped=true,Size=UDim2.new(1,0,0,36),Parent=body,
+	})
+	local expNote=text({LayoutOrder=nextOrder(),Text="FFlags de rede são experimentais. Se os efeitos persistirem, reconecte ou reinicie o Roblox.",TextSize=11,TextColor3=C.Warn,TextWrapped=true,Size=UDim2.new(1,0,0,34),Parent=body})
+	experimentalNodes[#experimentalNodes+1]=expNote
+	Ext.refreshExperimentalNetwork=function()
+		for _,node in ipairs(experimentalNodes) do
+			node.Visible=Ext.experimentalEnabled==true
+			node.Parent=Ext.experimentalEnabled and body or parking
+		end
 	end
 	Ext.refreshExperimentalNetwork()
-
-	text({
-		LayoutOrder = nextOrder(),
-		Text = "Nenhum ajuste local encurta a rota até o servidor. Esconder jogadores, pausar animações e desligar efeitos distantes reduz apenas trabalho visual local; não reduz necessariamente os dados recebidos. FFlags de rede são experimentais e podem não ter efeito.",
-		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 42), Parent = body,
-	})
 
 	local function pingColor(p)
 		return p <= 80 and STATUS_COLORS.Good or (p <= 150 and STATUS_COLORS.Mid or STATUS_COLORS.Bad)
@@ -19323,7 +19666,7 @@ local function loadSave()
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do map[opt.id] = false end
 		for _, id in ipairs(data.options) do
-			if G.ById[id] and not G.FarmIds[id] and not G.ById[id].locked and not G.ById[id].experimental then
+			if G.ById[id] and not G.FarmIds[id] and not G.ById[id].locked and not G.ById[id].experimental and not G.ById[id].ffFlags then
 				map[id] = true
 			end
 		end
@@ -20315,9 +20658,13 @@ Ext.run(function()
 	text({LayoutOrder=nextOrder(), Text=T("Risco de banimento. Use por conta e risco. Alterações podem causar travamentos e desconexões. Exibir não ativa nenhuma FFlag."),
 		Font=F.Semi, TextSize=12, TextColor3=C.Warn, TextWrapped=true, Size=UDim2.new(1,-8,0,0), AutomaticSize=Enum.AutomaticSize.Y, Parent=group})
 	G.ConfigRows.experimental = SwitchRow(group,nextOrder(),{
-		title="Exibir FFlags experimentais", desc="Ajustes e Rede · somente nesta sessão", accent=A, initial=false,
+		title="Exibir FFlags experimentais", desc="Testes de FPS e Rede · somente nesta sessão", accent=A, initial=false,
 		onToggle=function(v)
 			Ext.experimentalEnabled = v == true
+			if v then
+				Ext.refreshExperimentalCompatibility()
+				if Hooks.changed then Hooks.changed() end
+			end
 			if not v then
 				local map = {}
 				for id,opt in pairs(G.ById) do if opt.experimental and Active[id] then map[id]=false end end
@@ -20325,6 +20672,7 @@ Ext.run(function()
 			end
 			if Ext.refreshExperimentalTweaks then Ext.refreshExperimentalTweaks() end
 			if Ext.refreshExperimentalNetwork then Ext.refreshExperimentalNetwork() end
+			if Hooks.changed then Hooks.changed() end
 			if v then toast(T("Risco de banimento. Use por conta e risco."),C.Warn) end
 		end,
 	})
@@ -20412,10 +20760,18 @@ Ext.run(function()
 				lines[#lines + 1] = id .. " -> " .. st.failed .. " falhas" .. (st.why and (" (" .. tostring(st.why) .. ")") or "")
 			end
 		end
+		lines[#lines+1] = "FFlags: restauração pendente=" .. tostring(Ext.FF.expHalted)
 		for id, report in pairs(Ext.FF.reports) do
 			lines[#lines+1] = "FFlag " .. id .. " -> " .. tostring(report.message)
+			for _,e in ipairs(report.entries or {}) do lines[#lines+1] = "  " .. e end
 			for _,e in ipairs(report.errors or {}) do lines[#lines+1] = "  " .. e end
 			for _,name in ipairs(report.unavailable or {}) do lines[#lines+1] = "  " .. name .. " -> indisponível" end
+		end
+		for _, event in ipairs(Ext.FF.expHistory) do
+			local report = event.report
+			lines[#lines+1] = "Histórico FFlag " .. event.owner .. " (" .. report.phase .. ") -> " .. tostring(report.message)
+			for _, e in ipairs(report.entries or {}) do lines[#lines+1] = "  " .. e end
+			for _, e in ipairs(report.errors or {}) do lines[#lines+1] = "  " .. e end
 		end
 		local txt = table.concat(lines, "\n")
 		if Env.setclipboard and pcall(Env.setclipboard, txt) then
@@ -27567,7 +27923,7 @@ G.markInteractive()
 G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
 end -- SillyMain
 
-local BUILD_ID = "2026-12-09-HF10"
+local BUILD_ID = "2026-12-10-HF13"
 print("[Silly Hub] Iniciando build " .. BUILD_ID)
 local initialSession = {}
 local okMain, errMain = xpcall(function() SillyMain(initialSession) end, function(e)
