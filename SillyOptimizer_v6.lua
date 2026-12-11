@@ -11311,9 +11311,16 @@ do
             if c and c.Parent==nil then pcall(function() c.Parent=invisState.ghostParent end) end
             invisState.ghostParent=nil
         end
+        if invisState.desyncCFrame or invisState.desyncOwnerDropped then
+            local c=LocalPlayer.Character
+            local r=c and c:FindFirstChild("HumanoidRootPart")
+            if r then pcall(function() r:SetNetworkOwnershipAuto() end) end
+        end
         invisState.offsets=nil
         invisState.frozenCFrame=nil
         invisState.streamTimer=nil
+        invisState.desyncCFrame=nil
+        invisState.desyncOwnerDropped=nil
     end
     local function mode(id)
         local opt=G.ById[id]
@@ -11511,22 +11518,48 @@ do
                 end
                 note("pw_invisibility",moved.." parte(s) ocultada(s) localmente · hitbox real não se move","warn")
             elseif m=="Position" then
+                -- Desync de CFrame: sem ownership da rede, escritas de propriedade feitas
+                -- por este cliente na raiz são 100% locais — nunca saem pro servidor nem
+                -- pros outros clientes. O servidor (e todo mundo mais) fica preso na pose
+                -- de quando a ownership foi largada; só você se move na sua própria tela.
                 if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                if not Workspace.StreamingEnabled then
-                    note("pw_invisibility","Workspace.StreamingEnabled=false neste jogo · método Position inoperante","warn");return
+                local h2=c:FindFirstChildOfClass("Humanoid")
+                if not invisState.desyncCFrame then
+                    invisState.desyncCFrame=r.CFrame
+                    pcall(function() r:SetNetworkOwner(nil) end)
                 end
-                invisState.streamTimer=(invisState.streamTimer or 0)+dt
-                if invisState.streamTimer>=2 then
-                    invisState.streamTimer=0
-                    local origin=r.CFrame
-                    local ok=pcall(function() r.CFrame=origin*CFrame.new(0,5000,0) end)
-                    if ok then task.delay(0.05,function() if r and r.Parent then pcall(function() r.CFrame=origin end) end end) end
+                -- Reafirma a cada tick: Roblox pode devolver a ownership automaticamente
+                -- (auto-ownership) se o servidor decidir que este cliente é o mais perto.
+                pcall(function() r:SetNetworkOwner(nil) end)
+                local moveDir=h2 and h2.MoveDirection or Vector3.new()
+                local speed=h2 and h2.WalkSpeed or 16
+                if moveDir.Magnitude>0.05 then
+                    invisState.desyncCFrame=CFrame.new(invisState.desyncCFrame.Position+moveDir.Unit*speed*dt)*(invisState.desyncCFrame-invisState.desyncCFrame.Position)
                 end
-                note("pw_invisibility","Nudge de streaming ativo · depende do raio de streaming do servidor","busy")
+                local ok=pcall(function()
+                    r.CFrame=invisState.desyncCFrame
+                    r.AssemblyLinearVelocity=Vector3.new()
+                    r.AssemblyAngularVelocity=Vector3.new()
+                end)
+                note("pw_invisibility",ok and "Desync de CFrame ativo · servidor/outros clientes presos na pose de quando a ownership caiu" or "Falha ao escrever CFrame localmente","warn")
             elseif m=="Physics" then
+                -- Desync de velocidade: mesma relinquidação de ownership, mas o movimento
+                -- real sai por AssemblyLinearVelocity (física) em vez de CFrame direto —
+                -- técnica distinta da Position, mesmo efeito de não replicar pra fora.
                 if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                local ok,why=pcall(function() r:SetNetworkOwner(nil) end)
-                note("pw_invisibility",ok and "Ownership da raiz entregue ao servidor · sem efeito de invisibilidade confirmado" or ("SetNetworkOwner falhou: "..tostring(why)),"warn")
+                local h2=c:FindFirstChildOfClass("Humanoid")
+                if not invisState.desyncOwnerDropped then
+                    invisState.desyncOwnerDropped=true
+                    pcall(function() r:SetNetworkOwner(nil) end)
+                end
+                pcall(function() r:SetNetworkOwner(nil) end)
+                local moveDir=h2 and h2.MoveDirection or Vector3.new()
+                local speed=h2 and h2.WalkSpeed or 16
+                local ok=pcall(function()
+                    local current=r.AssemblyLinearVelocity
+                    r.AssemblyLinearVelocity=Vector3.new(moveDir.X*speed,current.Y,moveDir.Z*speed)
+                end)
+                note("pw_invisibility",ok and "Desync de velocidade ativo · AssemblyLinearVelocity real não sai da sua máquina sem ownership" or "Falha ao escrever velocidade localmente","warn")
             elseif m=="Freeze" then
                 if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
                 if not invisState.frozenCFrame then invisState.frozenCFrame=r.CFrame end
