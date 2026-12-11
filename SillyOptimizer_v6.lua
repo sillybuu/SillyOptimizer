@@ -4439,6 +4439,22 @@ Ext.run(function()
 		{ name = "Tropical", faces = ids(169210090, 169210108, 169210121, 169210133, 169210143, 169210149) },
 		{ name = "Céu limpo", faces = ids(196263721, 196263643, 196263721, 196263721, 196263721, 196263782) },
 		{ name = "Espaço", faces = ids(159454299, 159454296, 159454293, 159454286, 159454300, 159454288), noBodies = true },
+		-- HF20: dados de catálogos comunitários; disponibilidade das texturas a confirmar no cliente.
+		{ name = "Céu escuro", faces = ids(570555736, 570555964, 570555800, 570555840, 570555882, 570555929), candidate = true },
+		{ name = "Montanhas artísticas", faces = ids(2128458653, 2128462480, 2128458653, 2128462027, 2128462027, 2128462236), candidate = true },
+		{ name = "Vaporwave", faces = ids(1417494030, 1417494146, 1417494253, 1417494402, 1417494499, 1417494643), candidate = true },
+		{ name = "Crepúsculo", faces = ids(264908339, 264907909, 264909420, 264909758, 264908886, 264907379), candidate = true },
+		{ name = "Lago", faces = ids(6823523318, 6823525702, 6823482923, 6823530023, 6823531746, 6823528533), candidate = true },
+		{ name = "Alien Red", faces = ids(7123385217, 7123387679, 7123390433, 7123394786, 7123402505, 7123412196), candidate = true },
+		{ name = "Nublado", faces = ids(570557514, 570557775, 570557559, 570557620, 570557672, 570557727), candidate = true },
+		{ name = "Anime", faces = ids(14753804949, 14753795573, 14753807625, 14753797417, 14753799966, 14753810287), candidate = true },
+		{ name = "Aurora boreal", faces = ids(1189339378, 1189340601, 1189339741, 1189339550, 1189339155, 1189340203), candidate = true },
+		{ name = "Noite azul", faces = ids(1233158420, 1233158838, 1233157105, 1233157640, 1233157995, 1233159158), candidate = true },
+		{ name = "Inverno", faces = ids(7307273436, 7307275898, 7307282434, 7307284944, 7307287254, 7307290025), candidate = true },
+		{ name = "Tempestade", faces = ids(18703245834, 18703243349, 18703240532, 18703237556, 18703235430, 18703232671), candidate = true },
+		{ name = "Deserto", faces = ids(174070373, 174070680, 174071389, 174071449, 174071494, 174071511), candidate = true },
+		{ name = "Vanilla Sunset", faces = ids(15470310980, 15470308646, 15470306877, 15470312884, 15470316058, 15470318949), candidate = true },
+		{ name = "Galáxia branca", faces = ids(5540798456, 5540799894, 5540801779, 5540801192, 5540799108, 5540800635), candidate = true },
 	}
 	local SHADERS = {
 		{ name = "Suave", swatch = { C.Apricot, C.Peach },
@@ -4457,7 +4473,25 @@ Ext.run(function()
 		{ name = "Retrô", swatch = { C.Butter, rgb(150, 120, 90) },
 		  cc = { Brightness = 0.01, Contrast = 0.1, Saturation = -0.35, TintColor = rgb(255, 226, 192) },
 		  bloom = { Intensity = 0.3, Size = 20, Threshold = 1.8 } },
+		{ name = "Natural HD", swatch = { rgb(255, 252, 245), rgb(90, 100, 120) }, cc = { Brightness = 0.015, Contrast = 0.1, Saturation = 0.12, TintColor = rgb(255, 252, 245) }, bloom = { Intensity = 0.2, Size = 20, Threshold = 1.7 }, rays = { Intensity = 0.04, Spread = 0.6 } },
+		{ name = "Realistic", swatch = { rgb(250, 250, 245), rgb(90, 100, 120) }, cc = { Brightness = 0, Contrast = 0.12, Saturation = 0.02, TintColor = rgb(250, 250, 245) }, bloom = { Intensity = 0.28, Size = 24, Threshold = 1.8 }, rays = { Intensity = 0.06, Spread = 0.65 } },
+		{ name = "Soft Dream", swatch = { rgb(255, 232, 250), rgb(90, 100, 120) }, cc = { Brightness = 0.055, Contrast = -0.09, Saturation = 0.08, TintColor = rgb(255, 232, 250) }, bloom = { Intensity = 0.7, Size = 36, Threshold = 1.15 } },
+		{ name = "Warm Film", swatch = { rgb(255, 228, 195), rgb(90, 100, 120) }, cc = { Brightness = -0.015, Contrast = 0.18, Saturation = -0.1, TintColor = rgb(255, 228, 195) }, bloom = { Intensity = 0.3, Size = 24, Threshold = 1.6 } },
+		{ name = "Cold Film", swatch = { rgb(216, 235, 255), rgb(90, 100, 120) }, cc = { Brightness = -0.02, Contrast = 0.17, Saturation = -0.13, TintColor = rgb(216, 235, 255) }, bloom = { Intensity = 0.24, Size = 20, Threshold = 1.8 } },
+		{ name = "Golden", swatch = { rgb(255, 224, 169), rgb(90, 100, 120) }, cc = { Brightness = 0.02, Contrast = 0.13, Saturation = 0.16, TintColor = rgb(255, 224, 169) }, bloom = { Intensity = 0.45, Size = 28, Threshold = 1.3 }, rays = { Intensity = 0.09, Spread = 0.8 } },
+		{ name = "Moody", swatch = { rgb(222, 230, 225), rgb(90, 100, 120) }, cc = { Brightness = -0.09, Contrast = 0.23, Saturation = -0.26, TintColor = rgb(222, 230, 225) } },
+		{ name = "Pastel", swatch = { rgb(255, 239, 250), rgb(90, 100, 120) }, cc = { Brightness = 0.06, Contrast = -0.15, Saturation = -0.12, TintColor = rgb(255, 239, 250) }, bloom = { Intensity = 0.18, Size = 26, Threshold = 1.8 } },
+		{ name = "Anime", swatch = { rgb(255, 249, 239), rgb(90, 100, 120) }, cc = { Brightness = 0.025, Contrast = 0.11, Saturation = 0.3, TintColor = rgb(255, 249, 239) }, bloom = { Intensity = 0.3, Size = 24, Threshold = 1.5 }, rays = { Intensity = 0.055, Spread = 0.65 } },
+		{ name = "Cyberpunk", swatch = { rgb(239, 209, 255), rgb(90, 100, 120) }, cc = { Brightness = -0.025, Contrast = 0.24, Saturation = 0.38, TintColor = rgb(239, 209, 255) }, bloom = { Intensity = 1, Size = 38, Threshold = 1 } },
+		{ name = "Horror", swatch = { rgb(218, 232, 213), rgb(90, 100, 120) }, cc = { Brightness = -0.13, Contrast = 0.28, Saturation = -0.55, TintColor = rgb(218, 232, 213) } },
+		{ name = "Vintage 90s", swatch = { rgb(255, 226, 185), rgb(90, 100, 120) }, cc = { Brightness = 0.015, Contrast = 0.075, Saturation = -0.31, TintColor = rgb(255, 226, 185) }, bloom = { Intensity = 0.18, Size = 20, Threshold = 1.9 } },
+		{ name = "Monochrome", swatch = { rgb(255, 255, 255), rgb(90, 100, 120) }, cc = { Brightness = 0, Contrast = 0.18, Saturation = -1, TintColor = rgb(255, 255, 255) } },
+		{ name = "Crystal Clear", swatch = { rgb(241, 252, 255), rgb(90, 100, 120) }, cc = { Brightness = 0.015, Contrast = 0.16, Saturation = 0.06, TintColor = rgb(241, 252, 255) } },
+		{ name = "Minimal", swatch = { rgb(255, 255, 255), rgb(90, 100, 120) }, cc = { Brightness = 0, Contrast = 0.055, Saturation = 0.025, TintColor = rgb(255, 255, 255) } },
 	}
+	for minute=0,1439 do
+		TIMES[#TIMES+1]={name=string.format("%02d:%02d",math.floor(minute/60),minute%60),v=minute/60}
+	end
 	Ext.TIMES, Ext.SKIES, Ext.SHADERS = TIMES, SKIES, SHADERS
 
 	local function idxFmt(tbl)
@@ -4466,90 +4500,318 @@ Ext.run(function()
 		end
 	end
 
-	-- céu: tira o céu/atmosfera do jogo e coloca um estilo próprio
-	local SKY = { moved = {}, atmo = nil }
+	-- HF20 Visual Studio: own effects, deterministic manual overrides, no frame loop.
+	local SKY = { moved = {}, current = nil }
 	local function skyOff()
-		if SKY.atmo then
-			SKY.atmo:Destroy()
-			SKY.atmo = nil
+		local failed=0
+		if SKY.current then
+			local ok=pcall(function() SKY.current:Destroy() end)
+			if ok then SKY.current=nil else return false,1 end
 		end
-		for inst, parent in pairs(SKY.moved) do
-			pcall(function()
-				inst.Parent = parent
-			end)
+		for inst,parent in pairs(SKY.moved) do
+			local ok=pcall(function() if inst.Parent==nil then inst.Parent=parent end end)
+			if ok then SKY.moved[inst]=nil else failed=failed+1 end
 		end
-		table.clear(SKY.moved)
+		return failed==0, failed
 	end
 	local function skyOn()
-		skyOff()
-		for _, d in ipairs(Lighting:GetChildren()) do
-			if (d:IsA("Sky") or d:IsA("Atmosphere")) and not d:GetAttribute("SillyFx") then
-				SKY.moved[d] = d.Parent
-				d.Parent = nil
+		local style=SKIES[Ext.sky]
+		if not style then return false,"Céu inválido" end
+		local sky
+		local ok,err=pcall(function()
+			sky=Instance.new("Sky")
+			for k,v in pairs(style.faces) do sky[k]=v end
+			if style.sun then sky.SunAngularSize=style.sun end
+			if style.noBodies then sky.CelestialBodiesShown=false; sky.StarCount=3000 end
+			sky.Name="SillyStudioSky"; sky:SetAttribute("SillyFx",true)
+		end)
+		if not ok then if sky then sky:Destroy() end;return false,tostring(err) end
+		local previous=SKY.current
+		local displaced={}
+		ok,err=pcall(function()
+			for _,d in ipairs(Lighting:GetChildren()) do
+				if d:IsA("Sky") and d~=previous and not d:GetAttribute("SillyFx") then
+					displaced[d]=d.Parent; d.Parent=nil
+				end
 			end
+			if previous then previous.Parent=nil end
+			sky.Parent=Lighting
+		end)
+		if not ok then
+			pcall(function() sky:Destroy() end)
+			for inst,parent in pairs(displaced) do local restored=pcall(function() inst.Parent=parent end);if not restored then SKY.moved[inst]=parent end end
+			if previous then pcall(function() previous.Parent=Lighting end) end
+			return false,tostring(err)
 		end
-		local style = SKIES[Ext.sky]
-		if style then
-			local sky = Instance.new("Sky")
-			for k, v in pairs(style.faces) do
-				sky[k] = v
-			end
-			if style.sun then
-				sky.SunAngularSize = style.sun
-			end
-			if style.noBodies then
-				sky.CelestialBodiesShown = false
-				sky.StarCount = 3000
-			end
-			sky:SetAttribute("SillyFx", true)
-			sky.Parent = Lighting
-			SKY.atmo = sky
-		end
+		for inst,parent in pairs(displaced) do SKY.moved[inst]=parent end
+		SKY.current=sky
+		if previous then pcall(function() previous:Destroy() end) end
 		return true
 	end
-
-	-- "shaders": efeitos de pós-processamento próprios
-	local SH = { fx = {} }
-	function Ext.makeShader(style, store)
-		local function add(class, props)
-			local ok, e = pcall(function()
-				local x = Instance.new(class)
-				for k, v in pairs(props) do
-					x[k] = v
-				end
-				x:SetAttribute("SillyFx", true)
-				x.Parent = Lighting
-				return x
-			end)
-			if ok then
-				table.insert(store, e)
+	-- Schema: defaults only fill missing fields; the selected preset supplies the rest.
+	local groups={
+		cc={class="ColorCorrectionEffect",cat="CORREÇÃO DE CORES",defaults={Brightness=0,Contrast=0,Saturation=0,TintColor=rgb(255,255,255)}},
+		bloom={class="BloomEffect",cat="BLOOM",defaults={Intensity=0.4,Size=24,Threshold=1.5}},
+		rays={class="SunRaysEffect",cat="RAIOS SOLARES",defaults={Intensity=0.08,Spread=0.6}},
+		dof={class="DepthOfFieldEffect",cat="PROFUNDIDADE DE CAMPO",defaults={NearIntensity=0,FarIntensity=0.2,FocusDistance=60,InFocusRadius=45}},
+		blur={class="BlurEffect",cat="DESFOQUE",defaults={Size=4}},
+		atmo={class="Atmosphere",cat="ATMOSFERA",singleton=true,defaults={Density=0.3,Haze=0,Glare=0,Offset=0,Color=rgb(199,199,199),Decay=rgb(106,112,125)}},
+		cloud={class="Clouds",cat="NUVENS",singleton=true,defaults={Cover=0.4,Density=0.5,Color=rgb(255,255,255)}},
+	}
+	local order={"cc","bloom","rays","dof","blur","atmo","cloud"}
+	local nodes,displaced,specs,singletonBase={},{},{},{}
+	local tones={rgb(255,255,255),rgb(255,221,185),rgb(255,195,223),rgb(210,194,255),rgb(185,220,255),rgb(190,240,210),rgb(255,239,174)}
+	local toneNames={"Neutro","Quente","Rosa","Lilás","Azul","Verde","Dourado"}
+	local function range(lo,hi,step)
+		local a={};for i=0,math.floor((hi-lo)/step+0.5) do a[#a+1]=math.floor((lo+i*step)*1000+0.5)/1000 end;return a
+	end
+	local function param(group,key,id,title,lo,hi,step,initial,fmt,convert)
+		local opt={id="studio_"..id,cat=groups[group].cat,title=title,desc="Ligado substitui este parâmetro; desligado volta ao estilo selecionado.",choices=type(lo)=="table" and lo or range(lo,hi,step),fmt=fmt or function(v) return tostring(v) end,group=group,key=key,convert=convert}
+		opt.choiceIndex=table.find(opt.choices,initial) or 1
+		if type(lo)=="number" then opt.studioSlider={min=lo,max=hi,step=step} end
+		specs[#specs+1]=opt
+		return opt
+	end
+	local function pct(v) return math.floor(v*100+0.5).."%" end
+	local function tone(group,key,id,title,initial)
+		param(group,key,id,title,{1,2,3,4,5,6,7},nil,nil,initial or 1,function(v) return toneNames[v] end,function(v) return tones[v] end)
+	end
+	param("cc","Brightness","brightness","Brilho da imagem",-1,1,.05,0,pct)
+	param("cc","Contrast","contrast","Contraste",-1,1,.05,0,pct)
+	param("cc","Saturation","saturation","Saturação",-1,1,.05,0,pct)
+	tone("cc","TintColor","tint","Tonalidade")
+	param("bloom","Intensity","bloom_intensity","Intensidade do bloom",0,2,.05,.4,pct)
+	param("bloom","Size","bloom_size","Tamanho do bloom",0,56,2,24)
+	param("bloom","Threshold","bloom_threshold","Limiar do bloom",0,3,.1,1.5)
+	param("rays","Intensity","ray_intensity","Intensidade dos raios",0,1,.05,.1,pct)
+	param("rays","Spread","ray_spread","Dispersão dos raios",0,1,.05,.6,pct)
+	param("dof","NearIntensity","near_blur","Desfoque próximo",0,1,.05,0,pct)
+	param("dof","FarIntensity","far_blur","Desfoque distante",0,1,.05,.2,pct)
+	param("dof","FocusDistance","focus","Distância focal",0,250,5,60)
+	param("dof","InFocusRadius","focus_radius","Área em foco",0,250,5,45)
+	param("blur","Size","blur","Desfoque da tela",0,56,2,4)
+	param("atmo","Density","density","Densidade do ar",0,1,.05,.3,pct)
+	param("atmo","Haze","haze","Névoa atmosférica",0,10,.25,0)
+	param("atmo","Glare","glare","Ofuscamento",0,10,.25,0)
+	param("atmo","Offset","offset","Deslocamento",-1,1,.05,0)
+	tone("atmo","Color","atmo_color","Cor da atmosfera")
+	tone("atmo","Decay","atmo_decay","Cor da dispersão")
+	param("cloud","Cover","cloud_cover","Cobertura de nuvens",0,1,.05,.4,pct)
+	param("cloud","Density","cloud_density","Densidade das nuvens",0,1,.05,.5,pct)
+	tone("cloud","Color","cloud_color","Cor das nuvens")
+	local function release(group)
+		local inst=nodes[group]
+		if inst then local ok=pcall(function() inst:Destroy() end);if not ok then return false,"Falha ao remover efeito" end;nodes[group]=nil end
+		local moved=displaced[group]
+		if moved then
+			local failed=false
+			for obj,parent in pairs(moved) do
+				local ok=pcall(function() if obj.Parent==nil then obj.Parent=parent end end)
+				if ok then moved[obj]=nil else failed=true end
+			end
+			if failed then return false,"Restauração de ambiente pendente" end
+			displaced[group]=nil
+		end
+		singletonBase[group]=nil
+		return true
+	end
+	local function compose(group,base,active)
+		local cfg=groups[group];local props=table.clone(cfg.defaults)
+		local needed=base~=nil
+		for k,v in pairs(base or {}) do props[k]=v end
+		for _,opt in ipairs(specs) do
+			if opt.group==group and active[opt.id] then
+				local v=opt.choices[opt.choiceIndex]; props[opt.key]=opt.convert and opt.convert(v) or v; needed=true
 			end
 		end
-		if style.cc then
-			add("ColorCorrectionEffect", style.cc)
+		return needed and props or nil
+	end
+	local function sync(group)
+		local cfg=groups[group]
+		local style=Active.vis_shader and SHADERS[Ext.shader] or nil
+		local props=not Destroyed and compose(group,style and style[group],Active) or nil
+		if not props then return release(group) end
+		local parent=group=="cloud" and Workspace.Terrain or Lighting
+		if cfg.singleton then
+			if not singletonBase[group] then
+				local base=table.clone(cfg.defaults)
+				local original=parent:FindFirstChildOfClass(cfg.class)
+				if original and not original:GetAttribute("SillyFx") then
+					for key in pairs(base) do local ok,v=pcall(function() return original[key] end);if ok then base[key]=v end end
+				end
+				singletonBase[group]=base
+			end
+			props=compose(group,singletonBase[group],Active)
 		end
-		if style.bloom then
-			add("BloomEffect", style.bloom)
+		local node=nodes[group]
+		if node and node.Parent~=parent then pcall(function() node:Destroy() end);nodes[group]=nil;node=nil end
+		local created=false;local previous={};local moved={}
+		local ok,err=pcall(function()
+			if not node then node=Instance.new(cfg.class);created=true;node.Name="SillyStudio_"..group;node:SetAttribute("SillyFx",true) end
+			for key,value in pairs(props) do
+				previous[key]=node[key];if not same(previous[key],value) then node[key]=value end
+				if not same(node[key],value) then error("Valor não confirmado: "..key) end
+			end
+			if created then
+				if cfg.singleton then
+					for _,obj in ipairs(parent:GetChildren()) do
+						if obj:IsA(cfg.class) and not obj:GetAttribute("SillyFx") then moved[obj]=obj.Parent;obj.Parent=nil end
+					end
+				end
+				node.Parent=parent
+			end
+		end)
+		if not ok then
+			if created and node then pcall(function() node:Destroy() end)
+			elseif node then for k,v in pairs(previous) do pcall(function() node[k]=v end) end end
+			for obj,p in pairs(moved) do
+				local restored=pcall(function() obj.Parent=p end)
+				if not restored then displaced[group]=displaced[group] or {};displaced[group][obj]=p end
+			end
+			return false,tostring(err)
 		end
-		if style.rays then
-			add("SunRaysEffect", style.rays)
-		end
-		if style.dof then
-			add("DepthOfFieldEffect", style.dof)
+		nodes[group]=node
+		if next(moved) then displaced[group]=displaced[group] or {};for obj,p in pairs(moved) do displaced[group][obj]=p end end
+		return true
+	end
+	-- Kept for the independent screenshot helper; no shared state or external code.
+	function Ext.makeShader(style,store)
+		for _,group in ipairs(order) do
+			if style[group] and not groups[group].singleton then
+				local node
+				local ok=pcall(function()
+					node=Instance.new(groups[group].class)
+					for k,v in pairs(style[group]) do node[k]=v end
+					node:SetAttribute("SillyFx",true);node.Parent=Lighting
+				end)
+				if ok then store[#store+1]=node elseif node then pcall(function() node:Destroy() end) end
+			end
 		end
 	end
-	local function shaderOff()
-		for _, e in ipairs(SH.fx) do
-			pcall(function()
-				e:Destroy()
-			end)
+	local function shaderSync()
+		local failures={}
+		for _,g in ipairs(order) do
+			if not groups[g].singleton then local ok,err=sync(g);if not ok then failures[#failures+1]=g..": "..tostring(err) end end
 		end
-		table.clear(SH.fx)
+		return #failures==0, table.concat(failures,"; ")
 	end
-	local function shaderOn()
-		shaderOff()
-		Ext.makeShader(SHADERS[Ext.shader], SH.fx)
-		return #SH.fx > 0
+	local function shaderOn() return shaderSync() end
+	local function shaderOff() return shaderSync() end
+	for _,opt in ipairs(specs) do
+		local group=opt.group
+		opt.custom={on=function() return sync(group) end,off=function() return sync(group) end}
+		opt.lastStudioChoice=opt.choiceIndex
+		opt.onChoice=function()
+			if Active[opt.id] then
+				local ok,why=sync(group);G.Stat[opt.id].ok=ok;G.Stat[opt.id].err=why
+				if not ok then opt.choiceIndex=opt.lastStudioChoice;sync(group);if opt.stepper then opt.stepper.Set(opt.choiceIndex,true) end end
+			end
+			opt.lastStudioChoice=opt.choiceIndex
+			if Hooks.changed then Hooks.changed() end
+		end
+	end
+	local function native(id,cat,title,desc,target,key,choices,initial,fmt,convert)
+		local opt={id="studio_"..id,cat=cat,title=title,desc=desc,choices=choices,choiceIndex=table.find(choices,initial) or 1,fmt=fmt or tostring}
+		opt.targets={{target,function() local v=opt.choices[opt.choiceIndex];return {[key]=convert and convert(v) or v} end}}
+		opt.onChoice=function() Hooks.reapply(opt) end
+		if not convert and #choices>2 then opt.studioSlider={min=choices[1],max=choices[#choices],step=choices[2]-choices[1]} end
+		specs[#specs+1]=opt
+	end
+	-- Non-overlapping properties only: performance controls keep their own ownership.
+	native("shadow_soft","ILUMINAÇÃO","Suavidade das sombras","Não liga nem desliga sombras globais.",lightingT,"ShadowSoftness",range(0,1,.05),.5,pct)
+	native("diffuse","ILUMINAÇÃO","Luz ambiental difusa","Intensidade da iluminação indireta.",lightingT,"EnvironmentDiffuseScale",range(0,1,.05),.5,pct)
+	native("light_top","ILUMINAÇÃO","Cor da luz superior","Tonalidade da iluminação superior.",lightingT,"ColorShift_Top",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	native("light_bottom","ILUMINAÇÃO","Cor da luz inferior","Tonalidade da iluminação inferior.",lightingT,"ColorShift_Bottom",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	native("fog_color","ILUMINAÇÃO","Cor da neblina","Usada em jogos com neblina clássica.",lightingT,"FogColor",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	native("water_color","ÁGUA","Cor da água","Somente água do Terrain.",function()return Workspace.Terrain end,"WaterColor",{1,2,3,4,5,6,7},5,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	native("water_alpha","ÁGUA","Transparência da água","Somente água do Terrain.",function()return Workspace.Terrain end,"WaterTransparency",range(0,1,.05),.3,pct)
+	local lightingOriginal,lightingRequests,lightingWatches={},{},{}
+	local lightingWriting=false
+	local fullbrightValue=2
+	local lightingOptions={}
+	local function lightingSync()
+		local desired={}
+		if not Destroyed and Active.vis_fullbright then
+			local tone=math.clamp(math.floor(178*fullbrightValue/2+0.5),0,255)
+			desired={Brightness=fullbrightValue,Ambient=rgb(tone,tone,tone),OutdoorAmbient=rgb(tone,tone,tone),ExposureCompensation=0}
+		end
+		if not Destroyed then
+			for _,opt in ipairs(lightingOptions) do
+				if Active[opt.id] then local v=opt.choices[opt.choiceIndex];desired[opt.key]=opt.convert and opt.convert(v) or v end
+			end
+		end
+		local keys={};for k in pairs(desired) do keys[k]=true end;for k in pairs(lightingOriginal) do keys[k]=true end
+		local failures={}
+		for key in pairs(keys) do
+			local wanted=desired[key]
+			local ok,cur=pcall(function() return Lighting[key] end)
+			if not ok then failures[#failures+1]=key
+			else
+				if wanted~=nil and lightingOriginal[key]==nil then lightingOriginal[key]=cur end
+				lightingRequests[key]=wanted
+				local target=wanted~=nil and wanted or lightingOriginal[key]
+				lightingWriting=true
+				local applied=pcall(function() if not same(cur,target) then Lighting[key]=target end end)
+				lightingWriting=false
+				local readable,actual=pcall(function() return Lighting[key] end)
+				if not applied or not readable or not same(actual,target) then failures[#failures+1]=key
+				elseif wanted==nil then
+					lightingOriginal[key]=nil;local conn=lightingWatches[key];if conn then conn:Disconnect();lightingWatches[key]=nil end
+				elseif not lightingWatches[key] then
+					local property=key
+					lightingWatches[key]=Lighting:GetPropertyChangedSignal(property):Connect(function()
+						local v=lightingRequests[property];if Destroyed or lightingWriting or v==nil then return end
+						local read,observed=pcall(function() return Lighting[property] end)
+						if not read or same(observed,v) then return end
+						lightingOriginal[property]=observed
+						lightingWriting=true;pcall(function() Lighting[property]=v end);lightingWriting=false
+					end)
+				end
+			end
+		end
+		return #failures==0, table.concat(failures,", ")
+	end
+	local function lightParam(id,title,key,choices,initial,fmt,convert)
+		local opt={id="studio_"..id,cat="ILUMINAÇÃO",title=title,desc="Ajuste independente; tem prioridade sobre Fullbright nesta propriedade.",key=key,choices=choices,choiceIndex=table.find(choices,initial) or 1,fmt=fmt or tostring,convert=convert}
+		opt.custom={on=lightingSync,off=lightingSync}
+		opt.lastStudioChoice=opt.choiceIndex
+		opt.onChoice=function()
+			if Active[opt.id] then
+				local ok,why=lightingSync();G.Stat[opt.id].ok=ok;G.Stat[opt.id].err=why
+				if not ok then opt.choiceIndex=opt.lastStudioChoice;lightingSync();if opt.stepper then opt.stepper.Set(opt.choiceIndex,true) end end
+			end
+			opt.lastStudioChoice=opt.choiceIndex
+		end
+		if not convert then opt.studioSlider={min=choices[1],max=choices[#choices],step=choices[2]-choices[1]} end
+		lightingOptions[#lightingOptions+1]=opt;specs[#specs+1]=opt
+	end
+	lightParam("global_brightness","Brilho global","Brightness",range(0,10,.25),2)
+	lightParam("exposure","Exposição","ExposureCompensation",range(-3,3,.1),0)
+	lightParam("ambient","Cor ambiente interna","Ambient",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	lightParam("outdoor","Cor ambiente externa","OutdoorAmbient",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
+	-- Build contiguous groups while preserving declaration order.
+	local grouped,seenCats={},{};for _,opt in ipairs(specs) do if not seenCats[opt.cat] then seenCats[opt.cat]=true;for _,item in ipairs(specs) do if item.cat==opt.cat then grouped[#grouped+1]=item end end end end
+	Ext.studioSpecs=grouped
+	Ext.studioCompose=compose
+	Ext.studioRelease=function()
+		for _,group in ipairs(order) do release(group) end
+		skyOff();lightingSync()
+		for k,conn in pairs(lightingWatches) do conn:Disconnect();lightingWatches[k]=nil end
+	end
+	local function indexChoices(list) local a={};for i=1,#list do a[i]=i end;return a end
+	local function shaderChanged(v)
+		local previous=Ext.shader;Ext.shader=v
+		if Active.vis_shader then
+			local ok,why=shaderSync();G.Stat.vis_shader.ok=ok;G.Stat.vis_shader.err=why
+			if not ok then Ext.shader=previous;shaderSync();local opt=G.ById.vis_shader;opt.choiceIndex=previous;if opt.stepper then opt.stepper.Set(previous,true) end end
+		end
+	end
+	local function skyChanged(v)
+		local prev=Ext.sky;Ext.sky=v
+		if Active.vis_sky then
+			local ok,why=skyOn();G.Stat.vis_sky.ok=ok;G.Stat.vis_sky.err=why
+			if not ok then Ext.sky=prev;local opt=G.ById.vis_sky;opt.choiceIndex=prev;if opt.stepper then opt.stepper.Set(prev,true) end end
+		end
 	end
 
 	-- FOV: reaplica se o jogo mudar, e acompanha troca de câmera
@@ -5983,7 +6245,7 @@ Ext.run(function()
 	G.VISUAL_OPTIONS = {
 		{ id = "vis_time", cat = "AMBIENTE", title = "Horário do dia",
 		  desc = "Troca o horário só para você",
-		  choices = { 1, 2, 3, 4, 5 }, choiceIndex = 2, fmt = idxFmt(TIMES),
+		  choices = indexChoices(TIMES), choiceIndex = 2, fmt = idxFmt(TIMES),
 		  onChoice = function(v)
 			  Ext.time = v
 			  Hooks.reapply(G.ById.vis_time)
@@ -5992,32 +6254,19 @@ Ext.run(function()
 			  return { ClockTime = TIMES[Ext.time].v }
 		  end } } },
 		{ id = "vis_fullbright", cat = "AMBIENTE", title = "Fullbright",
-		  desc = "Tudo iluminado, sem cantos escuros",
-		  targets = { { lightingT, {
-			  Brightness = 2,
-			  Ambient = rgb(178, 178, 178),
-			  OutdoorAmbient = rgb(178, 178, 178),
-			  ExposureCompensation = 0,
-		  } } } },
+		  desc = "Iluminação geral ajustável; controles individuais têm prioridade.",
+		  choices=range(0,6,.25),choiceIndex=9,fmt=tostring,studioSlider={min=0,max=6,step=.25},
+		  onChoice=function(v) fullbrightValue=v;if Active.vis_fullbright then local ok,why=lightingSync();G.Stat.vis_fullbright.ok=ok;G.Stat.vis_fullbright.err=why end end,
+		  custom={on=lightingSync,off=lightingSync} },
 		{ id = "vis_sky", cat = "AMBIENTE", title = "Trocar o céu",
-		  desc = "Tira o céu do jogo e aplica um estilo",
-		  choices = { 1, 2, 3, 4, 5 }, choiceIndex = 2, fmt = idxFmt(SKIES),
-		  onChoice = function(v)
-			  Ext.sky = v
-			  if Active.vis_sky then
-				  skyOn()
-			  end
-		  end,
+		  desc = "20 céus · teste as seis texturas dos novos estilos antes de usar",
+		  choices = indexChoices(SKIES), choiceIndex = 2, fmt = idxFmt(SKIES),
+		  onChoice = skyChanged,
 		  custom = { on = skyOn, off = skyOff } },
 		{ id = "vis_shader", cat = "AMBIENTE", title = "Shaders",
 		  desc = "Cor, brilho e raios de sol mais bonitos (pesa no FPS)",
-		  choices = { 1, 2, 3, 4, 5 }, choiceIndex = 1, fmt = idxFmt(SHADERS),
-		  onChoice = function(v)
-			  Ext.shader = v
-			  if Active.vis_shader then
-				  shaderOn()
-			  end
-		  end,
+		  choices = indexChoices(SHADERS), choiceIndex = 1, fmt = idxFmt(SHADERS),
+		  onChoice = shaderChanged,
 		  custom = { on = shaderOn, off = shaderOff } },
 
 		{ id = "vis_fov", cat = "CÂMERA", title = "Campo de visão (FOV)",
@@ -6081,6 +6330,7 @@ Ext.run(function()
 			G.VISUAL_OPTIONS[#G.VISUAL_OPTIONS+1]={id=item.id,cat="SKIN",title=item.name,desc=item.desc,custom=Ext.catalogOption(item)}
 		end
 	end
+	for _,opt in ipairs(Ext.studioSpecs) do G.VISUAL_OPTIONS[#G.VISUAL_OPTIONS+1]=opt end
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
 		register(opt)
 	end
@@ -6689,6 +6939,8 @@ Ext.FF.localRestore = {}
 for _, opt in ipairs(OPTIONS) do
     if opt.targets or opt.classes then Ext.FF.localRestore[opt.id]=true end
 end
+for _,opt in ipairs(Ext.studioSpecs or {}) do if opt.targets then Ext.FF.localRestore[opt.id]=true end end
+Ext.FF.localRestore.vis_time=true
 Ext.FF.networkRestoreIds={anim_others=true,far_anim=true,far_chars=true,far_fx=true,perf_battery=true,perf_background_cap=true}
 for _,spec in ipairs(Ext.performanceDistanceSpecs or {}) do Ext.FF.networkRestoreIds[spec.controlId or spec.id]=true end
 function Ext.FF.readLocal(inst, prop)
@@ -7130,6 +7382,7 @@ G.releaseSystems = function(clean)
 	if G.ById.tech_compat then clean(G.ById.tech_compat.custom.off) end
 	for id in pairs(Ext.FF.networkRestoreIds) do if G.ById[id] and (G.Stat[id].restoreFailed or 0)>0 then clean(G.ById[id].custom.off) end end
     if Fps.original~=nil or Ext.FF.expSessions.fps then clean(Fps.apply,Active) end
+	clean(Ext.studioRelease)
 	clean(Audio.shutdown)
 	clean(Ext.clearCatalogCache)
 	if G.BlackGui then clean(G.BlackGui.Destroy, G.BlackGui) end
@@ -7202,8 +7455,11 @@ local function setOptions(map)
 						warn("[Silly Hub] " .. tostring(opt.id) .. ": " .. s.err)
 						Ext.errLog = Ext.errLog or {}
 						Ext.errLog[opt.id] = s.err
-						if opt.ffFlags or id=="tech_compat" or id:sub(1,5)=="perf_" then
+						if opt.ffFlags or id=="tech_compat" or id:sub(1,5)=="perf_" or id:sub(1,7)=="studio_" or id=="vis_sky" or id=="vis_shader" or id=="vis_fullbright" then
                             Active[id]=false
+                            if id:sub(1,7)=="studio_" or id=="vis_shader" or id=="vis_sky" or id=="vis_fullbright" then
+                                local offOK,offResult=pcall(opt.custom.off);if not offOK or offResult==false then s.restoreFailed=1 end
+                            end
                             if id=="perf_battery" or id=="perf_background_cap" then
                                 local offOK,offResult=pcall(opt.custom.off)
                                 if not offOK or offResult==false then s.restoreFailed=1 end
@@ -7218,7 +7474,7 @@ local function setOptions(map)
 				restore(opt, opt.cat == "CÂMERA" or opt.targets ~= nil and Ext.FF.localRestore[id])
 				if opt.custom then
 					local okOff,resOff,whyOff=pcall(opt.custom.off)
-					if opt.ffFlags or id=="tech_compat" or Ext.FF.networkRestoreIds[id] then
+					if opt.ffFlags or id=="tech_compat" or Ext.FF.networkRestoreIds[id] or id:sub(1,7)=="studio_" or id=="vis_shader" or id=="vis_sky" or id=="vis_fullbright" then
 						if not okOff or resOff==false then s.restoreFailed=tonumber(whyOff) or 1; s.err=tostring(whyOff or resOff)
 						else s.restoreFailed=nil end
 					end
@@ -7227,7 +7483,7 @@ local function setOptions(map)
 		elseif opt and v==false then
 			if opt.ffFlags and Ext.FF.expSessions[id] then Ext.FF.expReset(id) end
 			if Ext.FF.localRestore[id] and next(G.Saved[id]) then restore(opt,opt.targets~=nil) end
-			if id=="tech_compat" or (Ext.FF.networkRestoreIds[id] and (G.Stat[id].restoreFailed or 0)>0) then
+			if id=="tech_compat" or ((Ext.FF.networkRestoreIds[id] or id:sub(1,7)=="studio_" or id=="vis_shader" or id=="vis_sky" or id=="vis_fullbright") and opt.custom and (G.Stat[id].restoreFailed or 0)>0) then
 				local ok,res,why=pcall(opt.custom.off); if ok and res~=false then G.Stat[id].restoreFailed=nil else G.Stat[id].restoreFailed=tonumber(why) or 1 end
 			end
 		end
@@ -7438,7 +7694,7 @@ local function statusOf(id)
 		if s and (s.restoreFailed or 0) > 0 then
 			return "Restauração pendente: " .. s.restoreFailed .. " · reinicie se persistir", "warn"
 		end
-        if (id=="tech_compat" or id:sub(1,5)=="perf_") and s and s.ok==false then return s.err or "Alteração não confirmada", "warn" end
+        if (id=="tech_compat" or id:sub(1,5)=="perf_" or id:sub(1,7)=="studio_" or id=="vis_sky" or id=="vis_shader" or id=="vis_fullbright") and s and s.ok==false then return s.err or "Alteração não confirmada", "warn" end
 		return T("Desligado"), "off"
 	end
 	if opt.custom then
@@ -14884,16 +15140,22 @@ Ext.run(function()
 		{ C.Peach, C.Blush }, { rgb(150, 196, 236), rgb(220, 236, 250) }, { C.Gold, C.Peach },
 		{ C.Salmon, rgb(120, 90, 140) }, { rgb(24, 26, 44), rgb(60, 54, 90) },
 	}
+	local previewKey
 	local function paintPreview()
+		local key=table.concat({tostring(Active.vis_time),tostring(Ext.time),tostring(Active.vis_sky),tostring(Ext.sky),tostring(Active.vis_shader),tostring(Ext.shader),tostring(Active.vis_fullbright)},":")
+		if previewKey==key then return end;previewKey=key
 		local t = Active.vis_time and Ext.time or 2
-		local cols = SKYCOL[t]
+		local hour=Ext.TIMES[t] and Ext.TIMES[t].v or 13
+		local band=hour<5 and 5 or hour<10 and 1 or hour<15 and 2 or hour<17.5 and 3 or hour<19.5 and 4 or 5
+		local cols = SKYCOL[band]
 		local top, bottom = cols[1], cols[2]
 		if Active.vis_sky then
 			local SKYPREV = {
 				{ rgb(120, 170, 230), rgb(210, 228, 245) }, { C.Salmon, C.Gold }, { rgb(90, 190, 220), rgb(200, 240, 235) },
 				{ rgb(80, 150, 230), rgb(200, 225, 250) }, { rgb(20, 16, 40), rgb(90, 50, 110) },
 			}
-			top, bottom = SKYPREV[Ext.sky][1], SKYPREV[Ext.sky][2]
+			local skyColors=SKYPREV[Ext.sky]
+			if skyColors then top,bottom=skyColors[1],skyColors[2] end
 		end
 		if Active.vis_shader then
 			local sw = Ext.SHADERS[Ext.shader].swatch
@@ -14901,9 +15163,9 @@ Ext.run(function()
 			bottom = bottom:Lerp(sw[2], 0.3)
 		end
 		previewGrad.Color = ColorSequence.new(top, bottom)
-		local x = ({ 0.2, 0.5, 0.7, 0.85, 0.5 })[t]
-		local y = ({ 40, 24, 38, 56, 30 })[t]
-		tween(sun, 0.6, { Position = UDim2.new(x, 0, 0, y), BackgroundColor3 = t == 5 and C.Apricot or C.Butter })
+		local x = ({ 0.2, 0.5, 0.7, 0.85, 0.5 })[band]
+		local y = ({ 40, 24, 38, 56, 30 })[band]
+		tween(sun, 0.6, { Position = UDim2.new(x, 0, 0, y), BackgroundColor3 = band == 5 and C.Apricot or C.Butter })
 		local parts = {}
 		parts[#parts + 1] = Active.vis_time and T(Ext.TIMES[Ext.time].name) or T("Horário do jogo")
 		if Active.vis_sky then
@@ -14915,10 +15177,81 @@ Ext.run(function()
 		if Active.vis_fullbright then
 			parts[#parts + 1] = "Fullbright"
 		end
-		previewL.Text = table.concat(parts, "  ·  ")
+		previewL.Text = "Amostra de cores · "..table.concat(parts, "  ·  ")
 	end
 	G.addRefresh("visual", paintPreview)
 
+	local LEGACY_LOOK = { G.ById.vis_time, G.ById.vis_fullbright, G.ById.vis_sky, G.ById.vis_shader }
+	local LOOK=table.clone(LEGACY_LOOK)
+	for _,opt in ipairs(Ext.studioSpecs) do LOOK[#LOOK+1]=opt end
+	local undo,redo={},{}
+	local compareCap,lastEdit,lastStamp=nil,nil,0
+	Ext.cancelStudioComparison=function() compareCap=nil;Ext.studioCompareCap=nil end
+	local function remember(key)
+		local now=os.clock()
+		if not key or key~=lastEdit or now-lastStamp>.45 then
+			undo[#undo+1]=Ext.captureList(LOOK);if #undo>24 then table.remove(undo,1) end
+		end
+		lastEdit,lastStamp=key,now;table.clear(redo);compareCap=nil;Ext.studioCompareCap=nil
+	end
+	local function applyVisual(cap)
+		Ext.applyList(LOOK,cap)
+		local failures=0
+		for _,id in ipairs(cap.on or {}) do local st=G.Stat[id];if not Active[id] or (st and (st.ok==false or st.failed>0)) then failures=failures+1 end end
+		for _,opt in ipairs(LOOK) do local st=G.Stat[opt.id];if st and (st.restoreFailed or 0)>0 then failures=failures+1 end end
+		if failures>0 then toast("Visual parcial · "..failures.." ajustes sem confirmação",C.Warn) else toast("Visual aplicado",A) end
+	end
+	local function restoreVisual()
+		remember();applyVisual({on={},choices={}})
+	end
+	local function undoVisual()
+		if #undo==0 then toast("Nenhuma alteração para desfazer",C.Sub);return end
+		redo[#redo+1]=Ext.captureList(LOOK);compareCap=nil;Ext.studioCompareCap=nil;lastEdit=nil;applyVisual(table.remove(undo))
+	end
+	local function redoVisual()
+		if #redo==0 then toast("Nenhuma alteração para refazer",C.Sub);return end
+		undo[#undo+1]=Ext.captureList(LOOK);compareCap=nil;Ext.studioCompareCap=nil;lastEdit=nil;applyVisual(table.remove(redo))
+	end
+	local function compareVisual()
+		lastEdit=nil
+		if compareCap then local cap=compareCap;compareCap=nil;Ext.studioCompareCap=nil;applyVisual(cap)
+		else compareCap=Ext.captureList(LOOK);Ext.studioCompareCap=compareCap;Ext.applyList(LOOK,{on={},choices={}});toast("Antes · visual do jogo; toque de novo para voltar",A) end
+	end
+	local actionRow=make("Frame",{LayoutOrder=nextOrder(),Size=UDim2.new(1,0,0,Env.touch and 92 or 80),BackgroundTransparency=1,Parent=body})
+	for i,entry in ipairs({{"Antes / depois",compareVisual},{"Restaurar ambiente",restoreVisual},{"Desfazer",undoVisual},{"Refazer",redoVisual}}) do
+		local col=(i-1)%2;local row=math.floor((i-1)/2);local h=Env.touch and 42 or 36
+		Button(actionRow,{text=entry[1],style="ghost",accent=A,size=UDim2.new(.5,-4,0,h),position=UDim2.new(col*.5,col*4,0,row*(h+6)),textSize=12}).Activated:Connect(entry[2])
+	end
+	local function studioRow(opt)
+		local sc=opt.studioSlider
+		local isTime=opt.id=="vis_time"
+		if isTime then sc={min=0,max=1439,step=1} end
+		if sc then
+			local function valueAt(index) return isTime and math.floor(Ext.TIMES[index].v*60+.5) or opt.choices[index] end
+			local sliderCfg={label=isTime and "Hora do dia" or "Valor",min=sc.min,max=sc.max,step=sc.step,decimals=sc.step<1 and 3 or 0,value=valueAt(opt.choiceIndex),visibilityRoot=body,stableActiveColor=true,onChange=function(v)
+				local index=isTime and (math.floor(v+.5)+6) or table.find(opt.choices,math.floor(v*1000+.5)/1000)
+				if not index or index==opt.choiceIndex then return end
+				remember(opt.id);setChoice(opt,opt.choices[index]);if scheduleSave then scheduleSave() end
+			end}
+			local head=Env.touch and 86 or 80
+			local r=Ext.toggleCard(body,nextOrder(),{title=opt.title,desc=opt.desc,icon="sliders",accent=A,height=head+(Env.touch and 90 or 74),headHeight=head,scroller=body,slider=sliderCfg,onToggle=function(v) remember();setOptions({[opt.id]=v}) end})
+			local timeText
+			if isTime then timeText=text({Text="",Font=F.Bold,TextSize=13,TextColor3=A,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-85,0,0),Size=UDim2.fromOffset(85,20),Parent=r.slider.frame}) end
+			opt.stepper={Set=function(index)
+				local v=valueAt(index);r.slider.Set(v,true)
+				if timeText then timeText.Text=string.format("%02d:%02d",math.floor(v/60),v%60) end
+			end}
+			opt.stepper.Set(opt.choiceIndex,true)
+			G.registerRow(opt.id,r);r.Set(Active[opt.id]==true)
+		else
+			local r=optionRow(body,nextOrder(),opt,A,function(v) remember();setOptions({[opt.id]=v}) end)
+			-- Capture pre-edit state for selector changes without modifying shared Stepper.
+			if opt.choices and opt.stepper then
+				local original=opt.stepper.Set
+				opt.stepper.Set=function(index,silent) if not silent and index~=opt.stepper.index then remember(opt.id) end;return original(index,silent) end
+			end
+		end
+	end
 	local lastCat
 	for _, opt in ipairs(G.VISUAL_OPTIONS) do
 		if opt.cat == "CÂMERA" or opt.cat == "JOGADORES" or opt.cat == "SKIN" then
@@ -14929,16 +15262,19 @@ Ext.run(function()
 			if opt.cat ~= lastCat then
 				lastCat = opt.cat
 				Section(body, nextOrder(), opt.cat, A)
+				local cat=opt.cat
+				local tools=make("Frame",{LayoutOrder=nextOrder(),Size=UDim2.new(1,0,0,Env.touch and 38 or 32),BackgroundTransparency=1,Parent=body})
+				Button(tools,{text="Restaurar categoria",style="ghost",accent=A,size=UDim2.new(1,0,1,0),textSize=11}).Activated:Connect(function()
+					remember();local map={};for _,entry in ipairs(LOOK) do if entry.cat==cat then map[entry.id]=false end end
+					setOptions(map);toast("Ajustes da categoria desativados",C.Sub)
+				end)
 			end
-			optionRow(body, nextOrder(), opt, A, function(v)
-				setOptions({ [opt.id] = v })
-			end)
+			studioRow(opt)
 		end
 	end
 
 	-- galeria de visuais
 	Section(body, nextOrder(), "GALERIA", A)
-	local LOOK = { G.ById.vis_time, G.ById.vis_fullbright, G.ById.vis_sky, G.ById.vis_shader }
 	local BUILTIN = {
 		{ name = "Pôr do sol", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 4, vis_sky = 2, vis_shader = 1 } } },
 		{ name = "Noite neon", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 5, vis_sky = 5, vis_shader = 4 } } },
@@ -14946,7 +15282,20 @@ Ext.run(function()
 		{ name = "Dia limpo", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 2, vis_sky = 4, vis_shader = 2 } } },
 		{ name = "Cinema", cap = { on = { "vis_time", "vis_shader" }, choices = { vis_time = 3, vis_shader = 3 } } },
 	}
-	Ext.cinemaLook = { options = LOOK, cap = BUILTIN[5].cap }
+	local function newLook(name,time,sky,shader,extra)
+		local cap={on={"vis_time","vis_sky","vis_shader"},choices={vis_time=time,vis_sky=sky,vis_shader=shader}}
+		for id,value in pairs(extra or {}) do cap.on[#cap.on+1]=id;cap.choices[id]=value end
+		BUILTIN[#BUILTIN+1]={name=name,cap=cap}
+	end
+	newLook("Realistic Ultra",2,10,7,{studio_diffuse=.7,studio_shadow_soft=.4})
+	newLook("Golden Cinema",4,19,11,{studio_density=.25,studio_ray_intensity=.1})
+	newLook("Neon City",5,8,15,{studio_bloom_intensity=.9})
+	newLook("Anime World",2,13,14,{studio_cloud_cover=.35})
+	newLook("Dark Atmosphere",5,17,16,{studio_density=.4,studio_haze=2})
+	newLook("Dream World",1,9,8,{studio_bloom_intensity=.7,studio_atmo_color=3})
+	newLook("Nostalgia",4,2,17)
+	newLook("Lightweight HD",2,4,20)
+	Ext.cinemaLook = { options = LEGACY_LOOK, cap = BUILTIN[5].cap }
 	local galleryWrap = make("Frame", { LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, {
 		make("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 76), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
@@ -14959,7 +15308,8 @@ Ext.run(function()
 		local ch = look.cap.choices or {}
 		local t = ch.vis_time or 2
 		local swatch = make("Frame", { Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(52, 52), BackgroundColor3 = C.White, BorderSizePixel = 0, Parent = b }, { corner(12) })
-		local c1, c2 = SKYCOL[t][1], SKYCOL[t][2]
+		local cols=SKYCOL[t] or SKYCOL[2]
+		local c1,c2=cols[1],cols[2]
 		if ch.vis_shader and Ext.SHADERS[ch.vis_shader] then
 			c1 = c1:Lerp(Ext.SHADERS[ch.vis_shader].swatch[1], 0.35)
 		end
@@ -14967,9 +15317,8 @@ Ext.run(function()
 		text({ Text = custom and look.name or T(look.name), Font = F.Bold, TextSize = 14, Position = UDim2.fromOffset(76, 18), Size = UDim2.new(1, -112, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b })
 		text({ Text = custom and "Salvo por você" or "Visual pronto", TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(76, 38), Size = UDim2.new(1, -112, 0, 14), Parent = b })
 		b.Activated:Connect(function()
-			Ext.applyList(LOOK, look.cap)
+			remember();applyVisual(look.cap)
 			burst(b, UDim2.fromOffset(38, 38), 6, 30)
-			toast(T("Visual") .. " " .. (custom and look.name or T(look.name)) .. " " .. T("aplicado"), A)
 		end)
 		b.MouseEnter:Connect(function()
 			tween(bst, 0.2, { Color = A })
@@ -15019,7 +15368,7 @@ Ext.run(function()
 	end
 	Ext.rebuildGallery()
 
-	local saveRow = Row(body, nextOrder(), { title = "Salvar visual atual", desc = "Horário, céu, shader e fullbright", accent = A, rightWidth = 260, pressable = false })
+	local saveRow = Row(body, nextOrder(), { title = "Salvar visual atual", desc = "Salva também os ajustes individuais do Visual Studio", accent = A, rightWidth = 260, pressable = false })
 	local nameBox = make("TextBox", {
 		Text = "",
 		PlaceholderText = T("Nome do visual"),
@@ -15041,13 +15390,65 @@ Ext.run(function()
 		if name == "" then
 			name = T("Meu visual") .. " " .. (#Ext.Gallery + 1)
 		end
-		table.insert(Ext.Gallery, { name = string.sub(name, 1, 24), cap = Ext.captureList(LOOK) })
+		table.insert(Ext.Gallery, { name = string.sub(name, 1, 24), cap = compareCap or Ext.captureList(LOOK) })
 		nameBox.Text = ""
 		Ext.rebuildGallery()
 		scheduleSave()
 		toast(T("Visual salvo na galeria") .. ": " .. name, A)
 	end)
 
+	Section(body,nextOrder(),"FERRAMENTAS DO ESTÚDIO",A)
+	local skyCheck=Row(body,nextOrder(),{title="Testar texturas do céu",desc="Confere o carregamento das seis faces do céu selecionado. Não confirma o enquadramento.",accent=A,rightWidth=125,pressable=false,tall=true,status=true})
+	skyCheck.SetStatus("Não testado",C.Sub)
+	local checking=false
+	Button(skyCheck.frame,{text="Verificar",style="ghost",accent=A,size=UDim2.fromOffset(108,34),anchor=Vector2.new(1,.5),position=UDim2.new(1,-12,.5,0)}).Activated:Connect(function()
+		if checking then toast("Verificação em andamento",C.Sub);return end
+		local style=Ext.SKIES[Ext.sky];if not style then return end
+		checking=true;skyCheck.SetStatus("Verificando…",A);toast("Carregando texturas de "..style.name,A)
+		G.spawn(function()
+			local cp=game:GetService("ContentProvider");local passed,failed,unknown=0,0,0;local cache={}
+			for _,face in ipairs({"SkyboxBk","SkyboxDn","SkyboxFt","SkyboxLf","SkyboxRt","SkyboxUp"}) do
+				if Destroyed then checking=false;return end
+				local uri=style.faces[face];local status=cache[uri]
+				if not status then
+					local seen,good=false,false
+					local ok=pcall(function() cp:PreloadAsync({uri},function(_,fetch) seen=true;good=fetch==Enum.AssetFetchStatus.Success end) end)
+					status=ok and (seen and (good and "ok" or "failed") or "unknown") or "unknown";cache[uri]=status
+				end
+				if status=="ok" then passed=passed+1 elseif status=="failed" then failed=failed+1 else unknown=unknown+1 end
+			end
+			checking=false
+			if not Destroyed then
+				local color=failed+unknown>0 and C.Warn or A
+				skyCheck.SetStatus(style.name.." · "..passed.."/6",color)
+				toast(style.name.." · "..passed.."/6 carregadas · "..failed.." falhas · "..unknown.." sem leitura",color)
+			end
+		end)
+	end)
+	local allowed={};for _,opt in ipairs(LOOK) do allowed[opt.id]=opt end
+	local function cleanCap(cap)
+		if type(cap)~="table" or type(cap.on)~="table" or type(cap.choices)~="table" then return nil end
+		local result={on={},choices={}};local seen={}
+		for key in pairs(cap.on) do if type(key)~="number" or key%1~=0 or key<1 or key>#cap.on then return nil end end
+		for _,id in ipairs(cap.on) do if type(id)~="string" or not allowed[id] then return nil end;if not seen[id] then result.on[#result.on+1]=id;seen[id]=true end end
+		for id,value in pairs(cap.choices) do local opt=allowed[id];if not opt or not opt.choices or not table.find(opt.choices,value) then return nil end;result.choices[id]=value end
+		return result
+	end
+	local exchange=Ext.card(body,nextOrder(),Env.touch and 124 or 112)
+	local codeBox=make("TextBox",{PlaceholderText="Cole aqui um visual JSON",Text="",ClearTextOnFocus=false,TextSize=12,Font=F.Semi,TextColor3=C.Text,PlaceholderColor3=C.Dim,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.fromOffset(10,10),Size=UDim2.new(1,-20,0,44),Parent=exchange},{corner(9),pad(8,0,8,0)})
+	Button(exchange,{text="Exportar",style="ghost",accent=A,size=UDim2.new(.5,-14,0,36),position=UDim2.fromOffset(10,64)}).Activated:Connect(function()
+		local ok,encoded=pcall(HttpService.JSONEncode,HttpService,{version=1,cap=Ext.captureList(LOOK)})
+		if not ok then toast("Falha ao exportar",C.Warn);return end
+		codeBox.Text=encoded
+		if Env.setclipboard and pcall(Env.setclipboard,encoded) then toast("Visual copiado",A) else toast("Visual exportado no campo de texto",A) end
+	end)
+	Button(exchange,{text="Importar",style="filled",accent=A,size=UDim2.new(.5,-14,0,36),position=UDim2.new(.5,4,0,64)}).Activated:Connect(function()
+		if #codeBox.Text>16000 then toast("Configuração muito grande",C.Warn);return end
+		local ok,decoded=pcall(HttpService.JSONDecode,HttpService,codeBox.Text)
+		local cap=ok and type(decoded)=="table" and decoded.version==1 and cleanCap(decoded.cap) or nil
+		if not cap then toast("Visual inválido ou incompatível",C.Warn);return end
+		remember();applyVisual(cap)
+	end)
 	-- print limpa
 	Ext.shotSection = Section(body, nextOrder(), "MODO PRINT", A)
 	text({
@@ -20201,6 +20602,15 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		data.overlays = G.OverlayOn
 		data.hudPos = { Hud.Position.X.Offset, Hud.Position.Y.Offset }
 		data.visual = Ext.captureList(G.VISUAL_OPTIONS, true)
+		-- Antes/Depois is temporary: do not persist the intentionally disabled preview.
+		if Ext.studioCompareCap then
+			local saved=Ext.studioCompareCap;local kept={};local mask={}
+			for _,id in ipairs({"vis_time","vis_fullbright","vis_sky","vis_shader"}) do mask[id]=true end
+			for _,opt in ipairs(Ext.studioSpecs or {}) do mask[opt.id]=true end
+			for _,id in ipairs(data.visual.on) do if not mask[id] then kept[#kept+1]=id end end
+			for _,id in ipairs(saved.on or {}) do if mask[id] then kept[#kept+1]=id end end
+			data.visual.on=kept
+		end
 		data.hl = Ext.hl
 		data.audio = Audio.capture()
 		data.protect = Ext.captureList(G.PROTECT_LIST, true)
@@ -21173,7 +21583,10 @@ function Ext.takeShot(forceCinema)
 					quality = settings().Rendering.QualityLevel
 					settings().Rendering.QualityLevel = Enum.QualityLevel.Level21
 				end)
-				if not Active.vis_shader then Ext.makeShader(Ext.SHADERS[3], effects) end
+				if not Active.vis_shader then
+					local manual=false;for _,opt in ipairs(Ext.studioSpecs or {}) do if opt.group and opt.group~="atmo" and opt.group~="cloud" and Active[opt.id] then manual=true;break end end
+					if not manual then Ext.makeShader(Ext.SHADERS[3], effects) end
+				end
 			end
 			task.wait(secs)
 		end)
@@ -21589,6 +22002,7 @@ Ext.applyPrefsToUI = applyPrefsToUI
 
 -- desliga tudo de todas as abas (Restaurar tudo / Reset de fábrica)
 function Ext.restoreEverything()
+	if Ext.cancelStudioComparison then Ext.cancelStudioComparison() end
 	if Ext.cancelMotionPage then Ext.cancelMotionPage() end
 	if Ext.restoreMotion then pcall(Ext.restoreMotion) end
 	if Ext.resetAvatarClone then pcall(Ext.resetAvatarClone) end
