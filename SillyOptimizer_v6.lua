@@ -7702,7 +7702,7 @@ local function statusOf(id)
 		if s and (s.restoreFailed or 0) > 0 then
 			return "Restauração pendente: " .. s.restoreFailed .. " · reinicie se persistir", "warn"
 		end
-        if (id=="tech_compat" or id:sub(1,5)=="perf_" or id:sub(1,7)=="studio_" or id=="vis_sky" or id=="vis_shader" or id=="vis_fullbright") and s and s.ok==false then return s.err or "Alteração não confirmada", "warn" end
+        if (id=="tech_compat" or id:sub(1,5)=="perf_" or id:sub(1,7)=="studio_" or id:sub(1,3)=="pw_" or id=="vis_sky" or id=="vis_shader" or id=="vis_fullbright") and s and s.ok==false then return s.err or "Alteração não confirmada", "warn" end
 		return T("Desligado"), "off"
 	end
 	if opt.custom then
@@ -11357,11 +11357,7 @@ do
         return current
     end
     local function visibilityStep(c)
-        local ownSeen={}
-        if enabled.pw_invisibility and c then
-            for _,p in ipairs(playerParts(c)) do ownSeen[p]=true;setProp("pw_invisibility",p,"LocalTransparencyModifier",1) end
-        end
-        for p in pairs(saved.pw_invisibility or {}) do if not ownSeen[p] then restoreObject("pw_invisibility",p) end end
+        -- Invisibility is not a local rendering effect. No client-only hiding here.
         if not (enabled.pw_anti_invis or enabled.pw_reveal) then return end
         local seen,seenParts={},{}
         local count=0
@@ -11465,6 +11461,9 @@ do
     end
     local function toggle(id,on)
         if on then
+            if id=="pw_invisibility" then
+                return false,"Sem método replicado confirmado neste ambiente"
+            end
             if enabled[id] then return true end
             enabled[id]=true
             if id=="pw_interact" then
@@ -11488,7 +11487,7 @@ do
     local function localStatus() return "Local · servidor não confirmado" end
     G.POWERS_OPTIONS={}
     power("pw_god","God Mode","Proteção local; dano do servidor pode prevalecer.","power_god","PODERES",localStatus)
-    power("pw_invisibility","Invisibility","Oculta seu personagem apenas na própria tela.","power_invisible","PODERES",function() return "Visual local" end)
+    power("pw_invisibility","Invisibility","Invisibilidade para outros jogadores. Sem método replicado confirmado; não oculta apenas na sua tela.","power_invisible","PODERES")
     power("pw_anti_invis","Anti Invisibility","Tenta recuperar a geometria oculta recebida pelo cliente.","power_anti_invis","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     power("pw_reveal","Reveal Invisible","Destaca modelos ocultos disponíveis no cliente.","power_reveal","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     local clip=G.ById.mv_noclip;clip.cat="PODERES";clip.icon="power_clip";G.POWERS_OPTIONS[#G.POWERS_OPTIONS+1]=clip
@@ -17388,7 +17387,11 @@ function Ext.buildPowers(body,A,nextOrder)
         for _,opt in ipairs(G.POWERS_OPTIONS) do
             if opt.cat==category then
                 local height=head+(opt.choices and modeH+10 or 0)
-                local card=Ext.toggleCard(root,0,{height=height,headHeight=head,title=opt.title,desc=opt.desc,icon=opt.icon,accent=A,onToggle=function(v) setOptions({[opt.id]=v}) end})
+                local card=Ext.toggleCard(root,0,{height=height,headHeight=head,title=opt.title,desc=opt.desc,icon=opt.icon,accent=A,onToggle=function(v)
+                    setOptions({[opt.id]=v})
+                    local state=G.Stat[opt.id]
+                    if v and state and state.ok==false and not Active[opt.id] then toast(state.err or "Alteração não confirmada",C.Warn) end
+                end})
                 G.registerRow(opt.id,card)
                 cards[#cards+1]={frame=card.frame,height=height}
                 if opt.choices then
@@ -20473,36 +20476,64 @@ Ext.run(function()
 			Ext.slideNavContent(skinMode and skinBody or body,math.sign(k-previous),0,false)
 		end
 	end
+    -- HF22: scroll only the navigation, never resize the editor workspace.
+    local navViewport=make("ScrollingFrame",{
+        Name="UniversalNavOverflow",Position=UDim2.fromOffset(20,barY),
+        Size=UDim2.new(1,-40,0,G.universalBarH),BackgroundTransparency=1,
+        BorderSizePixel=0,ClipsDescendants=true,Active=true,
+        CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.None,
+        ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=4,
+        ScrollBarImageColor3=A,ScrollBarImageTransparency=0.25,
+        HorizontalScrollBarInset=Enum.ScrollBarInset.None,
+        Parent=page,
+    })
+    local navWidth,navItemWidth=0,0
+    local function revealUniversalTab(k)
+        if navWidth<=0 or navItemWidth<=0 then return end
+        local x=navViewport.CanvasPosition.X
+        local left,right=(k-1)*navItemWidth,k*navItemWidth
+        if left<x then x=left elseif right>x+navWidth then x=right-navWidth end
+        navViewport.CanvasPosition=Vector2.new(math.clamp(x,0,math.max(0,navItemWidth*#Ext.universalNav-navWidth)),0)
+    end
 	bar = Ext.subBar({
 		items = Ext.universalNav,
 		height = G.universalBarH,
-		fillWidth = true,
+        equalWidth = 120,
 		iconSize = Env.touch and 26 or 24,
 		labelStart = 34,
 		labeledIconX = 19,
 		accent = A,
-		parent = page,
-		position = UDim2.fromOffset(20, barY),
+		parent = navViewport,
+		position = UDim2.fromOffset(0, 0),
 		visible = true,
 		onChange = function(k)
 			if bar.index==k then return end
 			bar.Set(k)
+            revealUniversalTab(k)
 			show(k)
 		end,
 	})
     local function layoutUniversalPowersNav()
-        local width=bar.frame.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
-        local compact=width/#bar.items<108
-        for _,item in ipairs(bar.items) do
-            item.iconHolder.Visible=not compact
-            item.label.Position=UDim2.fromOffset(compact and 3 or 34,0)
-            item.label.Size=UDim2.new(1,compact and -6 or -41,1,0)
-            item.label.TextWrapped=compact
-            item.label.TextXAlignment=compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-            item.label.TextTruncate=compact and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
-        end
+        local scale=math.max(.01,G.FitScale.Scale)
+        local width=math.floor(navViewport.AbsoluteSize.X/scale+.5)
+        if width<=0 then return end
+        navWidth=width
+        -- Keep at least the seven-tab allocation from HF20, with a readable minimum.
+        navItemWidth=math.max(120,math.floor(width/7))
+        local total=navItemWidth*#bar.items
+        bar.frame.Size=UDim2.fromOffset(total,G.universalBarH)
+        navViewport.CanvasSize=UDim2.fromOffset(total,0)
+        navViewport.ScrollingEnabled=total>width
+        revealUniversalTab(bar.index)
     end
-    track(bar.frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutUniversalPowersNav));layoutUniversalPowersNav()
+    track(navViewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutUniversalPowersNav))
+    track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(layoutUniversalPowersNav))
+    track(navViewport.InputChanged:Connect(function(input)
+        if input.UserInputType~=Enum.UserInputType.MouseWheel or navItemWidth<=0 then return end
+        local x=navViewport.CanvasPosition.X-input.Position.Z*navItemWidth
+        navViewport.CanvasPosition=Vector2.new(math.clamp(x,0,math.max(0,navItemWidth*#bar.items-navWidth)),0)
+    end))
+    layoutUniversalPowersNav()
 	show(1)
 end)
 
