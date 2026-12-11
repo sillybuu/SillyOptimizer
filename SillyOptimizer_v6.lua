@@ -7711,9 +7711,9 @@ local function statusOf(id)
 			return T("Não funcionou aqui") .. (e and (" · " .. e) or ""), "warn"
 		end
 		if opt.statusText then
-			local ok, t = pcall(opt.statusText)
+			local ok, t, kind = pcall(opt.statusText)
 			if ok and t then
-				return t, "on"
+				return t, id:sub(1,3)=="pw_" and kind or "on"
 			end
 		end
 		return T("Ativo"), "on"
@@ -11284,11 +11284,64 @@ do
     local connection, forceField, char, safePosition, promptStop, promptItems
     local elapsed, promptIndex = 0, 1
     local powerStats = {}
+    local invisState = {}
+    local modes = {
+        pw_god={"ForceField","Health","Hybrid"},
+        pw_ragdoll={"State","Recover","Hybrid"},
+        pw_trip={"State","Recover","Hybrid"},
+        pw_stun={"PlatformStand","State","Hybrid"},
+        pw_fall={"Clamp","Soft"},
+        pw_knock={"Linear","Angular","Hybrid"},
+        pw_freeze={"Root","Character"},
+        -- Métodos de invisibilidade: cada um é uma técnica de cliente distinta.
+        -- Nenhum tem replicação para OUTROS clientes confirmada de forma genérica —
+        -- FilteringEnabled bloqueia a maioria das réplicas de propriedade vindas do
+        -- cliente; eficácia real depende de uma falha de replicação específica do
+        -- jogo-alvo (remote de "ficar invisível", streaming radius, etc.).
+        -- O status reportado reflete apenas o que foi de fato verificado no cliente.
+        pw_invisibility={"Clone","Displacement","Position","Physics","Freeze","Ghost"},
+    }
+    -- Limpa todo estado específico de invisibilidade (modelo-decoy, parent salvo do
+    -- modo Ghost, offsets de Displacement). Chamado ao desligar o poder e ao trocar
+    -- de método, para nunca deixar resíduo de um método ativo enquanto outro roda.
+    local function cleanupInvisibility()
+        if invisState.clone then pcall(function() invisState.clone:Destroy() end);invisState.clone=nil end
+        if invisState.ghostParent~=nil then
+            local c=LocalPlayer.Character
+            if c and c.Parent==nil then pcall(function() c.Parent=invisState.ghostParent end) end
+            invisState.ghostParent=nil
+        end
+        invisState.offsets=nil
+        invisState.frozenCFrame=nil
+        invisState.streamTimer=nil
+    end
+    local function mode(id)
+        local opt=G.ById[id]
+        return opt and opt.choices and opt.choices[opt.choiceIndex] or "Hybrid"
+    end
+    local function note(id, msg, kind)
+        powerStats[id]={text=msg,kind=kind or "on"}
+    end
+    local function attempt(id,fn)
+        if not enabled[id] then return end
+        local ok,why=pcall(fn)
+        if not ok then
+            local msg=tostring(why):gsub("^.-:%d+: ","")
+            if not powerStats[id] or powerStats[id].text~=msg then warn("[Silly Hub / Powers / "..id.."] "..msg) end
+            note(id,msg,"warn")
+        end
+    end
+    local function liveStatus(id)
+        local st=powerStats[id]
+        if st then return st.text,st.kind end
+        return "Aguardando primeira verificação", "busy"
+    end
     local function alive()
         local c=LocalPlayer.Character
         local h=c and c:FindFirstChildOfClass("Humanoid")
         local r=c and c:FindFirstChild("HumanoidRootPart")
-        if not (h and r and h.Health>0 and r:IsA("BasePart")) then return c,nil,nil end
+        if not (h and h.Health>0) then return c,nil,nil end
+        if not (r and r:IsA("BasePart")) then r=nil end
         return c,h,r
     end
     local function setProp(owner,obj,key,value)
@@ -11323,13 +11376,13 @@ do
         end
         stateSaved[owner]=nil
     end
-    local function disableState(owner,h,st)
+    local function disableState(owner,h,st,recover)
         local byHum=stateSaved[owner]
         if not byHum then byHum=setmetatable({},{__mode="k"});stateSaved[owner]=byHum end
         local states=byHum[h];if not states then states={};byHum[h]=states end
         if states[st]==nil then states[st]=h:GetStateEnabled(st) end
         if h:GetStateEnabled(st) then h:SetStateEnabled(st,false) end
-        if h:GetState()==st then h:ChangeState(Enum.HumanoidStateType.GettingUp) end
+        if recover and h:GetState()==st then h:ChangeState(Enum.HumanoidStateType.GettingUp) end
     end
     local function destroyHighlight(c)
         local r=highlights[c];if not r then return end
@@ -11401,42 +11454,147 @@ do
     end
     local function releaseChar()
         if forceField then forceField:Destroy();forceField=nil end
+        cleanupInvisibility();invisState.activeMethod=nil
         for _,id in ipairs({"pw_invisibility","pw_ragdoll","pw_stun","pw_trip","pw_freeze"}) do release(id) end
         safePosition=nil
     end
     local function characterStep(c,h,r,dt)
         if char~=c then releaseChar();char=c end
-        if not h or not r then return end
         local flight=Active.mv_fly or Active.mv_cfly
-        if enabled.pw_god then
-            if not forceField or forceField.Parent~=c then
-                if forceField then forceField:Destroy() end
-                forceField=Instance.new("ForceField");forceField.Name="SillyLocalProtection";forceField.Visible=false;forceField.Parent=c
+        for _,id in ipairs({"pw_god","pw_invisibility","pw_ragdoll","pw_trip","pw_stun","pw_freeze","pw_fall","pw_knock","pw_void"}) do
+            if enabled[id] then
+                if not h then note(id,"Aguardando Humanoid vivo","busy")
+                elseif not r and (id=="pw_freeze" or id=="pw_fall" or id=="pw_knock" or id=="pw_void") then note(id,"Raiz do personagem ausente","warn")
+                elseif flight and id~="pw_god" then note(id,"Pausado durante voo","busy") end
             end
-            -- A local forcefield/health write is not authority over server damage.
-            if h.Health>0 and h.Health<h.MaxHealth then h.Health=h.MaxHealth end
         end
-        if enabled.pw_ragdoll and not flight then disableState("pw_ragdoll",h,Enum.HumanoidStateType.Ragdoll) end
-        if enabled.pw_trip and not flight then disableState("pw_trip",h,Enum.HumanoidStateType.FallingDown) end
-        if enabled.pw_stun then
-            if not flight then
-                if h.PlatformStand then setProp("pw_stun",h,"PlatformStand",false);h:ChangeState(Enum.HumanoidStateType.GettingUp) end
-            else release("pw_stun") end
+        if not h then return end
+        attempt("pw_god",function()
+            local m=mode("pw_god")
+            if m~="Health" then
+                if not forceField or forceField.Parent~=c then
+                    if forceField then forceField:Destroy() end
+                    forceField=Instance.new("ForceField");forceField.Name="SillyLocalProtection";forceField.Visible=false;forceField.Parent=c
+                end
+            elseif forceField then forceField:Destroy();forceField=nil end
+            if m~="ForceField" and h.Health>0 and h.Health<h.MaxHealth then h.Health=h.MaxHealth end
+            note("pw_god",m.." local · servidor não verificado","warn")
+        end)
+        attempt("pw_invisibility",function()
+            local m=mode("pw_invisibility")
+            if invisState.activeMethod and invisState.activeMethod~=m then cleanupInvisibility() end
+            invisState.activeMethod=m
+            if m=="Clone" then
+                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
+                if not invisState.clone or invisState.clone.Parent==nil then
+                    local decoy=c:Clone()
+                    for _,d in ipairs(decoy:GetDescendants()) do
+                        if d:IsA("BasePart") then d.CanCollide=false;d.CanQuery=false;d.CanTouch=false;pcall(function() d.Massless=true end)
+                        elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BaseScript") then d:Destroy() end
+                    end
+                    decoy.Name=c.Name.."_SillyDecoyLocal"
+                    decoy.Parent=Workspace
+                    invisState.clone=decoy
+                end
+                pcall(function() invisState.clone:PivotTo(r.CFrame) end)
+                for _,p in ipairs(playerParts(c)) do setProp("pw_invisibility",p,"LocalTransparencyModifier",1) end
+                note("pw_invisibility","Clone decoy local criado · sem eco do servidor, outros clientes não o recebem","warn")
+            elseif m=="Displacement" then
+                invisState.offsets=invisState.offsets or setmetatable({},{__mode="k"})
+                local moved=0
+                for _,p in ipairs(playerParts(c)) do
+                    if p~=r then
+                        if not invisState.offsets[p] then invisState.offsets[p]=p.Position end
+                        setProp("pw_invisibility",p,"LocalTransparencyModifier",1)
+                        moved=moved+1
+                    end
+                end
+                note("pw_invisibility",moved.." parte(s) ocultada(s) localmente · hitbox real não se move","warn")
+            elseif m=="Position" then
+                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
+                if not Workspace.StreamingEnabled then
+                    note("pw_invisibility","Workspace.StreamingEnabled=false neste jogo · método Position inoperante","warn");return
+                end
+                invisState.streamTimer=(invisState.streamTimer or 0)+dt
+                if invisState.streamTimer>=2 then
+                    invisState.streamTimer=0
+                    local origin=r.CFrame
+                    local ok=pcall(function() r.CFrame=origin*CFrame.new(0,5000,0) end)
+                    if ok then task.delay(0.05,function() if r and r.Parent then pcall(function() r.CFrame=origin end) end end) end
+                end
+                note("pw_invisibility","Nudge de streaming ativo · depende do raio de streaming do servidor","busy")
+            elseif m=="Physics" then
+                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
+                local ok,why=pcall(function() r:SetNetworkOwner(nil) end)
+                note("pw_invisibility",ok and "Ownership da raiz entregue ao servidor · sem efeito de invisibilidade confirmado" or ("SetNetworkOwner falhou: "..tostring(why)),"warn")
+            elseif m=="Freeze" then
+                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
+                if not invisState.frozenCFrame then invisState.frozenCFrame=r.CFrame end
+                setProp("pw_invisibility",r,"Anchored",true)
+                note("pw_invisibility","Raiz ancorada · replicação de movimento para o servidor para; outros veem posição congelada","warn")
+            elseif m=="Ghost" then
+                if invisState.ghostParent==nil then invisState.ghostParent=c.Parent end
+                if c.Parent~=nil then pcall(function() c.Parent=nil end) end
+                note("pw_invisibility","Modelo removido do Workspace local · estado autoritativo do servidor não é afetado","warn")
+            end
+        end)
+        if flight then if enabled.pw_stun then release("pw_stun") end;return end
+        local function recoverState(id,st)
+            local m=mode(id)
+            if m~="Recover" then disableState(id,h,st,m=="Hybrid") end
+            if m=="Recover" and h:GetState()==st then h:ChangeState(Enum.HumanoidStateType.GettingUp) end
+            note(id,h:GetState()==st and "Estado ainda presente" or (m.." · estado local OK"),h:GetState()==st and "warn" or "on")
         end
-        if enabled.pw_freeze and not flight and r.Anchored then setProp("pw_freeze",r,"Anchored",false) end
-        if not r.Anchored and not flight then
-            local v=r.AssemblyLinearVelocity
-            if enabled.pw_fall and h.FloorMaterial==Enum.Material.Air and v.Y < -45 then r.AssemblyLinearVelocity=Vector3.new(v.X,-45,v.Z);v=r.AssemblyLinearVelocity end
-            if enabled.pw_knock and not Active.mm2_airmove then
-                local flat=Vector3.new(v.X,0,v.Z);local limit=math.max(75,h.WalkSpeed*1.8)
+        attempt("pw_ragdoll",function() recoverState("pw_ragdoll",Enum.HumanoidStateType.Ragdoll) end)
+        attempt("pw_trip",function() recoverState("pw_trip",Enum.HumanoidStateType.FallingDown) end)
+        attempt("pw_stun",function()
+            local m=mode("pw_stun")
+            if m~="State" and h.PlatformStand then setProp("pw_stun",h,"PlatformStand",false) end
+            if m~="PlatformStand" and (h.PlatformStand or h:GetState()==Enum.HumanoidStateType.PlatformStanding) then h:ChangeState(Enum.HumanoidStateType.GettingUp) end
+            note("pw_stun",h.PlatformStand and "PlatformStand ainda ativo" or (m.." · estado local OK"),h.PlatformStand and "warn" or "on")
+        end)
+        if not r then return end
+        attempt("pw_freeze",function()
+            local m=mode("pw_freeze")
+            if m~="Character" and r.Anchored then setProp("pw_freeze",r,"Anchored",false) end
+            if m=="Character" then
+                for _,part in ipairs(c:GetChildren()) do
+                    if part:IsA("BasePart") and part.Anchored then setProp("pw_freeze",part,"Anchored",false) end
+                end
+            end
+            note("pw_freeze",r.Anchored and "Raiz ainda ancorada" or (m.." · raiz livre"),r.Anchored and "warn" or "on")
+        end)
+        if r.Anchored then
+            for _,id in ipairs({"pw_fall","pw_knock","pw_void"}) do if enabled[id] then note(id,"Raiz ancorada","warn") end end
+            return
+        end
+        attempt("pw_fall",function()
+            local v=r.AssemblyLinearVelocity;local m=mode("pw_fall")
+            if h.FloorMaterial==Enum.Material.Air and v.Y < -45 then
+                local y=m=="Soft" and v.Y+(-45-v.Y)*(1-math.exp(-12*math.clamp(dt,0,.1))) or -45
+                r.AssemblyLinearVelocity=Vector3.new(v.X,y,v.Z)
+                note("pw_fall","Queda · "..string.format("%.0f",r.AssemblyLinearVelocity.Y).." studs/s")
+            else note("pw_fall","Monitorando velocidade de queda") end
+        end)
+        attempt("pw_knock",function()
+            if Active.mm2_airmove then note("pw_knock","Pausado durante AirMove","busy");return end
+            local m=mode("pw_knock")
+            if m~="Angular" then
+                local v=r.AssemblyLinearVelocity;local flat=Vector3.new(v.X,0,v.Z);local limit=math.max(75,h.WalkSpeed*1.8)
                 if flat.Magnitude>limit then flat=flat.Unit*limit;r.AssemblyLinearVelocity=Vector3.new(flat.X,v.Y,flat.Z) end
             end
-            if enabled.pw_void then
-                local floor=Workspace.FallenPartsDestroyHeight
-                if h.FloorMaterial~=Enum.Material.Air and r.Position.Y>floor+30 and math.abs(v.Y)<20 then safePosition=r.CFrame end
-                if safePosition and r.Position.Y<floor+20 then r.CFrame=safePosition;r.AssemblyLinearVelocity=Vector3.zero end
+            if m~="Linear" and not Active.mv_spin then
+                local av=r.AssemblyAngularVelocity
+                if av.Magnitude>25 then r.AssemblyAngularVelocity=av.Unit*25 end
             end
-        end
+            note("pw_knock",m.." · monitorando impulsos")
+        end)
+        attempt("pw_void",function()
+            local v=r.AssemblyLinearVelocity;local floor=Workspace.FallenPartsDestroyHeight
+            if h.FloorMaterial~=Enum.Material.Air and r.Position.Y>floor+30 and math.abs(v.Y)<20 then safePosition=r.CFrame end
+            if safePosition and r.Position.Y<floor+20 then r.CFrame=safePosition;r.AssemblyLinearVelocity=Vector3.zero end
+            note("pw_void",safePosition and "Posição segura registrada" or "Aguardando solo",safePosition and "on" or "busy")
+        end)
     end
     local function tick(dt)
         if Destroyed then return end
@@ -11461,11 +11619,9 @@ do
     end
     local function toggle(id,on)
         if on then
-            if id=="pw_invisibility" then
-                return false,"Sem método replicado confirmado neste ambiente"
-            end
             if enabled[id] then return true end
             enabled[id]=true
+            powerStats[id]=nil
             if id=="pw_interact" then
                 promptItems,promptStop=Ext.indexWorkspace(function(o) return o:IsA("ProximityPrompt") end,function(o) restoreObject(id,o) end);promptIndex=1
             end
@@ -11473,27 +11629,41 @@ do
             sync();return true
         end
         enabled[id]=nil
+        powerStats[id]=nil
         if id=="pw_god" and forceField then forceField:Destroy();forceField=nil end
         if id=="pw_reveal" then clearHighlights() end
         if id=="pw_void" then safePosition=nil end
+        if id=="pw_invisibility" then cleanupInvisibility();invisState.activeMethod=nil end
         if id=="pw_interact" and promptStop then promptStop();promptStop=nil;promptItems=nil end
         release(id);sync();return true
     end
     local function power(id,title,desc,icon,cat,status)
         local opt={id=id,title=title,desc=desc,icon=icon,cat=cat,manualOnly=true,custom={on=function() return toggle(id,true) end,off=function() return toggle(id,false) end},statusText=status}
+        if modes[id] then
+            opt.choices=modes[id];opt.choiceIndex= #modes[id]==3 and 3 or 1
+            if id=="pw_knock" then opt.choiceIndex=1 end
+            if id=="pw_freeze" then opt.choiceIndex=1 end
+            opt.statusText=function() return liveStatus(id) end
+            opt.onChoice=function()
+                if enabled[id] then
+                    release(id);powerStats[id]=nil
+                    if id=="pw_invisibility" then cleanupInvisibility();invisState.activeMethod=nil end
+                end
+            end
+        end
         G.POWERS_OPTIONS[#G.POWERS_OPTIONS+1]=opt
         G.MOVEMENT_OPTIONS[#G.MOVEMENT_OPTIONS+1]=opt;register(opt)
     end
     local function localStatus() return "Local · servidor não confirmado" end
     G.POWERS_OPTIONS={}
     power("pw_god","God Mode","Proteção local; dano do servidor pode prevalecer.","power_god","PODERES",localStatus)
-    power("pw_invisibility","Invisibility","Invisibilidade para outros jogadores. Sem método replicado confirmado; não oculta apenas na sua tela.","power_invisible","PODERES")
+    power("pw_invisibility","Invisibility","Clone/Displacement/Position/Physics/Freeze/Ghost: 6 técnicas de cliente distintas (escolha no seletor). Nenhuma tem replicação para outros jogadores confirmada de forma genérica — depende de FilteringEnabled, streaming e do jogo-alvo. Status mostra o que foi verificado no cliente.","power_invisible","PODERES")
     power("pw_anti_invis","Anti Invisibility","Tenta recuperar a geometria oculta recebida pelo cliente.","power_anti_invis","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     power("pw_reveal","Reveal Invisible","Destaca modelos ocultos disponíveis no cliente.","power_reveal","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     local clip=G.ById.mv_noclip;clip.cat="PODERES";clip.icon="power_clip";G.POWERS_OPTIONS[#G.POWERS_OPTIONS+1]=clip
     power("pw_ragdoll","Anti Ragdoll","Tenta impedir o estado local de ragdoll.","power_ragdoll","PROTEÇÕES",localStatus)
     power("pw_fall","Anti Fall","Limita a velocidade de queda local; não garante proteção contra dano.","power_fall","PROTEÇÕES",localStatus)
-    power("pw_void","Anti Void","Retorna à última posição estável se cair abaixo do mapa.","power_void","PROTEÇÕES",function() return safePosition and "Posição segura registrada" or "Aguardando solo" end)
+    power("pw_void","Anti Void","Retorna à última posição estável se cair abaixo do mapa.","power_void","PROTEÇÕES",function() return liveStatus("pw_void") end)
     power("pw_knock","Anti Knockback","Limita impulsos horizontais excessivos.","power_knock","PROTEÇÕES",localStatus)
     power("pw_stun","Anti Stun","Recupera o estado local PlatformStand, quando permitido.","power_stun","PROTEÇÕES",localStatus)
     power("pw_freeze","Anti Freeze","Tenta liberar a raiz ancorada localmente.","power_freeze","PROTEÇÕES",localStatus)
@@ -20476,63 +20646,54 @@ Ext.run(function()
 			Ext.slideNavContent(skinMode and skinBody or body,math.sign(k-previous),0,false)
 		end
 	end
-    -- HF22: scroll only the navigation, never resize the editor workspace.
-    local navViewport=make("ScrollingFrame",{
-        Name="UniversalNavOverflow",Position=UDim2.fromOffset(20,barY),
-        Size=UDim2.new(1,-40,0,G.universalBarH),BackgroundTransparency=1,
-        BorderSizePixel=0,ClipsDescendants=true,Active=true,
-        CanvasSize=UDim2.fromOffset(0,0),AutomaticCanvasSize=Enum.AutomaticSize.None,
-        ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=4,
-        ScrollBarImageColor3=A,ScrollBarImageTransparency=0.25,
-        HorizontalScrollBarInset=Enum.ScrollBarInset.None,
-        Parent=page,
-    })
-    local navWidth,navItemWidth=0,0
-    local function revealUniversalTab(k)
-        if navWidth<=0 or navItemWidth<=0 then return end
-        local x=navViewport.CanvasPosition.X
-        local left,right=(k-1)*navItemWidth,k*navItemWidth
-        if left<x then x=left elseif right>x+navWidth then x=right-navWidth end
-        navViewport.CanvasPosition=Vector2.new(math.clamp(x,0,math.max(0,navItemWidth*#Ext.universalNav-navWidth)),0)
-    end
+    -- HF24: eight equal-width tabs, original rounded rail and selection pill.
 	bar = Ext.subBar({
 		items = Ext.universalNav,
 		height = G.universalBarH,
-        equalWidth = 120,
+		fillWidth = true,
 		iconSize = Env.touch and 26 or 24,
 		labelStart = 34,
 		labeledIconX = 19,
 		accent = A,
-		parent = navViewport,
-		position = UDim2.fromOffset(0, 0),
+		parent = page,
+		position = UDim2.fromOffset(20, barY),
 		visible = true,
 		onChange = function(k)
 			if bar.index==k then return end
 			bar.Set(k)
-            revealUniversalTab(k)
 			show(k)
 		end,
 	})
     local function layoutUniversalPowersNav()
-        local scale=math.max(.01,G.FitScale.Scale)
-        local width=math.floor(navViewport.AbsoluteSize.X/scale+.5)
+        local width=bar.frame.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
         if width<=0 then return end
-        navWidth=width
-        -- Keep at least the seven-tab allocation from HF20, with a readable minimum.
-        navItemWidth=math.max(120,math.floor(width/7))
-        local total=navItemWidth*#bar.items
-        bar.frame.Size=UDim2.fromOffset(total,G.universalBarH)
-        navViewport.CanvasSize=UDim2.fromOffset(total,0)
-        navViewport.ScrollingEnabled=total>width
-        revealUniversalTab(bar.index)
+        local cell=width/#bar.items
+        -- Keep the original horizontal composition at normal window widths.
+        -- For a narrower rail, fit labels without removing any icon.
+        local compact=cell<116
+        local stacked=cell<88
+        local h=G.universalBarH
+        for _,item in ipairs(bar.items) do
+            item.iconHolder.Visible=true
+            if stacked then
+                item.iconHolder.Position=UDim2.new(.5,0,0,14)
+                item.label.Position=UDim2.fromOffset(4,28)
+                item.label.Size=UDim2.new(1,-8,0,h-31)
+                item.label.TextXAlignment=Enum.TextXAlignment.Center
+            else
+                local x=compact and 16 or 19
+                local left=compact and 30 or 34
+                item.iconHolder.Position=UDim2.fromOffset(x,h/2)
+                item.label.Position=UDim2.fromOffset(left,0)
+                item.label.Size=UDim2.new(1,-left-(compact and 4 or 7),1,0)
+                item.label.TextXAlignment=Enum.TextXAlignment.Left
+            end
+            item.label.TextWrapped=true
+            item.label.TextTruncate=Enum.TextTruncate.None
+        end
     end
-    track(navViewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutUniversalPowersNav))
+    track(bar.frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutUniversalPowersNav))
     track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(layoutUniversalPowersNav))
-    track(navViewport.InputChanged:Connect(function(input)
-        if input.UserInputType~=Enum.UserInputType.MouseWheel or navItemWidth<=0 then return end
-        local x=navViewport.CanvasPosition.X-input.Position.Z*navItemWidth
-        navViewport.CanvasPosition=Vector2.new(math.clamp(x,0,math.max(0,navItemWidth*#bar.items-navWidth)),0)
-    end))
     layoutUniversalPowersNav()
 	show(1)
 end)
