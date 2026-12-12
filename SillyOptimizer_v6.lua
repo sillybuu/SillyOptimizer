@@ -4776,8 +4776,8 @@ Ext.run(function()
 	end
 
 	local HL_COLORS = {
-		{ "Salmão", C.Salmon }, { "Pêssego", C.Peach }, { "Amarelo", C.Gold }, { "Rosa", C.Pink },
-		{ "Branco", C.White }, { "Verde", C.Good }, { "Azul", rgb(140, 190, 255) }, { "Roxo", rgb(196, 160, 255) },
+		{ "Salmão", rgb(255, 157, 143) }, { "Pêssego", rgb(255, 190, 148) }, { "Amarelo", rgb(240, 198, 116) }, { "Rosa", rgb(246, 190, 207) },
+		{ "Branco", rgb(255, 255, 255) }, { "Verde", rgb(156, 226, 180) }, { "Azul", rgb(140, 190, 255) }, { "Roxo", rgb(196, 160, 255) },
 	}
 	local HL_ALPHA = { 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 }
 	local VIVID_COLORS = {
@@ -9969,18 +9969,54 @@ Ext.run(function()
 end)
 
 G.pageBuilders = {}
-function G.onFirstVisit(id, build)
-	G.pageBuilders[G.TI[id]] = build
+G.isolatedUiPages = {}
+G.uiPageTimes = {}
+function G.onFirstVisit(id, build, isolated)
+	local i = G.TI[id]
+	G.pageBuilders[i] = build
+	if isolated then G.isolatedUiPages[i] = true end
 end
 function G.mountPage(i)
 	if Destroyed then return end
 	local build = G.pageBuilders[i]
 	if not build then return end
 	G.pageBuilders[i] = nil
+	local isolated = G.isolatedUiPages[i]
+	local body = isolated and G.Bodies[i]
+	local previous = {}
+	if body then
+		for _, child in ipairs(body:GetChildren()) do previous[child] = true end
+	end
+	local start = os.clock()
 	local ok, err = xpcall(build, debug.traceback)
+	if Destroyed then return end
+	if isolated then
+		G.uiPageTimes[i] = (os.clock() - start) * 1000
+		print(string.format("[Silly Hub / UI] %s: %.1f ms", TABS[i].id, G.uiPageTimes[i]))
+	end
 	if not ok then
-		destroyAll()
-		error(err, 0)
+		if not isolated then
+			destroyAll()
+			error(err, 0)
+		end
+		if body then
+			for _, child in ipairs(body:GetChildren()) do
+				if not previous[child] then child:Destroy() end
+			end
+		end
+		if i == G.TI.config then table.clear(G.ConfigRows) end
+		if Ext.OnShow then Ext.OnShow[i] = nil end
+		warn("[Silly Hub / UI / " .. TABS[i].id .. "] " .. tostring(err))
+		if body then
+			pcall(function()
+				text({Text="Não foi possível carregar esta página. Veja o console (F9).", TextWrapped=true, TextColor3=C.Warn, TextSize=14, Size=UDim2.new(1,0,0,58), Parent=body})
+			end)
+		end
+	end
+	if isolated then
+		for conn in pairs(Connections) do
+			if not conn.Connected then Connections[conn] = nil end
+		end
 	end
 end
 selectTab = function(i, instant)
@@ -10009,10 +10045,12 @@ selectTab = function(i, instant)
 	end
 
 	for j,page in ipairs(G.Pages) do
-		page.Visible=j==i
-		page.Position=UDim2.fromOffset(0,G.pageY[j])
-		if j==i then
-			if page:IsA("CanvasGroup") then page.GroupTransparency=0 end
+		local visible = j==i
+		if page.Visible ~= visible then page.Visible = visible end
+		local position = UDim2.fromOffset(0,G.pageY[j])
+		if page.Position ~= position then page.Position = position end
+		if visible then
+			if page:IsA("CanvasGroup") and page.GroupTransparency ~= 0 then page.GroupTransparency=0 end
 			Ext.slideNavContent(page,dx,dy,true,instant)
 		end
 	end
@@ -21981,7 +22019,7 @@ track(Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 end))
 
 G.ConfigRows = {}
-Ext.run(function()
+G.onFirstVisit("config", function()
 	local tab, body = TABS[G.TI.config], G.Bodies[G.TI.config]
 	local A = tab.accent
 	local order = 0
@@ -22086,9 +22124,14 @@ Ext.run(function()
 		end,
 	}, A, 16)
 	keyRow.frame.Visible = not Env.touch
+end, true)
 
-	body = G.Bodies[G.TI.compat]
-	group = Ext.settingsGroup(body,nextOrder(),"Ambiente de execução","code")
+G.onFirstVisit("compat", function()
+	local body = G.Bodies[G.TI.compat]
+	local A = TABS[G.TI.config].accent
+	local order = 0
+	local function nextOrder() order += 1; return order end
+	local group = Ext.settingsGroup(body,nextOrder(),"Ambiente de execução","code")
 	local function infoRow(title, desc, ok, label, compactDesc)
 		local r = Row(group, nextOrder(), {
 			title = title, desc = Env.touch and compactDesc or desc, accent = A,
@@ -22168,9 +22211,18 @@ Ext.run(function()
 		end
 	end)
 
-	body = G.Bodies[G.TI.system]
-	group = Ext.settingsGroup(body,nextOrder(),"Silly Hub","alert")
-	infoRow("Versão atual","Silly Hub",false,"v" .. VERSION)
+end, true)
+
+G.onFirstVisit("system", function()
+	local body = G.Bodies[G.TI.system]
+	local A = TABS[G.TI.config].accent
+	local order = 0
+	local function nextOrder() order += 1; return order end
+	local group = Ext.settingsGroup(body,nextOrder(),"Silly Hub","alert")
+	local versionRow = Row(group, nextOrder(), {
+		title="Versão atual", desc="Silly Hub", accent=A, rightWidth=150, pressable=false,
+	})
+	Pill(versionRow.frame, "v" .. VERSION, C.Dim, 16)
 	local logRow = Row(group, nextOrder(), {
 		title = "Novidades da versão",
 		desc = "Veja o que mudou na versão atual",
@@ -22318,16 +22370,17 @@ Ext.run(function()
 		Size = UDim2.new(1, 0, 0, 36),
 		Parent = body,
 	})
-end)
+end, true)
 
 local function applyPrefsToUI()
 	G.Side.setCollapsed(Prefs.sidebarCollapsed, true)
-	G.ConfigRows.remember.Set(Env.canSave)
-	G.ConfigRows.openOnStart.Set(Prefs.openOnStart)
-	G.ConfigRows.reduceMotion.Set(Prefs.reduceMotion)
-	G.ConfigRows.notify.Set(Prefs.notify)
-	G.ConfigRows.lang.Set(Prefs.lang == "en" and 2 or 1, true)
-	G.ConfigRows.key.Set(table.find(G.KEY_LIST, Prefs.keybind) or 1, true)
+	local rows = G.ConfigRows
+	if rows.remember then rows.remember.Set(Env.canSave) end
+	if rows.openOnStart then rows.openOnStart.Set(Prefs.openOnStart) end
+	if rows.reduceMotion then rows.reduceMotion.Set(Prefs.reduceMotion) end
+	if rows.notify then rows.notify.Set(Prefs.notify) end
+	if rows.lang then rows.lang.Set(Prefs.lang == "en" and 2 or 1, true) end
+	if rows.key then rows.key.Set(table.find(G.KEY_LIST, Prefs.keybind) or 1, true) end
 	if G.HudControls.visible then
 		G.HudControls.visible.Set(Prefs.hudVisible)
 		G.HudControls.layout.Set(Prefs.hudLayout, true)
@@ -22975,16 +23028,26 @@ function Ext.openChangelog()
 	scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(requestFill)
 	local ok = Button(m.card, { text = "Entendi", style = "filled", accent = C.Coral, size = UDim2.new(1, -44, 0, 38), anchor = Vector2.new(0.5, 1), position = UDim2.new(0.5, 0, 1, -16) })
 	ok.Activated:Connect(m.Hide)
+	local revealRevision = 0
+	local revealTasks = {}
 	function Ext.openChangelog()
+		revealRevision += 1
+		local revision = revealRevision
+		for _, taskRef in ipairs(revealTasks) do G.cancel(taskRef) end
+		table.clear(revealTasks)
 		m.Show()
 		if o == 0 then appendBatch() else fillAhead() end
 
-		if not Prefs.reduceMotion then
-			for k, l in ipairs(items) do
+		for k, l in ipairs(items) do
+			if Prefs.reduceMotion then
+				l.TextTransparency = 0
+			else
 				l.TextTransparency = 1
-				G.delay(0.15 + k * 0.04, function()
-					tween(l, 0.3, { TextTransparency = 0 })
+				local taskRef = G.delay(0.15 + k * 0.04, function()
+					if Destroyed or revision ~= revealRevision or not l.Parent then return end
+					if m.open then tween(l, 0.3, { TextTransparency = 0 }) else l.TextTransparency = 0 end
 				end)
+				if taskRef then revealTasks[#revealTasks+1] = taskRef end
 			end
 		end
 		burst(m.card, UDim2.fromOffset(44, 44), 6, 40)
@@ -22992,7 +23055,7 @@ function Ext.openChangelog()
 	Ext.openChangelog()
 end
 
-Ext.run(function()
+G.onFirstVisit("profiles", function()
 	local A = TABS[G.TI.profiles].accent
 	local body = G.Bodies[G.TI.profiles]
 	local order = 0
@@ -23239,7 +23302,13 @@ Ext.run(function()
 		end
 	end)
 
-	body = G.Bodies[G.TI.fab]
+	Ext.OnShow = Ext.OnShow or {}
+	Ext.OnShow[G.TI.profiles] = refreshProfiles
+end, true)
+
+G.onFirstVisit("fab", function()
+	local A = TABS[G.TI.profiles].accent
+	local body = G.Bodies[G.TI.fab]
 	local fabGroup = Ext.settingsGroup(body,1,"Botão flutuante","spark")
 	local preview = Row(fabGroup,1,{title="Pré-visualização",desc="O botão no tamanho e na opacidade escolhidos.",height=84,rightWidth=100})
 	local iconColor, _, surfaceColor, rimColor = fabThemeColors()
@@ -23290,14 +23359,16 @@ Ext.run(function()
 		end)
 	end)
 	Ext.OnShow = Ext.OnShow or {}
-	Ext.OnShow[G.TI.profiles] = refreshProfiles
 	Ext.OnShow[G.TI.fab] = function()
 		sizeStep.Set(Prefs.fabSize,true)
 		alphaStep.Set(Prefs.fabAlpha,true)
 		paintPreview()
 	end
 	paintPreview()
+end, true)
 
+Ext.run(function()
+	Ext.OnShow = Ext.OnShow or {}
 	local header=G.presetCustomizationHeader
 	local collapsed=header.Size
 	local toggle=Button(header,{text="Personalizar",style="ghost",accent=C.Sub,size=UDim2.fromOffset(132,30),
@@ -23311,14 +23382,17 @@ Ext.run(function()
 			chips[preset.id].SetStyle(visible and "tinted" or "ghost",(visible and "✓  " or "□  ") .. preset.name)
 		end
 	end
-	for _,preset in ipairs(G.PRESETS) do
-		local chip=Button(choices,{text=preset.name,style="ghost",accent=C.Sub,order=preset.level,size=UDim2.new(0.25,-6,0,36)})
-		chips[preset.id]=chip
-		chip.Activated:Connect(function()
-			Prefs.hiddenPresets[preset.id]=not Prefs.hiddenPresets[preset.id] or nil
-			syncPresets()
-			Hooks.changed()
-		end)
+	local function mountPresetChoices()
+		if next(chips) then return end
+		for _,preset in ipairs(G.PRESETS) do
+			local chip=Button(choices,{text=preset.name,style="ghost",accent=C.Sub,order=preset.level,size=UDim2.new(0.25,-6,0,36)})
+			chips[preset.id]=chip
+			chip.Activated:Connect(function()
+				Prefs.hiddenPresets[preset.id]=not Prefs.hiddenPresets[preset.id] or nil
+				syncPresets()
+				Hooks.changed()
+			end)
+		end
 	end
 	local onShowPresets = Ext.OnShow[G.TI.presets]
 	Ext.OnShow[G.TI.presets] = function()
@@ -23326,9 +23400,10 @@ Ext.run(function()
 		if choices.Visible then syncPresets() end
 	end
 	toggle.Activated:Connect(function()
-		choices.Visible=not choices.Visible
-		header.Size=collapsed+UDim2.fromOffset(0,choices.Visible and (math.ceil(#G.PRESETS/2)*36+4) or 0)
-		if choices.Visible then syncPresets() end
+		local show = not choices.Visible
+		if show then mountPresetChoices(); syncPresets() end
+		choices.Visible=show
+		header.Size=collapsed+UDim2.fromOffset(0,show and (math.ceil(#G.PRESETS/2)*36+4) or 0)
 	end)
 
 end)
