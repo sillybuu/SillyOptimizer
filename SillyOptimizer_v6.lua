@@ -9968,6 +9968,86 @@ Ext.run(function()
 	end
 end)
 
+-- Fixed-height visual catalogs: only visible cards and a two-row buffer are mounted.
+G.uiCatalogs = {}
+function Ext.refreshUiCatalogs()
+    for _, refresh in pairs(G.uiCatalogs) do refresh() end
+end
+function Ext.virtualUiCatalog(host, pageIndex, scroll, columns, height, gap, factory, emptyHeight)
+    local items, mounted, connections = {}, {}, {}
+    local queued, disposed = false, false
+    local page = G.Pages[pageIndex]
+    local stride = height + gap
+    local function clear()
+        for index, card in pairs(mounted) do
+            card:Destroy()
+            mounted[index] = nil
+        end
+    end
+    local function refresh()
+        if disposed or Destroyed or not host.Parent then return end
+        if not G.isOpen or not Gui.Enabled or G.CurrentTab ~= pageIndex or not page.Visible then
+            clear(); return
+        end
+        if #items == 0 or host.AbsoluteSize.X <= 0 or scroll.AbsoluteSize.Y <= 0 then clear();return end
+        local scale = math.max(.01, G.FitScale.Scale)
+        local top = math.max(scroll.AbsolutePosition.Y, G.Bodies[pageIndex].AbsolutePosition.Y)
+        local bottom = math.min(scroll.AbsolutePosition.Y + scroll.AbsoluteSize.Y,
+            G.Bodies[pageIndex].AbsolutePosition.Y + G.Bodies[pageIndex].AbsoluteSize.Y)
+        local origin = host.AbsolutePosition.Y
+        if bottom <= top or origin >= bottom + 2*stride*scale or origin+host.AbsoluteSize.Y <= top-2*stride*scale then clear(); return end
+        local first = math.max(1, math.floor((top-origin)/scale/stride)-2+1)
+        local last = math.min(math.ceil(#items/columns), math.floor((bottom-origin)/scale/stride)+2+1)
+        local low, high = (first-1)*columns+1, math.min(#items,last*columns)
+        for index, card in pairs(mounted) do
+            if index < low or index > high then card:Destroy(); mounted[index] = nil end
+        end
+        for index = low, high do
+            if not mounted[index] then
+                local row, col = math.floor((index-1)/columns), (index-1)%columns
+                local slot = make("Frame", {Size=UDim2.new(1/columns,-gap*(columns-1)/columns,0,height),
+                    Position=UDim2.new(col/columns,col*gap/columns,0,row*stride),
+                    BackgroundTransparency=1,BorderSizePixel=0,Parent=host})
+                local ok, err = pcall(factory, slot, index, items[index])
+                if ok then mounted[index]=slot else
+                    slot:Destroy()
+                    warn("[Silly Hub / UI catalog] "..tostring(err))
+                    -- Do not continuously retry a broken card while scrolling.
+                    mounted[index]=make("Frame",{BackgroundTransparency=1,Parent=host,Visible=false})
+                end
+            end
+        end
+    end
+    local function queue()
+        if queued or disposed or Destroyed then return end
+        queued=true
+        G.defer(function()
+            queued=false
+            if not disposed then refresh() end
+        end)
+    end
+    local function watch(object, property)
+        connections[#connections+1]=track(object:GetPropertyChangedSignal(property):Connect(queue))
+    end
+    watch(scroll,"CanvasPosition");watch(scroll,"AbsoluteSize")
+    if scroll~=G.Bodies[pageIndex] then watch(G.Bodies[pageIndex],"CanvasPosition");watch(G.Bodies[pageIndex],"AbsoluteSize") end
+    watch(host,"AbsolutePosition");watch(host,"AbsoluteSize");watch(page,"Visible");watch(Gui,"Enabled")
+    G.uiCatalogs[host]=queue
+    connections[#connections+1]=track(host.Destroying:Connect(function()
+        disposed=true; G.uiCatalogs[host]=nil
+        for _, connection in ipairs(connections) do Connections[connection]=nil;connection:Disconnect() end
+        table.clear(connections);table.clear(mounted);table.clear(items)
+    end))
+    local function setItems(newItems)
+        if disposed then return end
+        clear();items=table.clone(newItems)
+        local rows=math.ceil(#items/columns)
+        host.Size=UDim2.new(host.Size.X.Scale,host.Size.X.Offset,0,rows>0 and rows*stride-gap or (emptyHeight or 0))
+        queue()
+    end
+    return {Set=setItems,Refresh=queue}
+end
+
 G.pageBuilders = {}
 G.isolatedUiPages = {}
 G.uiPageTimes = {}
@@ -9987,6 +10067,11 @@ function G.mountPage(i)
 	if body then
 		for _, child in ipairs(body:GetChildren()) do previous[child] = true end
 	end
+    local visualSteppers
+    if i == G.TI.visual then
+        visualSteppers={}
+        for _,opt in ipairs(G.VISUAL_OPTIONS) do visualSteppers[opt]={stepper=opt.stepper} end
+    end
 	local start = os.clock()
 	local ok, err = xpcall(build, debug.traceback)
 	if Destroyed then return end
@@ -10005,7 +10090,19 @@ function G.mountPage(i)
 			end
 		end
 		if i == G.TI.config then table.clear(G.ConfigRows) end
+        if i == G.TI.visual then
+            for opt, snapshot in pairs(visualSteppers or {}) do opt.stepper=snapshot.stepper end
+            for id,row in pairs(G.rowsByTab[i] or {}) do
+                if G.OptionRows[id]==row then G.OptionRows[id]=nil end
+            end
+            G.rowsByTab[i]=nil
+            Ext.shotSection,Ext.shotModeSeg,Ext.shotHoldStepper,Ext.shotHideStepper=nil,nil,nil,nil
+            Ext.rebuildGallery,Ext.cancelStudioComparison=nil,nil
+        end
 		if Ext.OnShow then Ext.OnShow[i] = nil end
+        if Ext.TabEnter then Ext.TabEnter[i]=nil end
+        if G.Refreshers then G.Refreshers[i]=nil end
+        if G.TabTick then G.TabTick[i]=nil end
 		warn("[Silly Hub / UI / " .. TABS[i].id .. "] " .. tostring(err))
 		if body then
 			pcall(function()
@@ -10492,7 +10589,16 @@ function G.addRefresh(tab, fn)
 end
 function G.refreshPage()
 	if not G.isOpen or not Gui.Enabled then return end
-	for _, fn in ipairs(G.Refreshers[G.CurrentTab] or {}) do fn() end
+    local page=G.CurrentTab
+	for _, fn in ipairs(G.Refreshers[page] or {}) do
+        if G.isolatedUiPages[page] then
+            local ok,err=pcall(fn)
+            if not ok then
+                G.uiRefreshErrors=G.uiRefreshErrors or {}
+                if G.uiRefreshErrors[fn]~=err then G.uiRefreshErrors[fn]=err;warn("[Silly Hub / UI refresh] "..tostring(err)) end
+            elseif G.uiRefreshErrors then G.uiRefreshErrors[fn]=nil end
+        else fn() end
+    end
 end
 
 local function optionRow(parent, order, opt, accent, onToggle)
@@ -14765,19 +14871,18 @@ G.onFirstVisit("friends", function()
 	end)
 
 	Section(body, 2, "JOGANDO AGORA", A)
-	local playingList = make("Frame", { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, { list(Enum.FillDirection.Vertical, 6) })
+	local playingList = make("Frame", { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Parent = body })
 	Section(body, 4, "ONLINE", A)
-	local onlineList = make("Frame", { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, { list(Enum.FillDirection.Vertical, 6) })
+	local onlineList = make("Frame", { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Parent = body })
 
+	local virtualFriends, emptyLabels = {}, {}
 	local function clear(f)
-		for _, c in ipairs(f:GetChildren()) do
-			if c:IsA("GuiObject") then
-				c:Destroy()
-			end
-		end
+        if virtualFriends[f] then virtualFriends[f].Set({}) end
+        if emptyLabels[f] then emptyLabels[f]:Destroy();emptyLabels[f]=nil end
 	end
 	local function empty(f, msg)
-		text({ Text = msg, TextSize = 12, TextColor3 = C.Dim, Size = UDim2.new(1, 0, 0, 22), Parent = f })
+		f.Size=UDim2.new(1,0,0,22)
+        emptyLabels[f]=text({ Text = msg, TextSize = 12, TextColor3 = C.Dim, Size = UDim2.new(1, 0, 0, 22), Parent = f })
 	end
 	local function friendRow(parent, k, f, inGame)
 		local row = make("Frame", { LayoutOrder = k, Size = UDim2.new(1, 0, 0, Env.touch and 72 or 66), BackgroundColor3 = C.Surface:Lerp(A, 0.035), BorderSizePixel = 0, Parent = parent }, { corner(15), stroke(C.Stroke, 1, 0.08) })
@@ -14834,6 +14939,8 @@ G.onFirstVisit("friends", function()
 		if f.VisitorId then Ext.skinThumbnail({UserId=f.VisitorId}, av, Enum.ThumbnailSize.Size48x48) end
 	end
 
+	virtualFriends[playingList]=Ext.virtualUiCatalog(playingList,G.TI.friends,body,1,Env.touch and 72 or 66,6,function(parent,index,item) friendRow(parent,index,item,true) end,22)
+	virtualFriends[onlineList]=Ext.virtualUiCatalog(onlineList,G.TI.friends,body,1,Env.touch and 72 or 66,6,function(parent,index,item) friendRow(parent,index,item,false) end,22)
 	local loading, lastLoad = false, -100
 	local function visible()
 		return not Destroyed and G.isOpen and Gui.Enabled and G.CurrentTab == G.TI.friends and body.Parent ~= nil
@@ -14885,18 +14992,21 @@ G.onFirstVisit("friends", function()
 			loading = false
 			if not visible() then lastLoad = -100; return end
 			local nPlay, nOn = 0, 0
+            local playing, online = {}, {}
 			for _, f in ipairs(friends) do
 				local inGame = (f.LocationType == 4 or f.LocationType == 1) and f.PlaceId ~= nil
 				if inGame then
 					nPlay += 1
-					friendRow(playingList, nPlay, f, true)
+					playing[#playing+1]=f
 				else
 					nOn += 1
 					if nOn <= 30 then
-						friendRow(onlineList, nOn, f, false)
+						online[#online+1]=f
 					end
 				end
 			end
+            virtualFriends[playingList].Set(playing)
+            virtualFriends[onlineList].Set(online)
 			if nPlay == 0 then
 				empty(playingList, T("Nenhum amigo jogando agora"))
 			end
@@ -14922,7 +15032,7 @@ G.onFirstVisit("friends", function()
 	Ext.OnShow[G.TI.friends] = function()
 		load(false)
 	end
-end)
+end, true)
 
 G.onFirstVisit("network", function()
 	local tab, body = TABS[G.TI.network], G.Bodies[G.TI.network]
@@ -15435,7 +15545,8 @@ Ext.run(function()
 end)
 
 G.SHOT_HOLDS = { 2, 3, 5 }
-Ext.run(function()
+Ext.cinemaLook = {options={G.ById.vis_time,G.ById.vis_fullbright,G.ById.vis_sky,G.ById.vis_shader},cap={on={"vis_time","vis_shader"},choices={vis_time=3,vis_shader=3}}}
+G.onFirstVisit("visual", function()
 	local tab, body = TABS[G.TI.visual], G.Bodies[G.TI.visual]
 	local A = tab.accent
 	local order = 0
@@ -15593,7 +15704,7 @@ Ext.run(function()
 		{ name = "Noite neon", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 5, vis_sky = 5, vis_shader = 4 } } },
 		{ name = "Tropical", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 3, vis_sky = 3, vis_shader = 2 } } },
 		{ name = "Dia limpo", cap = { on = { "vis_time", "vis_sky", "vis_shader" }, choices = { vis_time = 2, vis_sky = 4, vis_shader = 2 } } },
-		{ name = "Cinema", cap = { on = { "vis_time", "vis_shader" }, choices = { vis_time = 3, vis_shader = 3 } } },
+		{ name = "Cinema", cap = Ext.cinemaLook.cap },
 	}
 	local function newLook(name,time,sky,shader,extra)
 		local cap={on={"vis_time","vis_sky","vis_shader"},choices={vis_time=time,vis_sky=sky,vis_shader=shader}}
@@ -15608,12 +15719,9 @@ Ext.run(function()
 	newLook("Dream World",1,9,8,{studio_bloom_intensity=.7,studio_atmo_color=3})
 	newLook("Nostalgia",4,2,17)
 	newLook("Lightweight HD",2,4,20)
-	Ext.cinemaLook = { options = LEGACY_LOOK, cap = BUILTIN[5].cap }
-	local galleryWrap = make("Frame", { LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = body }, {
-		make("UIGridLayout", { CellSize = UDim2.new(0.5, -5, 0, 76), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
-	})
-	local function lookTile(k, look, custom)
-		local b = make("TextButton", { LayoutOrder = k, Text = "", AutoButtonColor = false, BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = galleryWrap }, { corner(14) })
+	local galleryWrap = make("Frame", { LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, Parent = body })
+	local function lookTile(parent, k, look, custom)
+		local b = make("TextButton", { LayoutOrder = k, Size=UDim2.fromScale(1,1), Text = "", AutoButtonColor = false, BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = parent }, { corner(14) })
 		local bst = stroke(C.Stroke, 1, 0)
 		bst.Parent = b
 		local sc = make("UIScale", { Parent = b })
@@ -15664,20 +15772,16 @@ Ext.run(function()
 			end)
 		end
 	end
+	local virtualGallery=Ext.virtualUiCatalog(galleryWrap,G.TI.visual,body,2,76,10,function(parent,index,item)
+        lookTile(parent,index,item.look,item.custom)
+    end)
 	function Ext.rebuildGallery()
-		for _, c in ipairs(galleryWrap:GetChildren()) do
-			if c:IsA("TextButton") then
-				c:Destroy()
-			end
+        local items={}
+		for _, look in ipairs(BUILTIN) do items[#items+1]={look=look,custom=false} end
+		for _, look in ipairs(Ext.Gallery) do
+			if type(look) == "table" and type(look.cap) == "table" then items[#items+1]={look=look,custom=true} end
 		end
-		for k, look in ipairs(BUILTIN) do
-			lookTile(k, look, false)
-		end
-		for k, look in ipairs(Ext.Gallery) do
-			if type(look) == "table" and type(look.cap) == "table" then
-				lookTile(100 + k, look, true)
-			end
-		end
+        virtualGallery.Set(items)
 	end
 	Ext.rebuildGallery()
 
@@ -15812,7 +15916,7 @@ Ext.run(function()
 			Ext.takeShot()
 		end
 	end)
-end)
+end, true)
 
 function Ext.avatarIdleIds(hum)
 	local ids, seen = {}, {}
@@ -21524,6 +21628,7 @@ setOpen = function(v)
 	if G.finishMM2ModeTransition then G.finishMM2ModeTransition() end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
+	if Ext.refreshUiCatalogs then Ext.refreshUiCatalogs() end
 	if v then
 
 		G.Boot.layoutSync = Window
@@ -22386,8 +22491,8 @@ local function applyPrefsToUI()
 		G.HudControls.layout.Set(Prefs.hudLayout, true)
 		G.HudControls.size.Set(Prefs.hudSize, true)
 	end
-	Ext.shotModeSeg.Set(Prefs.shotMode, true)
-	Ext.shotHoldStepper.Set(Prefs.shotHold, true)
+	if Ext.shotModeSeg then Ext.shotModeSeg.Set(Prefs.shotMode, true) end
+	if Ext.shotHoldStepper then Ext.shotHoldStepper.Set(Prefs.shotHold, true) end
 	if Ext.shotHideStepper then
 		Ext.shotHideStepper.Set(Prefs.shotHide, true)
 	end
@@ -23154,8 +23259,8 @@ G.onFirstVisit("profiles", function()
 	end
 	local profList = make("Frame", {
 		LayoutOrder=nextOrder(), Size=UDim2.new(1,Env.touch and -5 or 0,0,0),
-		AutomaticSize=Enum.AutomaticSize.Y, BackgroundTransparency=1, Parent=listParent,
-	}, { list(Enum.FillDirection.Vertical, 0) })
+		BackgroundTransparency = 1, Parent=listParent,
+	})
 	local function partsText(p)
 		local names = {}
 		for _, part in ipairs(PARTS) do
@@ -23166,30 +23271,10 @@ G.onFirstVisit("profiles", function()
 		return table.concat(names, ", ")
 	end
 	local refreshProfiles
-	local renderedProfiles
-	refreshProfiles = function()
-
-		local unchanged = renderedProfiles and #renderedProfiles == #Ext.Profiles
-		if unchanged then
-			for i, p in ipairs(Ext.Profiles) do
-				if renderedProfiles[i] ~= p then unchanged = false; break end
-			end
-		end
-		if unchanged then return end
-		if Env.touch then
-			listParent.Size = UDim2.new(1,0,0,math.clamp(#Ext.Profiles,1,5)*62)
-		end
-		for _, c in ipairs(profList:GetChildren()) do
-			if c:IsA("Frame") or c:IsA("TextLabel") then
-				c:Destroy()
-			end
-		end
-		if #Ext.Profiles == 0 then
-			text({ LayoutOrder = 1, Text = "Nenhum perfil salvo ainda. Configure as abas e salve abaixo.", TextSize = 14, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 58), Parent = profList })
-		end
-		for k, p in ipairs(Ext.Profiles) do
-			if type(p) == "table" then
-				local row = make("Frame", { LayoutOrder=k, Size=UDim2.new(1,0,0,62), BackgroundTransparency=1, Parent=profList })
+	local renderedProfiles, emptyProfileLabel
+    local virtualProfiles=Ext.virtualUiCatalog(profList,G.TI.profiles,Env.touch and listParent or body,1,62,0,function(parent,index,item)
+        local k,p=item.k,item.p
+				local row = make("Frame", { LayoutOrder=k, Size=UDim2.new(1,0,0,62), BackgroundTransparency=1, Parent=parent })
 				if k > 1 then
 					Ext.settingsRule(row)
 				end
@@ -23224,10 +23309,23 @@ G.onFirstVisit("profiles", function()
 					scheduleSave()
 					toast("Perfil apagado", C.Sub)
 				end)
-			end
-		end
-		renderedProfiles = table.clone(Ext.Profiles)
-	end
+    end,58)
+	refreshProfiles = function()
+        local unchanged = renderedProfiles and #renderedProfiles == #Ext.Profiles
+        if unchanged then
+            for i,p in ipairs(Ext.Profiles) do if renderedProfiles[i]~=p then unchanged=false;break end end
+        end
+        if unchanged then virtualProfiles.Refresh();return end
+        if Env.touch then listParent.Size=UDim2.new(1,0,0,math.clamp(#Ext.Profiles,1,5)*62) end
+        if emptyProfileLabel then emptyProfileLabel:Destroy();emptyProfileLabel=nil end
+        local items={}
+        for k,p in ipairs(Ext.Profiles) do if type(p)=="table" then items[#items+1]={k=k,p=p} end end
+        virtualProfiles.Set(items)
+        if #Ext.Profiles==0 then
+            emptyProfileLabel=text({ LayoutOrder = 1, Text = "Nenhum perfil salvo ainda. Configure as abas e salve abaixo.", TextSize = 14, TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Size = UDim2.new(1, 0, 0, 58), Parent = profList })
+        end
+        renderedProfiles=table.clone(Ext.Profiles)
+    end
 
 	local saveCard = profileGroup("Salvar configuração atual","bookmark")
 	text({ LayoutOrder=1,Text="Nome do perfil",Font=F.Semi,TextSize=13,Size=UDim2.new(1,0,0,26),Parent=saveCard })
@@ -23352,7 +23450,7 @@ G.onFirstVisit("fab", function()
 		position=UDim2.new(1,-8,0.5,0)}).Activated:Connect(function()
 		selectTab(G.TI.visual,true)
 		G.defer(function()
-			if Destroyed or G.CurrentTab ~= G.TI.visual then return end
+			if Destroyed or G.CurrentTab ~= G.TI.visual or not Ext.shotSection or not Ext.shotSection.Parent then return end
 			local page=G.Bodies[G.TI.visual]
 			local delta=Ext.shotSection.AbsolutePosition.Y-page.AbsolutePosition.Y
 			page.CanvasPosition=Vector2.new(0,math.max(0,page.CanvasPosition.Y+delta/math.max(0.01,G.FitScale.Scale)-5))
