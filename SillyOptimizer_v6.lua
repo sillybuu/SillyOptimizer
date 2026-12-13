@@ -374,6 +374,31 @@ end
 
 local function englishDictionary()
 	return {
+		["Ajuste o som do jogo do seu jeito."] = "Tune the game audio your way.",
+		["Equilibrado"] = "Balanced",
+		["Imersivo"] = "Immersive",
+		["Foco"] = "Focus",
+		["Som natural para qualquer jogo."] = "Natural sound for any game.",
+		["Mais presença no ambiente."] = "More immersive ambience.",
+		["Menos música e distrações."] = "Less music and distraction.",
+		["Volume mais confortável."] = "More comfortable volume.",
+		["Aplicar salvo"] = "Apply saved",
+		["Volume geral"] = "Master volume",
+		["Perfil de áudio"] = "Audio profile",
+		["Predefinições"] = "Presets",
+		["Mixer"] = "Mixer",
+		["Voz (Chat)"] = "Voice chat",
+		["Abrir  ›"] = "Open  ›",
+		["Configuração atual"] = "Current setup",
+		["Controle de voz depende do jogo."] = "Voice controls depend on the game.",
+		["Conforto auditivo"] = "Listening comfort",
+		["Limitar volume individual"] = "Cap individual sounds",
+		["Limita cada som a 1,5 de volume. Não é proteção auditiva."] = "Caps each sound volume at 1.5. Not hearing protection.",
+		["As categorias são estimadas pelo nome e grupo dos sons. A equalização e o chat de voz dependem do sistema de áudio do jogo."] = "Categories are estimated from sound names and groups. Equalization and voice chat depend on the game’s audio system.",
+		["Verificar voz"] = "Check voice",
+		["Dispositivos de voz detectados"] = "Voice devices detected",
+		["Controle local não garantido."] = "Local control not guaranteed.",
+		["Nenhum dispositivo de voz compatível detectado."] = "No compatible voice device detected.",
 	["Espessura (px)"]="Thickness (px)",
 	["Tamanho do texto (px)"]="Text size (px)",
 	["Configurações ESP"]="ESP settings",
@@ -3509,74 +3534,92 @@ for _, opt in ipairs(OPTIONS) do
 end
 
 local Audio = {
-	mult = { music = 1, effects = 1, ambient = 1, ui = 1, voice = 1, steps = 1, combat = 1 },
-	muted = false,
-	limiter = false,
-	eq = 1,
-	recs = setmetatable({}, { __mode = "k" }),
-	voices = setmetatable({}, { __mode = "k" }),
-	conns = {},
-	eqFx = {},
-	running = false,
-	guard = false,
-	voiceCount = 0,
+	mult = { master = 1, music = 1, effects = 1, ambient = 1, ui = 1, voice = 1 },
+	muted = false, -- Farm owns this temporary state.
+	limiter = false, eq = 1, gains = {0, 0, 0},
+	recs = {}, voices = {}, conns = {}, eqFx = {},
+	running = false, voiceCount = 0,
 	EQ = {
-		{ name = "Desligado" },
-		{ name = "Competitivo", low = -6, mid = 2, high = 6, bars = { 0.3, 0.6, 0.95 } },
-		{ name = "Cinema", low = 6, mid = 0, high = 2, bars = { 0.95, 0.5, 0.65 } },
-		{ name = "Voz clara", low = -4, mid = 5, high = 2, bars = { 0.35, 0.95, 0.6 } },
-		{ name = "Graves", low = 8, mid = 0, high = -2, bars = { 1, 0.5, 0.35 } },
+		{ name = "Desligado", low = 0, mid = 0, high = 0 },
+		{ name = "Foco", low = 0, mid = 1, high = 0.5 },
+		{ name = "Imersivo", low = 1.5, mid = 0, high = 0.5 },
+		{ name = "Voz clara", low = -0.5, mid = 2, high = 0.5 },
+		{ name = "Graves", low = 2, mid = 0, high = -0.5 },
+		{ name = "Suave", low = 0, mid = -0.5, high = -1.5 },
+		{ name = "Personalizado" },
 	},
+	profiles = {
+		{ name = "Equilibrado", desc = "Som natural para qualquer jogo.", icon = "game", values = {0.85, 1, 0.85, 0.8, 1}, eq = 1 },
+		{ name = "Imersivo", desc = "Mais presença no ambiente.", icon = "sparkle", values = {0.9, 1, 1, 0.7, 1}, eq = 3 },
+		{ name = "Foco", desc = "Menos música e distrações.", icon = "target", values = {0.4, 1, 0.65, 0.55, 1}, eq = 2 },
+		{ name = "Suave", desc = "Volume mais confortável.", icon = "moon", values = {0.55, 0.75, 0.6, 0.5, 0.8}, eq = 6 },
+	},
+	channels = {"music", "effects", "ambient", "ui", "voice"},
 }
 Ext.run(function()
 	local KW = {
-		steps = { "footstep", "step", "running", "walk", "landing", "climb" },
-		combat = { "shot", "shoot", "gun", "fire", "hit", "punch", "slash", "sword", "reload", "bullet",
-			"impact", "swing", "explos", "blast", "attack", "damage", "kick" },
-		music = { "music", "song", "theme", "bgm", "soundtrack", "musica" },
-		ambient = { "ambient", "ambience", "rain", "wind", "bird", "water", "ocean", "forest", "crowd", "cricket" },
-		ui = { "click", "button", "hover", "menu", "notif", "select", "purchase", "coin" },
+		music = {"music", "song", "bgm", "soundtrack", "musica"},
+		ambient = {"ambient", "ambience", "rain", "wind", "bird", "water", "ocean", "forest", "cricket"},
+		ui = {"click", "button", "hover", "menu", "notif", "purchase"},
 	}
-	local function has(n, list)
-		for _, k in ipairs(list) do
-			if string.find(n, k, 1, true) then
-				return true
-			end
+	local function has(n, words)
+		for _, word in ipairs(words) do
+			if string.find(n, word, 1, true) then return true end
 		end
 		return false
 	end
-
+	local function finite(v, fallback, lo, hi)
+		if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return fallback end
+		return math.clamp(v, lo, hi)
+	end
+	function Audio.normalize(cap)
+		local out = {mult = {}, eq = 1, gains = {0, 0, 0}, limiter = false}
+		cap = type(cap) == "table" and cap or {}
+		local mult = type(cap.mult) == "table" and cap.mult or {}
+		for k in pairs(Audio.mult) do out.mult[k] = finite(mult[k], 1, 0, k == "master" and 1 or 1.5) end
+		if type(cap.eq) == "number" and Audio.EQ[cap.eq] then out.eq = cap.eq end
+		if type(cap.gains) == "table" then
+			for i = 1, 3 do out.gains[i] = finite(cap.gains[i], 0, -6, 6) end
+		end
+		out.limiter = cap.limiter == true
+		return out
+	end
+	function Audio.bands(cap)
+		cap = cap or Audio
+		if cap.eq == 7 then return cap.gains[1], cap.gains[2], cap.gains[3] end
+		local p = Audio.EQ[cap.eq] or Audio.EQ[1]
+		return p.low, p.mid, p.high
+	end
+	function Audio.capture()
+		return {mult = table.clone(Audio.mult), eq = Audio.eq, gains = table.clone(Audio.gains), limiter = Audio.limiter}
+	end
+	function Audio.capturePreferences()
+		return Audio.normalize(Audio.preferences or Audio.capture())
+	end
+	function Audio.loadPreferences(cap) Audio.preferences = Audio.normalize(cap) end
+	function Audio.pending()
+		local p = Audio.preferences
+		if not p then return false end
+		if p.eq ~= Audio.eq or p.limiter ~= Audio.limiter then return true end
+		for k, v in pairs(Audio.mult) do if not same(v, p.mult[k]) then return true end end
+		if p.eq == 7 then for i = 1, 3 do if not same(p.gains[i], Audio.gains[i]) then return true end end end
+		return false
+	end
 	function Audio.classify(s)
 		local n = string.lower(s.Name)
-		if s:FindFirstAncestorOfClass("PlayerGui") or string.find(n, "%f[%a]ui%f[%A]") then
-			return "ui"
+		if s:FindFirstAncestorOfClass("PlayerGui") then return "ui" end
+		local group = s.SoundGroup
+		if group and group ~= Audio.group then
+			local g = string.lower(group.Name)
+			if has(g, KW.music) then return "music" end
+			if has(g, KW.ambient) then return "ambient" end
+			if has(g, KW.ui) or g == "ui" or g == "gui" then return "ui" end
 		end
-		if has(n, KW.steps) then
-			return "steps"
-		end
-		if has(n, KW.combat) then
-			return "combat"
-		end
-		if Ext.inCharacter(s) then
-			return "effects"
-		end
-		if has(n, KW.music) then
-			return "music"
-		end
-		local parent = s.Parent
-		local inPart = parent ~= nil and (parent:IsA("BasePart") or parent:IsA("Attachment"))
-		if s.Looped and not inPart and (s.TimeLength == 0 or s.TimeLength > 25) then
-			return "music"
-		end
-		if has(n, KW.ambient) or (s.Looped and inPart) then
-			return "ambient"
-		end
-		if has(n, KW.ui) then
-			return "ui"
-		end
-		return "effects"
+		if has(n, KW.music) then return "music" end
+		if has(n, KW.ambient) then return "ambient" end
+		if has(n, KW.ui) or string.find(n, "%f[%a]ui%f[%A]") then return "ui" end
+		return "effects" -- Unknown sounds and old steps/combat fall into one channel.
 	end
-
 	local function ensureGroup()
 		if not Audio.group or not Audio.group.Parent then
 			local g = Instance.new("SoundGroup")
@@ -3587,276 +3630,233 @@ Ext.run(function()
 		end
 		return Audio.group
 	end
-
-	function Audio.needed()
-		if Audio.muted or Audio.limiter or Audio.eq > 1 then
-			return true
+	local function eqGroup(g)
+		if Audio.eq == 1 or not g.Parent then return end
+		-- One EQ per top-level group; do not stack EQ on nested groups.
+		if g:FindFirstAncestorOfClass("SoundGroup") then return end
+		local fx = Audio.eqFx[g]
+		local low, mid, high = Audio.bands()
+		if not fx or fx.Parent ~= g then
+			fx = Instance.new("EqualizerSoundEffect")
+			fx.Name = "SillyAudioEQ"
+			fx:SetAttribute("SillyFx", true)
+			fx.LowGain, fx.MidGain, fx.HighGain = low, mid, high
+			fx.Parent = g
+			Audio.eqFx[g] = fx
+		else
+			fx.LowGain, fx.MidGain, fx.HighGain = low, mid, high
 		end
-		for k, v in pairs(Audio.mult) do
-			if k ~= "voice" and v ~= 1 then
-				return true
+	end
+	function Audio.applyEq()
+		local low, mid, high = Audio.bands()
+		local signature = string.format("%d:%g:%g:%g", Audio.eq, low, mid, high)
+		if Audio.eq == 1 then
+			if Audio.eqConn then Audio.eqConn:Disconnect(); Audio.eqConn = nil end
+			if Audio.eqRemoveConn then Audio.eqRemoveConn:Disconnect(); Audio.eqRemoveConn = nil end
+			for _, fx in pairs(Audio.eqFx) do pcall(fx.Destroy, fx) end
+			table.clear(Audio.eqFx)
+		elseif not Audio.eqConn then
+			local g = ensureGroup()
+			pcall(eqGroup, g)
+			for _, d in ipairs(SoundService:GetDescendants()) do
+				if d:IsA("SoundGroup") then pcall(eqGroup, d) end
 			end
+			Audio.eqConn = SoundService.DescendantAdded:Connect(function(d)
+				if d:IsA("SoundGroup") then G.defer(function() if not Destroyed and Audio.eq ~= 1 then pcall(eqGroup, d) end end) end
+			end)
+			Audio.eqRemoveConn = SoundService.DescendantRemoving:Connect(function(d)
+				local fx = Audio.eqFx[d]
+				if fx then Audio.eqFx[d] = nil; pcall(fx.Destroy, fx) end
+			end)
+		elseif Audio.eqSignature ~= signature then
+			for g in pairs(Audio.eqFx) do pcall(eqGroup, g) end
 		end
+		Audio.eqSignature = signature
+	end
+	function Audio.needed()
+		if Audio.muted or Audio.limiter or Audio.eq ~= 1 then return true end
+		for k, v in pairs(Audio.mult) do if k ~= "voice" and v ~= 1 then return true end end
 		return false
 	end
-
 	function Audio.applySound(s, rec)
-		local v = Audio.muted and 0 or rec.orig * (Audio.mult[rec.cat] or 1)
-		if Audio.limiter then
-			v = math.min(v, 1.5)
-		end
+		local v = Audio.muted and 0 or rec.orig * Audio.mult.master * (Audio.mult[rec.cat] or 1)
+		if Audio.limiter then v = math.min(v, 1.5) end
 		v = math.clamp(v, 0, 10)
 		rec.set = v
-		Audio.guard = true
-		pcall(function()
-			s.Volume = v
-		end)
-		Audio.guard = false
-		if Audio.eq > 1 then
-			if not rec.routed and s.SoundGroup == nil then
-				rec.routed = true
-				pcall(function()
-					s.SoundGroup = ensureGroup()
-				end)
+		if not same(s.Volume, v) then
+			rec.guard = true
+			pcall(function() s.Volume = v end)
+			rec.guard = false
+		end
+		if Audio.eq ~= 1 then
+			if s.SoundGroup == nil then
+				local ok = pcall(function() s.SoundGroup = ensureGroup() end)
+				rec.routed = ok
 			end
 		elseif rec.routed then
 			rec.routed = false
-			pcall(function()
-				if s.SoundGroup == Audio.group then s.SoundGroup = nil end
-			end)
+			pcall(function() if s.SoundGroup == Audio.group then s.SoundGroup = nil end end)
 		end
 	end
-
+	local function untrack(s)
+		local rec = Audio.recs[s]
+		if not rec then return end
+		Audio.recs[s] = nil
+		if rec.conn then rec.conn:Disconnect() end
+		pcall(function()
+			-- Do not overwrite a newer game-authored change still awaiting its signal.
+			if rec.set == nil or same(s.Volume, rec.set) then s.Volume = rec.orig end
+			if rec.routed and s.SoundGroup == Audio.group then s.SoundGroup = nil end
+		end)
+	end
 	function Audio.track(s)
-		if not s:IsA("Sound") or s:GetAttribute("SillyFx") then
-			return
-		end
+		if not Audio.running or not s:IsA("Sound") or s:GetAttribute("SillyFx") then return end
 		local rec = Audio.recs[s]
 		if not rec then
-			rec = { orig = s.Volume, cat = Audio.classify(s) }
+			rec = {orig = s.Volume, cat = Audio.classify(s)}
 			Audio.recs[s] = rec
 			rec.conn = s:GetPropertyChangedSignal("Volume"):Connect(function()
-				if Audio.guard or not Audio.running then
-					return
-				end
-				if rec.set and same(s.Volume, rec.set) then
-					return
-				end
+				if rec.guard or not Audio.running or Audio.recs[s] ~= rec then return end
+				if rec.set ~= nil and same(s.Volume, rec.set) then return end
 				rec.orig = s.Volume
 				Audio.applySound(s, rec)
 			end)
 		end
 		Audio.applySound(s, rec)
 	end
-
 	local function roots()
-		local r = { Workspace, SoundService }
+		local r = {Workspace, SoundService}
 		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if pg then
-			r[#r + 1] = pg
-		end
+		if pg then r[#r + 1] = pg end
 		return r
 	end
-
+	local function inRoots(s)
+		for _, r in ipairs(roots()) do if s:IsDescendantOf(r) then return true end end
+		return false
+	end
 	function Audio.start()
 		Audio.generation = (Audio.generation or 0) + 1
 		local generation = Audio.generation
 		Audio.running = true
 		for _, root in ipairs(roots()) do
 			table.insert(Audio.conns, root.DescendantAdded:Connect(function(d)
-				if d:IsA("Sound") then
-					G.defer(function()
-						if Audio.running and Audio.generation == generation and d:IsDescendantOf(root) then
-							pcall(Audio.track, d)
-						end
-					end)
-				end
+				if d:IsA("Sound") then G.defer(function()
+					if Audio.running and Audio.generation == generation and inRoots(d) then pcall(Audio.track, d) end
+				end) end
+			end))
+			table.insert(Audio.conns, root.DescendantRemoving:Connect(function(d)
+				if Audio.recs[d] then G.defer(function()
+					if Audio.generation == generation and not inRoots(d) then untrack(d) end
+				end) end
 			end))
 			G.spawn(function()
 				local ok, desc = pcall(root.GetDescendants, root)
-				if not ok then
-					return
-				end
+				if not ok then return end
 				for i, d in ipairs(desc) do
-					if not Audio.running or Audio.generation ~= generation then
-						return
-					end
-					if d:IsA("Sound") then
-						pcall(Audio.track, d)
-					end
-					if i % 2000 == 0 then
-						task.wait()
-					end
+					if not Audio.running or Audio.generation ~= generation then return end
+					if d:IsA("Sound") and d:IsDescendantOf(root) then pcall(Audio.track, d) end
+					if i % 1000 == 0 then task.wait() end
 				end
 			end)
 		end
 	end
-
 	function Audio.stop()
 		Audio.running = false
-		for _, c in ipairs(Audio.conns) do
-			c:Disconnect()
-		end
+		Audio.generation = (Audio.generation or 0) + 1
+		for _, c in ipairs(Audio.conns) do c:Disconnect() end
 		table.clear(Audio.conns)
-		for s, rec in pairs(Audio.recs) do
-			if rec.conn then
-				rec.conn:Disconnect()
-			end
-			Audio.guard = true
-			pcall(function()
-				s.Volume = rec.orig
-				if rec.routed and s.SoundGroup == Audio.group then
-					s.SoundGroup = nil
-				end
-			end)
-			Audio.guard = false
-		end
-		table.clear(Audio.recs)
+		for s in pairs(Audio.recs) do untrack(s) end
 	end
-
-	function Audio.applyEq()
-		if Audio.appliedEq == Audio.eq then return end
-		Audio.appliedEq = Audio.eq
-		for _, fx in ipairs(Audio.eqFx) do
-			pcall(function()
-				fx:Destroy()
-			end)
-		end
-		table.clear(Audio.eqFx)
-		local preset = Audio.EQ[Audio.eq]
-		if not preset or not preset.low then
-			return
-		end
-		local groups = { ensureGroup() }
-		for _, d in ipairs(SoundService:GetDescendants()) do
-			if d:IsA("SoundGroup") and d ~= Audio.group then
-				groups[#groups + 1] = d
-			end
-		end
-		for _, g in ipairs(groups) do
-			local ok, fx = pcall(function()
-				local e = Instance.new("EqualizerSoundEffect")
-				e.LowGain, e.MidGain, e.HighGain = preset.low, preset.mid, preset.high
-				e:SetAttribute("SillyFx", true)
-				e.Parent = g
-				return e
-			end)
-			if ok then
-				table.insert(Audio.eqFx, fx)
-			end
-		end
-	end
-
 	function Audio.applyVoice(countOnly)
-		local m = Audio.mult.voice
-		local found = 0
+		local m = Audio.mult.master * Audio.mult.voice
 		if m == 1 then
-			for device, volume in pairs(Audio.voices) do pcall(function() device.Volume = volume end) end
+			for device, rec in pairs(Audio.voices) do pcall(function() if same(device.Volume, rec.set) then device.Volume = rec.orig end end) end
 			table.clear(Audio.voices)
 			if Audio.voiceConn then Audio.voiceConn:Disconnect(); Audio.voiceConn = nil end
-			Audio.voiceCount = 0
-			if countOnly then
-				for _, player in ipairs(Players:GetPlayers()) do
-					if player ~= LocalPlayer then
-						for _, d in ipairs(player:GetDescendants()) do
-							if d.ClassName == "AudioDeviceInput" then Audio.voiceCount += 1 end
-						end
+			if Audio.voiceRemoveConn then Audio.voiceRemoveConn:Disconnect(); Audio.voiceRemoveConn = nil end
+		elseif Audio.voiceMultiplier ~= m or not Audio.voiceConn then
+			local function applyDevice(device)
+				if device.ClassName ~= "AudioDeviceInput" or device:IsDescendantOf(LocalPlayer) then return end
+				pcall(function()
+					local rec = Audio.voices[device]
+					if not rec then rec = {orig = device.Volume} end
+					if rec.set ~= nil and not same(device.Volume, rec.set) then rec.orig = device.Volume end
+					local value = math.clamp(rec.orig * Audio.mult.master * Audio.mult.voice, 0, 3)
+					device.Volume = value
+					rec.set = device.Volume
+					Audio.voices[device] = rec
+				end)
+			end
+			if not Audio.voiceConn then
+				Audio.voiceConn = Players.DescendantAdded:Connect(applyDevice)
+				Audio.voiceRemoveConn = Players.DescendantRemoving:Connect(function(d)
+					local rec = Audio.voices[d]
+					if rec then
+						pcall(function() if same(d.Volume, rec.set) then d.Volume = rec.orig end end)
+						Audio.voices[d] = nil
 					end
+				end)
+				for _, player in ipairs(Players:GetPlayers()) do
+					if player ~= LocalPlayer then for _, d in ipairs(player:GetDescendants()) do applyDevice(d) end end
 				end
-			end
-			return
-		end
-		local function applyDevice(device)
-			if device.ClassName ~= "AudioDeviceInput" or device:IsDescendantOf(LocalPlayer) then return end
-			pcall(function()
-				if Audio.voices[device] == nil then Audio.voices[device] = device.Volume end
-				device.Volume = Audio.voices[device] * Audio.mult.voice
-			end)
-		end
-		if not Audio.voiceConn then
-			Audio.voiceConn = Players.DescendantAdded:Connect(applyDevice)
-		end
-		for _, player in ipairs(Players:GetPlayers()) do
-			if player ~= LocalPlayer then
-				for _, device in ipairs(player:GetDescendants()) do applyDevice(device) end
+			else
+				for device in pairs(Audio.voices) do applyDevice(device) end
 			end
 		end
-		for _ in pairs(Audio.voices) do found += 1 end
-		Audio.voiceCount = found
+		Audio.voiceMultiplier = m
+		if countOnly then
+			local found = 0
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= LocalPlayer then for _, d in ipairs(player:GetDescendants()) do if d.ClassName == "AudioDeviceInput" then found = found + 1 end end end
+			end
+			Audio.voiceCount = found
+		end
 	end
-
 	function Audio.refresh()
 		if Destroyed then return end
 		Audio.applyEq()
+		local previous = Audio.applied
+		local routing = Audio.eq ~= 1
+		local all = not previous or previous.muted ~= Audio.muted or previous.limiter ~= Audio.limiter
+			or previous.mult.master ~= Audio.mult.master or previous.routing ~= routing
 		if Audio.needed() then
 			if not Audio.running then
 				Audio.start()
 			else
-				for s, rec in pairs(Audio.recs) do
-					pcall(Audio.applySound, s, rec)
+				local changed = {}
+				if not all then
+					for _, key in ipairs(Audio.channels) do
+						if key ~= "voice" and previous.mult[key] ~= Audio.mult[key] then changed[key] = true end
+					end
 				end
-			end
-		elseif Audio.running then
-			Audio.stop()
-		end
-		Audio.applyVoice()
-	end
-
-	function Audio.count()
-		local n = 0
-		for _ in pairs(Audio.recs) do
-			n += 1
-		end
-		return n
-	end
-
-	function Audio.capture()
-		return { mult = table.clone(Audio.mult), limiter = Audio.limiter, eq = Audio.eq }
-	end
-
-	function Audio.capturePreferences()
-		local p=Audio.preferences or {mult=Audio.mult,eq=Audio.eq}
-		return {mult=table.clone(p.mult),eq=p.eq}
-	end
-	function Audio.loadPreferences(cap)
-		local p={mult={music=1,effects=1,ambient=1,ui=1,voice=1,steps=2,combat=2},eq=1}
-		if type(cap)=="table" then
-			if type(cap.mult)=="table" then
-				for k in pairs(p.mult) do
-					local v=cap.mult[k]
-					if type(v)=="number" and v==v then
-						if k=="steps" or k=="combat" then
-							if v==1.5 or v==2 or v==3 then p.mult[k]=v end
-						else p.mult[k]=math.clamp(v,0,2) end
+				if all or next(changed) then
+					for s, rec in pairs(Audio.recs) do
+						if all or changed[rec.cat] then pcall(Audio.applySound, s, rec) end
 					end
 				end
 			end
-			if type(cap.eq)=="number" and Audio.EQ[cap.eq] then p.eq=cap.eq end
+		elseif Audio.running then Audio.stop() end
+		if not routing and Audio.group then
+			pcall(Audio.group.Destroy, Audio.group);Audio.group=nil
 		end
-		Audio.preferences=p
+		Audio.applied = {mult=table.clone(Audio.mult), muted=Audio.muted, limiter=Audio.limiter, routing=routing}
+		Audio.applyVoice()
+	end
+	function Audio.count()
+		local n = 0
+		for _ in pairs(Audio.recs) do n = n + 1 end
+		return n
 	end
 	function Audio.load(cap)
-		if type(cap) ~= "table" then
-			return
-		end
-		if type(cap.mult) == "table" then
-			for k, v in pairs(cap.mult) do
-				if Audio.mult[k] ~= nil and type(v) == "number" then
-					Audio.mult[k] = v
-				end
-			end
-		end
-		Audio.limiter = cap.limiter == true
-		if type(cap.eq) == "number" and Audio.EQ[cap.eq] then
-			Audio.eq = cap.eq
-		end
-		Audio.loadPreferences(cap)
+		if type(cap) ~= "table" then return end
+		local p = Audio.normalize(cap)
+		Audio.mult, Audio.eq, Audio.gains, Audio.limiter = p.mult, p.eq, p.gains, p.limiter
+		Audio.loadPreferences(p)
 		Audio.refresh()
 	end
-
 	function Audio.shutdown()
 		Audio.stop()
-		Audio.eq, Audio.mult.voice = 1, 1
+		Audio.eq, Audio.mult.master, Audio.mult.voice = 1, 1, 1
 		Audio.applyEq()
 		Audio.applyVoice()
 		if Audio.group then Audio.group:Destroy(); Audio.group = nil end
@@ -8746,7 +8746,7 @@ local TABS = {
 	{ id = "visual", name = "Visual", kicker = "VISUAL", accent = C.Pink,
 	  title = "Deixe do seu jeito", sub = "Horário, céu, shaders e print limpa" },
 	{ id = "audio", name = "Áudio", kicker = "ÁUDIO", accent = C.Rose,
-	  title = "Ouça o que importa", sub = "Mixer, realce de passos e combate, equalizador e voice" },
+	  title = "Áudio", sub = "Ajuste o som do jogo do seu jeito." },
 	{ id = "protect", name = "Proteção", kicker = "PROTEÇÃO", accent = C.Terra,
 	  title = "Jogue tranquilo", sub = "Anti-fling, anti-AFK, reconexão e privacidade" },
 	{ id = "hud", name = "HUD", kicker = "HUD", accent = C.Blush,
@@ -20590,235 +20590,455 @@ Ext.run(function()
 end)
 
 G.onFirstVisit("audio", function()
-	local tab, body = TABS[G.TI.audio], G.Bodies[G.TI.audio]
-	local A = tab.accent
-	local order = 0
-	local function nextOrder()
-		order += 1
-		return order
-	end
-	local audioUI = {}
+	local body, page = G.Bodies[G.TI.audio], G.Pages[G.TI.audio]
+	local A = TABS[G.TI.audio].accent
+	body.Active=true
 	if not Audio.preferences then Audio.loadPreferences(nil) end
-	local function preferences() return Audio.preferences end
-
-	local eqCard = Ext.card(body, nextOrder(), 132)
-	eqCard.BackgroundColor3 = C.Surface:Lerp(A, 0.05)
-	text({ Text = "EQUALIZADOR", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(200, 14), Parent = eqCard })
-	local eqName = text({ Text = "", Font = F.Heavy, TextSize = 20, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(0.5, -18, 0, 24), Parent = eqCard })
-	local voiceL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 60), Size = UDim2.new(0.5, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = eqCard })
-	audioUI.eqStep = Stepper(eqCard, {
-		choices = { 1, 2, 3, 4, 5 },
-		index = preferences().eq,
-		width = 150,
-		fmt = function(v)
-			return T(Audio.EQ[v].name)
-		end,
-		onChange = function(v)
-			preferences().eq = v
-			Audio.eq = v
-			Audio.refresh()
-			Hooks.changed()
-			toast(T("Equalizador") .. ": " .. T(Audio.EQ[v].name), A)
-		end,
-	}, A, 0)
-	audioUI.eqStep.frame.AnchorPoint = Vector2.new(0, 0)
-	audioUI.eqStep.frame.Position = UDim2.fromOffset(18, 86)
-	local barsHolder = make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -18), Size = UDim2.fromOffset(170, 96), BackgroundTransparency = 1, Parent = eqCard })
-	local bars = {}
-	for k, lbl in ipairs({ "Graves", "Médios", "Agudos" }) do
-		local x = (k - 1) * 58
-		local trackF = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, x, 1, -18), Size = UDim2.fromOffset(40, 74), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = barsHolder }, { corner(10) })
-		local fill = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0.5), BackgroundColor3 = A, BorderSizePixel = 0, Parent = trackF }, { corner(10) })
-		make("UIGradient", { Rotation = 90, Color = ColorSequence.new(A:Lerp(C.White, 0.25), A), Parent = fill })
-		text({ Text = lbl, Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, x - 6, 1, 0), Size = UDim2.fromOffset(52, 14), Parent = barsHolder })
-		bars[k] = fill
+	local root = make("Frame", {Name="AudioDashboard", LayoutOrder=1, Size=UDim2.new(1,0,0,1), BackgroundTransparency=1, Parent=body})
+	local function panel(parent, name)
+		return make("Frame", {Name=name, BackgroundColor3=C.Surface:Lerp(A,0.025), BorderSizePixel=0, Parent=parent}, {corner(12), stroke(C.Stroke,1,0.25)})
 	end
-	local barGoals, barTweens = {}, {}
-	local function paintEq(bounce)
-		local selected = preferences().eq
-		local preset = Audio.EQ[selected]
-		local h = preset.bars or { 0.5, 0.5, 0.5 }
-		for k, f in ipairs(bars) do
-			local target = UDim2.fromScale(1, h[k])
-			local activeTween = barTweens[k]
-			local running = activeTween and session.tweens[activeTween] ~= nil
-			if bounce or barGoals[k] ~= target or (not running and f.Size ~= target) then
-				if running then activeTween:Cancel() end
-				if bounce then f.Size = UDim2.fromScale(1, 0.1) end
-				barGoals[k] = target
-				barTweens[k] = tween(f, 0.6 + k * 0.08, { Size = target }, EASE.Back)
-			elseif not running then
-				barTweens[k] = nil
-			end
+	local function button(parent, caption)
+		return make("TextButton", {Text=T(caption), Font=F.Semi, TextSize=12, TextColor3=C.Text, AutoButtonColor=false, BackgroundColor3=C.Surface2, BorderSizePixel=0, Parent=parent}, {corner(9),stroke(C.Stroke,1,0.4)})
+	end
+	local function label(parent, caption, size, color, bold)
+		return text({Text=caption, TextSize=size or 12, TextColor3=color or C.Text, Font=bold and F.Bold or F.Reg, TextTruncate=Enum.TextTruncate.AtEnd, Parent=parent})
+	end
+	local function box(obj,x,y,w,h)
+		obj.Position=UDim2.fromOffset(x,y); obj.Size=UDim2.fromOffset(math.max(1,w),math.max(1,h))
+	end
+	-- Native vector marks: no image download, asset upload or executor dependency.
+	local function icon(parent, name, color)
+		local host=make("Frame",{BackgroundTransparency=1,Size=UDim2.fromOffset(22,22),Parent=parent})
+		local function line(x1,y1,x2,y2,thickness)
+			local dx,dy=x2-x1,y2-y1
+			return make("Frame",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromOffset((x1+x2)/2,(y1+y2)/2),Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),thickness or 2),Rotation=math.deg(math.atan2(dy,dx)),BackgroundColor3=color,BorderSizePixel=0,Parent=host},{corner("full")})
 		end
-		Ext.setVisualProp(eqName, "Text", T(preset.name) .. (Audio.eq~=selected and " · salvo" or ""))
-		Ext.setVisualProp(voiceL, "Text", Audio.voiceCount > 0 and (Audio.voiceCount .. " " .. T("vozes no servidor")) or T("Sem voice novo neste servidor"))
-	end
-	Ext.TabEnter = Ext.TabEnter or {}
-	Ext.TabEnter[G.TI.audio] = function()
-		Audio.applyVoice(true)
-		paintEq(true)
-	end
-
-	Section(body, nextOrder(), "MIXER", A)
-	local LEVELS = { 0, 25, 50, 75, 100, 125, 150, 200 }
-	local function levelIndex(m)
-		local best, bi = 99, 5
-		for i, v in ipairs(LEVELS) do
-			if math.abs(v / 100 - m) < best then
-				best, bi = math.abs(v / 100 - m), i
-			end
+		local function rect(x,y,w,h,filled)
+			local r=make("Frame",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=color,BackgroundTransparency=filled and 0 or 1,BorderSizePixel=0,Parent=host},{corner(2)})
+			if not filled then stroke(color,1.5,0).Parent=r end
+			return r
 		end
-		return bi
-	end
-	local MIX = {
-		{ "music", "Música", "Trilha sonora do jogo" },
-		{ "effects", "Efeitos", "Sons de ação, objetos e personagens" },
-		{ "ambient", "Ambiente", "Vento, chuva, natureza e fundo" },
-		{ "ui", "Interface", "Cliques e sons de menu" },
-		{ "voice", "Voz", "Voice chat dos outros (jogos com voice novo)" },
-	}
-	audioUI.mix = {}
-	local function mixStatus(r, m, unapplied)
-		if unapplied then
-			r.SetStatus(T("Salvo · não aplicado"), C.Sub)
-		elseif m == 0 then
-			r.SetStatus(T("Mudo"), C.Warn)
-		elseif m == 1 then
-			r.SetStatus(T("Original"), C.Dim)
-		elseif m > 1 then
-			r.SetStatus(T("Mais alto que o original"), A)
+		if name=="music" then
+			line(9,15,9,5); line(9,5,18,3); line(18,3,18,13); rect(3,14,7,5,true);rect(12,12,7,5,true)
+		elseif name=="mic" then
+			rect(8,2,6,12,false);line(5,9,5,13);line(17,9,17,13);line(5,13,8,16);line(17,13,14,16);line(8,16,14,16);line(11,16,11,20);line(7,20,15,20)
+		elseif name=="speaker" or name=="mute" then
+			rect(2,8,5,7,false);line(7,8,12,4);line(12,4,12,18);line(12,18,7,15)
+			if name=="mute" then line(15,8,21,14);line(15,14,21,8) else line(15,8,17,11);line(17,11,15,14);line(18,5,21,11);line(21,11,18,17) end
+		elseif name=="ambient" then
+			line(2,16,7,8);line(7,8,12,16);line(10,12,15,5);line(15,5,21,16);line(2,16,21,16)
+		elseif name=="game" then
+			rect(2,6,18,12,false);line(5,12,11,12);line(8,9,8,15);rect(15,9,2,2,true);rect(17,13,2,2,true)
+		elseif name=="layout" then
+			rect(2,4,18,13,false);line(11,17,11,20);line(7,20,15,20)
+		elseif name=="check" then line(5,11,9,15);line(9,15,18,6)
+		elseif name=="moon" then
+			line(13,3,7,5);line(7,5,4,10);line(4,10,6,16);line(6,16,12,19);line(12,19,18,16);line(18,16,12,14);line(12,14,9,9);line(9,9,13,3)
 		else
-			r.SetStatus(T("Mais baixo que o original"), A)
-		end
-		r.SetOn(m ~= 1)
-	end
-	for _, mx in ipairs(MIX) do
-		local key = mx[1]
-		local r = Row(body, nextOrder(), { title = mx[2], desc = mx[3], accent = A, status = true, rightWidth = 150, pressable = false })
-		local st = Stepper(r.frame, {
-			choices = LEVELS,
-			index = levelIndex(preferences().mult[key]),
-			fmt = function(v)
-				return v .. "%"
-			end,
-			onChange = function(v)
-				preferences().mult[key] = v / 100
-				Audio.mult[key] = v / 100
-				Audio.refresh()
-				mixStatus(r, Audio.mult[key])
-				Hooks.changed()
-			end,
-		}, A, 16)
-		audioUI.mix[key] = { row = r, step = st }
-		mixStatus(r, Audio.mult[key], Audio.mult[key]~=preferences().mult[key])
-	end
-
-	Section(body, nextOrder(), "REALCES", A)
-	local BOOSTS = { 150, 200, 300 }
-	local function boostRow(key, title, desc)
-		local idx = table.find(BOOSTS,preferences().mult[key]*100) or 2
-		local r
-		r = SwitchRow(body, nextOrder(), {
-			title = title,
-			desc = desc,
-			accent = A,
-			status = true,
-			initial = Audio.mult[key] > 1,
-			stepper = {
-				choices = BOOSTS,
-				index = idx,
-				fmt = function(v)
-					return v .. "%"
-				end,
-				onChange = function(v, i)
-					idx = i
-					preferences().mult[key]=v/100
-					if scheduleSave then scheduleSave() end
-					if r.switch.value then
-						Audio.mult[key] = v / 100
-						Audio.refresh()
-						Hooks.changed()
-					end
-				end,
-			},
-			onToggle = function(v)
-				Audio.mult[key] = v and preferences().mult[key] or 1
-				Audio.refresh()
-				Hooks.changed()
-				toast(T(title) .. " " .. T(v and "ligado" or "desligado"), v and A or C.Sub)
-			end,
-		})
-		return r
-	end
-	audioUI.steps = boostRow("steps", "Realçar passos", "Ouça quem está chegando")
-	audioUI.combat = boostRow("combat", "Realçar sons de combate", "Tiros, golpes e explosões mais altos")
-	local savedMusic = preferences().mult.music>0 and preferences().mult.music or 1
-	audioUI.noMusic = SwitchRow(body, nextOrder(), {
-		title = "Remover música",
-		desc = "Tira só a trilha sonora, o resto continua",
-		accent = A,
-		status = true,
-		initial = Audio.mult.music == 0,
-		onToggle = function(v)
-			if v then
-				savedMusic = Audio.mult.music > 0 and Audio.mult.music or 1
-				Audio.mult.music = 0
-			else
-				Audio.mult.music = savedMusic
+			local fallback=({sparkle="spark",target="target",gear="gear",sliders="sliders",wave="wave",layers="card",restore="motionRestore"})[name] or "spark"
+			local _,loaded=Ext.icon(host,name,20,color)
+			if not loaded then
+				local _,fg,holes=Ext.drawIcon(host,fallback,20)
+				for _,p in ipairs(fg) do p.BackgroundColor3=color end
+				for _,p in ipairs(holes) do p.BackgroundColor3=C.Surface end
 			end
-			Audio.refresh()
-			Hooks.changed()
-		end,
-	})
-	audioUI.limiter = SwitchRow(body, nextOrder(), {
-		title = "Abafar sons muito altos",
-		desc = "Evita estouros e sustos de volume",
-		accent = A,
-		status = true,
-		initial = Audio.limiter,
-		onToggle = function(v)
-			Audio.limiter = v
-			Audio.refresh()
-			Hooks.changed()
-		end,
-	})
-
-	text({
-		LayoutOrder = nextOrder(),
-		Text = "O Roblox não informa o tipo de cada som: passos, combate e música são identificados pelo nome e pelo lugar do som. Funciona na maioria dos jogos.",
-		TextSize = 11, TextColor3 = C.Dim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 30), Parent = body,
-	})
-
-	local audioApplyRow=Row(body,nextOrder(),{title="Aplicar áudio salvo",desc="Aplica os valores salvos do mixer e equalizador.",accent=A,rightWidth=140,pressable=false})
-	local audioApplyButton=Button(audioApplyRow.frame,{text="Aplicar",style="tinted",accent=A,size=UDim2.fromOffset(110,34),anchor=Vector2.new(1,0.5),position=UDim2.new(1,-16,0.5,0)})
-	audioApplyButton.Activated:Connect(function()
-		local p=preferences()
-		for _,key in ipairs({"music","effects","ambient","ui","voice"}) do Audio.mult[key]=p.mult[key] end
-		Audio.eq=p.eq; Audio.refresh(); Hooks.changed()
-		if Ext.syncAudioUI then Ext.syncAudioUI() end
-	end)
-
-	function Ext.syncAudioUI()
-		for key, m in pairs(audioUI.mix) do
-			m.step.Set(levelIndex(preferences().mult[key]), true)
-			mixStatus(m.row, Audio.mult[key], Audio.mult[key]~=preferences().mult[key])
 		end
-		audioUI.eqStep.Set(preferences().eq, true)
-		audioUI.steps.stepper.Set(table.find(BOOSTS,preferences().mult.steps*100) or 2,true)
-		audioUI.combat.stepper.Set(table.find(BOOSTS,preferences().mult.combat*100) or 2,true)
-		audioUI.steps.Set(Audio.mult.steps > 1)
-		audioUI.combat.Set(Audio.mult.combat > 1)
-		audioUI.noMusic.Set(Audio.mult.music == 0)
-		audioUI.limiter.Set(Audio.limiter)
-		for _, r in ipairs({ audioUI.steps, audioUI.combat, audioUI.noMusic, audioUI.limiter }) do
-			local on = r.switch.value
-			r.SetStatus(T(on and "Ativo" or "Desligado"), on and A or C.Dim)
-		end
-		paintEq(false)
+		return host
 	end
-	G.addRefresh("audio", Ext.syncAudioUI)
-end)
+	local headings={}
+	local function title(parent, caption, glyph)
+		local i=icon(parent,glyph,A);box(i,13,11,22,22)
+		local l=label(parent,caption,16,C.Text,true)
+		l.Position=UDim2.fromOffset(43,8);l.Size=UDim2.new(1,-54,0,28)
+		headings[parent]={label=l,icon=i}
+		return l
+	end
+	local nav=panel(root,"AudioNavigation")
+	local status=label(root,"",11,C.Sub,true)
+	local apply=button(root,"Aplicar salvo")
+	local restore=button(root,"Restaurar")
+	local tabButtons, navLabels, navIcons, views={},{},{},{}
+	local selected=1
+	local layout, sync, commit
+	local drag
+	local function cancelDrag()
+		if not drag then return end
+		local d=drag;drag=nil
+		if d.stateConn then d.stateConn:Disconnect() end
+		if body.Parent then body.ScrollingEnabled=d.wasScrolling end
+		if commit then commit() end
+	end
+	local function show(index)
+		cancelDrag();selected=index
+		for i,v in ipairs(views) do
+			v.Visible=i==index
+			tabButtons[i].BackgroundColor3=i==index and C.Surface2:Lerp(A,.27) or C.Surface
+			navLabels[i].TextColor3=i==index and A or C.Sub
+			tabButtons[i]:FindFirstChildOfClass("UIStroke").Color=i==index and A or C.Stroke
+		end
+		body.CanvasPosition=Vector2.zero
+		if layout then layout() end
+		if sync then sync(true) end
+	end
+	for i, data in ipairs({{"Mixer","sliders"},{"Equalizador","wave"},{"Ajustes","gear"}}) do
+		local b=button(nav,data[1]);tabButtons[i]=b
+		b.Text=""
+		local ic=icon(b,data[2],A);navIcons[i]=ic;box(ic,8,10,22,22)
+		local l=label(b,data[1],12,C.Text,true);navLabels[i]=l;l.Position=UDim2.fromOffset(34,0);l.Size=UDim2.new(1,-37,1,0)
+		b.Activated:Connect(function() show(i) end)
+		views[i]=make("Frame",{Name=data[1],BackgroundTransparency=1,Visible=i==1,Parent=root})
+	end
+	local mixer=views[1]
+	local masterCard=panel(mixer,"Master")
+	local mixCard=panel(mixer,"Channels");title(mixCard,"Mixer", "sliders")
+	local mixHint=label(mixCard,"Controle de voz depende do jogo.",11,C.Dim)
+	local profileCard=panel(mixer,"Profiles");title(profileCard,"Perfil de áudio","layers")
+	local quick=panel(mixer,"EqualizerShortcut");title(quick,"Equalizador","wave")
+	local quickState=label(quick,"",12,C.Sub)
+	local quickOpen=button(quick,"Abrir  ›");quickOpen.Activated:Connect(function() show(2) end)
+	local eq=views[2]
+	local eqCard=panel(eq,"Bands");title(eqCard,"Equalizador","wave")
+	local eqState=label(eqCard,"",12,A,true)
+	local graph=make("Frame",{BackgroundColor3=C.Bg,BorderSizePixel=0,Parent=eqCard},{corner(9)})
+	local graphZero=make("Frame",{Position=UDim2.fromScale(.08,.5),Size=UDim2.fromScale(.84,0),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=graph})
+	graphZero.Size=UDim2.new(.84,0,0,1)
+	local graphDots,graphLines={},{}
+	for i=1,3 do
+		graphDots[i]=make("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(9,9),BackgroundColor3=A,BorderSizePixel=0,ZIndex=3,Parent=graph},{corner("full")})
+		if i<3 then graphLines[i]=make("Frame",{AnchorPoint=Vector2.new(.5,.5),BackgroundColor3=A,BorderSizePixel=0,ZIndex=2,Parent=graph},{corner("full")}) end
+	end
+	local eqPresets=panel(eq,"EQPresets");title(eqPresets,"Predefinições","layers")
+	local eqButtons={}
+	local settings=views[3]
+	local comfort=panel(settings,"Comfort");title(comfort,"Conforto auditivo","headset")
+	local limitLabel=label(comfort,"Limitar volume individual",14,C.Text,true)
+	local limitDesc=text({Text="Limita cada som a 1,5 de volume. Não é proteção auditiva.",TextSize=12,TextColor3=C.Sub,TextWrapped=true,Parent=comfort})
+	local limit=button(comfort,"Desligado")
+	local compat=panel(settings,"Compatibility");title(compat,"Compatibilidade","gear")
+	local compatText=text({Text="As categorias são estimadas pelo nome e grupo dos sons. A equalização e o chat de voz dependem do sistema de áudio do jogo.",TextSize=12,TextColor3=C.Sub,TextWrapped=true,Parent=compat})
+	local voiceText=text({Text="",TextSize=12,TextColor3=C.Sub,TextWrapped=true,Parent=compat})
+	local inspect=button(compat,"Verificar voz")
+	local sliders, muteMemory={},{}
+	local pendingRefresh, dirty=nil,false
+	local function flush()
+		if pendingRefresh then G.cancel(pendingRefresh);pendingRefresh=nil end
+		Audio.refresh()
+	end
+	local function queue()
+		dirty=true
+		if pendingRefresh then return end
+		pendingRefresh=G.delay(.075,function()
+			pendingRefresh=nil
+			if not Destroyed and root.Parent then Audio.refresh();if sync then sync(false) end end
+		end)
+	end
+	commit=function()
+		if not dirty or Destroyed then return end
+		dirty=false;flush();Hooks.changed()
+		if sync and root.Parent then sync(false) end
+	end
+	local function immediate()
+		cancelDrag();dirty=false;flush();Hooks.changed();if sync then sync(true) end
+	end
+	local function touchSize(base,maxSize)
+		if not Env.touch then return base end
+		return math.clamp(math.ceil(base/math.max(.01,G.FitScale.Scale)),base,maxSize)
+	end
+	local function rowMetrics(w)
+		local narrow=w<345 or (Env.touch and w*G.FitScale.Scale<420)
+		local control=Env.touch and touchSize(38,88) or 34
+		local h=narrow and (control+math.max(34,control)+6) or (control+12)
+		return narrow,control,h
+	end
+	local function setVolume(key,v)
+		Audio.mult[key]=v/100;Audio.preferences.mult[key]=v/100
+		if v>0 then muteMemory[key]=v end
+	end
+	local function setBand(index,v)
+		local low,mid,high=Audio.bands()
+		Audio.gains={low,mid,high};Audio.gains[index]=v;Audio.eq=7
+		Audio.preferences.eq=7;Audio.preferences.gains=table.clone(Audio.gains)
+	end
+	local function slider(parent,caption,glyph,min,max,step,suffix,get,set,key)
+		local row=make("Frame",{BackgroundTransparency=1,Parent=parent})
+		local ic=icon(row,glyph,C.Sub)
+		local name=label(row,caption,13,C.Text,true)
+		local field=make("TextBox",{Text="",Font=F.Bold,TextSize=12,TextColor3=C.Text,BackgroundColor3=C.Surface2,BorderSizePixel=0,ClearTextOnFocus=false,Parent=row},{corner(7)})
+		local hit=make("TextButton",{Text="",BackgroundTransparency=1,AutoButtonColor=false,Parent=row})
+		local rail=make("Frame",{AnchorPoint=Vector2.new(0,.5),Position=UDim2.new(0,10,.5,0),Size=UDim2.new(1,-20,0,6),BackgroundColor3=C.Off,BorderSizePixel=0,Parent=hit},{corner("full")})
+		local fill=make("Frame",{BackgroundColor3=A,BorderSizePixel=0,Parent=rail},{corner("full")})
+		local knob=make("Frame",{AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(Env.touch and 19 or 15,Env.touch and 19 or 15),BackgroundColor3=C.White,BorderSizePixel=0,Parent=rail},{corner("full")})
+		local mute, muteOn, muteOff
+		if key then
+			mute=button(row,"");muteOn=icon(mute,"speaker",C.Sub);muteOff=icon(mute,"mute",A)
+			for _,i in ipairs({muteOn,muteOff}) do i.AnchorPoint=Vector2.new(.5,.5);i.Position=UDim2.fromScale(.5,.5) end
+			mute.Activated:Connect(function()
+				local v=get()
+				if v>0 then muteMemory[key]=v;set(0) else set(muteMemory[key] or 100) end
+				immediate()
+			end)
+		end
+		local api={row=row,get=get}
+		function api.layout(w,h)
+			local narrow,control=rowMetrics(w)
+			local reserve=key and control+7 or 0
+			local valueW=Env.touch and touchSize(48,115) or 58
+			local iconSize=Env.touch and touchSize(20,45) or 22
+			local textH=narrow and control or h
+			local nameW=Env.touch and touchSize(100,210) or 112
+			name.TextSize=Env.touch and touchSize(13,32) or 13
+			field.TextSize=Env.touch and touchSize(12,28) or 12
+			local iScale=ic:FindFirstChildOfClass("UIScale") or make("UIScale",{Parent=ic})
+			iScale.Scale=iconSize/22
+			box(ic,1,(textH-iconSize)/2,22,22)
+			local start=iconSize+8
+			box(name,start,0,narrow and w-valueW-reserve-start-6 or nameW,textH)
+			box(field,w-valueW-reserve,narrow and 0 or (h-control)/2,valueW,control)
+			if mute then
+				box(mute,w-control,narrow and 0 or (h-control)/2,control,control)
+				for _,host in ipairs({muteOn,muteOff}) do
+					local sc=host:FindFirstChildOfClass("UIScale") or make("UIScale",{Parent=host});sc.Scale=iconSize/22
+				end
+			end
+			local left=narrow and 0 or start+nameW+4
+			local right=narrow and w or w-valueW-reserve-5
+			box(hit,left,narrow and control+2 or 0,right-left,narrow and h-control-2 or h)
+			local knobSize=Env.touch and touchSize(15,35) or 15
+			knob.Size=UDim2.fromOffset(knobSize,knobSize)
+			rail.Size=UDim2.new(1,-20,0,Env.touch and touchSize(5,16) or 6)
+		end
+		function api.paint()
+			local v=get()
+			local p=math.clamp((v-min)/(max-min),0,1)
+			fill.Size=UDim2.fromScale(p,1);knob.Position=UDim2.fromScale(p,.5)
+			if not field:IsFocused() then field.Text=string.format(step<1 and "%g%s" or "%d%s",step<1 and v or math.floor(v+.5),suffix) end
+			if mute then muteOn.Visible=v>0;muteOff.Visible=v==0;mute.BackgroundColor3=v==0 and C.Surface2:Lerp(A,.2) or C.Surface2 end
+		end
+		local function change(v)
+			if type(v)~="number" or v~=v or v==math.huge or v==-math.huge then api.paint();return end
+			v=math.clamp(math.floor((v-min)/step+.5)*step+min,min,max)
+			if math.abs(v-get())<.0001 then api.paint();return end
+			set(v);api.paint();queue()
+		end
+		local function fromX(x)
+			if rail.AbsoluteSize.X>0 then change(min+math.clamp((x-rail.AbsolutePosition.X)/rail.AbsoluteSize.X,0,1)*(max-min)) end
+		end
+		hit.InputBegan:Connect(function(input)
+			if not isPress(input) or drag then return end
+			drag={input=input,wasScrolling=body.ScrollingEnabled,move=fromX}
+			local d=drag
+			body.ScrollingEnabled=false
+			d.stateConn=input:GetPropertyChangedSignal("UserInputState"):Connect(function()
+				if drag==d and (input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel) then cancelDrag() end
+			end)
+			fromX(input.Position.X)
+		end)
+		field.FocusLost:Connect(function()
+			local v=tonumber((field.Text:gsub(",","."):gsub("%%",""):gsub("dB","")))
+			if v then change(v) end
+			api.paint();commit()
+		end)
+		sliders[#sliders+1]=api
+		return api
+	end
+	local master=slider(masterCard,"Volume geral","speaker",0,100,1,"%",function() return Audio.mult.master*100 end,function(v) setVolume("master",v) end,"master")
+	local channelRows={}
+	local channels={{"music","Música","music"},{"effects","Efeitos","sparkle"},{"ambient","Ambiente","ambient"},{"ui","Interface","layout"},{"voice","Voz (Chat)","mic"}}
+	for _,c in ipairs(channels) do
+		local key=c[1]
+		channelRows[#channelRows+1]=slider(mixCard,c[2],c[3],0,150,1,"%",function() return Audio.mult[key]*100 end,function(v) setVolume(key,v) end,key)
+	end
+	local profileButtons={}
+	for i,p in ipairs(Audio.profiles) do
+		local b=button(profileCard,"");local ic=icon(b,p.icon,A);box(ic,9,13,22,22)
+		local n=label(b,p.name,14,C.Text,true);n.Position=UDim2.fromOffset(40,4);n.Size=UDim2.new(1,-72,0,22)
+		local d=label(b,p.desc,11,C.Sub);d.Position=UDim2.fromOffset(40,25);d.Size=UDim2.new(1,-48,0,20)
+		local check=icon(b,"check",A);check.AnchorPoint=Vector2.new(1,.5);check.Position=UDim2.new(1,-9,.5,0)
+		profileButtons[i]={button=b,check=check,icon=ic,name=n,desc=d}
+		b.Activated:Connect(function()
+			for j,k in ipairs(Audio.channels) do Audio.mult[k]=p.values[j];Audio.preferences.mult[k]=p.values[j] end
+			Audio.eq=p.eq;Audio.preferences.eq=p.eq
+			immediate()
+		end)
+	end
+	local bands={}
+	for i,n in ipairs({"Graves","Médios","Agudos"}) do
+		bands[i]=slider(eqCard,n,"wave",-6,6,.5," dB",function() local b={Audio.bands()};return b[i] end,function(v) setBand(i,v) end)
+	end
+	for i,p in ipairs(Audio.EQ) do
+		local b=button(eqPresets,p.name);eqButtons[i]=b
+		b.Activated:Connect(function() Audio.eq=i;Audio.preferences.eq=i;immediate() end)
+	end
+	limit.Activated:Connect(function() Audio.limiter=not Audio.limiter;Audio.preferences.limiter=Audio.limiter;immediate() end)
+	inspect.Activated:Connect(function() Audio.applyVoice(true);if sync then sync(true) end end)
+	apply.Activated:Connect(function() cancelDrag();Audio.load(Audio.capturePreferences());Hooks.changed();sync(true) end)
+	restore.Activated:Connect(function() cancelDrag();Audio.load({});table.clear(muteMemory);Hooks.changed();sync(true) end)
+	local function paintGraph()
+		local values={Audio.bands()};local scale=math.max(.01,G.FitScale.Scale)
+		local w,h=graph.AbsoluteSize.X/scale,graph.AbsoluteSize.Y/scale
+		if w<=0 or h<=0 then return end
+		local points={}
+		for i,v in ipairs(values) do
+			local x=.12+(i-1)*.38;local y=.5-v/16
+			points[i]=Vector2.new(x*w,y*h);graphDots[i].Position=UDim2.fromScale(x,y)
+		end
+		for i,line in ipairs(graphLines) do
+			local a,b=points[i],points[i+1];local d=b-a
+			line.Position=UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2);line.Size=UDim2.fromOffset(d.Magnitude,2);line.Rotation=math.deg(math.atan2(d.Y,d.X))
+		end
+	end
+	local lastSignature
+	sync=function(force)
+		local sig={tostring(Audio.eq),tostring(Audio.limiter),tostring(Audio.pending()),tostring(Audio.voiceCount)}
+		for _,k in ipairs({"master","music","effects","ambient","ui","voice"}) do sig[#sig+1]=tostring(Audio.mult[k]) end
+		for _,v in ipairs(Audio.gains) do sig[#sig+1]=tostring(v) end
+		local signature=table.concat(sig,":")
+		if not force and lastSignature==signature then return end
+		lastSignature=signature
+		for _,s in ipairs(sliders) do s.paint() end
+		local pending=Audio.pending()
+		apply.Visible=pending;status.Text=T(pending and "Salvo · não aplicado" or "Configuração atual")
+		for i,p in ipairs(Audio.profiles) do
+			local active=Audio.eq==p.eq
+			for j,k in ipairs(Audio.channels) do if math.abs(Audio.mult[k]-p.values[j])>.001 then active=false end end
+			local r=profileButtons[i];r.check.Visible=active;r.button.BackgroundColor3=active and C.Surface2:Lerp(A,.18) or C.Surface2
+			r.button:FindFirstChildOfClass("UIStroke").Color=active and A or C.Stroke
+		end
+		quickState.Text=T("Ativo")..": "..T(Audio.EQ[Audio.eq].name)
+		eqState.Text=T(Audio.EQ[Audio.eq].name)
+		for i,b in ipairs(eqButtons) do b.BackgroundColor3=i==Audio.eq and C.Surface2:Lerp(A,.25) or C.Surface2;b.TextColor3=i==Audio.eq and A or C.Text end
+		limit.Text=T(Audio.limiter and "Ativo" or "Desligado");limit.TextColor3=Audio.limiter and A or C.Sub
+		voiceText.Text=Audio.voiceCount>0 and (T("Dispositivos de voz detectados")..": "..Audio.voiceCount..". "..T("Controle local não garantido.")) or T("Nenhum dispositivo de voz compatível detectado.")
+		paintGraph()
+	end
+	local function panelRows(card,rows,w,start)
+		local inner=w-26;local _,_,rh=rowMetrics(inner)
+		for i,r in ipairs(rows) do box(r.row,13,start+(i-1)*rh,inner,rh);r.layout(inner,rh) end
+		return start+#rows*rh+10
+	end
+	local lastWidth
+	layout=function()
+		local scale=math.max(.01,G.FitScale.Scale)
+		local w=math.floor(root.AbsoluteSize.X/scale+.5)
+		if w<100 then return end
+		lastWidth=w
+		local gap=10
+		local navH=Env.touch and touchSize(42,105) or 44
+		local actionH=Env.touch and touchSize(35,86) or 34
+		local headerH=Env.touch and touchSize(34,90) or 44
+		local headerIcon=Env.touch and touchSize(21,50) or 22
+		local headerLeft=headerIcon+21
+		for card,h in pairs(headings) do
+			local sc=h.icon:FindFirstChildOfClass("UIScale") or make("UIScale",{Parent=h.icon});sc.Scale=headerIcon/22
+			box(h.icon,13,(headerH-headerIcon)/2,22,22)
+			h.label.TextSize=Env.touch and touchSize(15,36) or 16
+			h.label.Position=UDim2.fromOffset(headerLeft,0);h.label.Size=UDim2.new(1,-headerLeft-12,0,headerH)
+		end
+		local y=navH+actionH+12
+		box(nav,0,0,w,navH)
+		for i,b in ipairs(tabButtons) do
+			local left=math.floor((i-1)*w/3)+3;local right=math.floor(i*w/3)-3;local bw=right-left
+			box(b,left,3,bw,navH-6)
+			local compact=bw<125 or (Env.touch and bw*scale<125)
+			navIcons[i].Visible=not compact;box(navIcons[i],8,(navH-6-22)/2,22,22)
+			navLabels[i].TextXAlignment=compact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+			navLabels[i].TextSize=Env.touch and touchSize(12,28) or 12
+			box(navLabels[i],compact and 3 or 34,0,bw-(compact and 6 or 37),navH-6)
+		end
+		local actionW=math.min(math.floor(w*.34),Env.touch and touchSize(105,235) or 108)
+		local actionY=navH+4
+		box(restore,w-actionW,actionY,actionW,actionH);box(apply,w-actionW*2-5,actionY,actionW,actionH)
+		if Env.touch then restore.TextSize=touchSize(12,28);apply.TextSize=touchSize(12,28);status.TextSize=touchSize(10,23) end
+		box(status,2,actionY,w-actionW*2-10,actionH)
+		for _,v in ipairs(views) do box(v,0,y,w,1) end
+		local masterH=panelRows(masterCard,{master},w,8);box(masterCard,0,0,w,masterH)
+		local two=w>=740 and (not Env.touch or w*scale>=740)
+		local mw=two and math.floor(w*.56)-5 or w
+		local pw=two and w-mw-gap or w
+		local mixH=panelRows(mixCard,channelRows,mw,headerH)
+		local hintH=Env.touch and touchSize(20,50) or 22
+		mixHint.TextSize=Env.touch and touchSize(11,26) or 11
+		box(mixHint,13,mixH-7,mw-26,hintH);mixH=mixH+hintH
+		box(mixCard,0,masterH+gap,mw,mixH)
+		local profileRowH=Env.touch and touchSize(49,114) or 48
+		local profileH=headerH+#profileButtons*(profileRowH+6)+10
+		box(profileCard,two and mw+gap or 0,two and masterH+gap or masterH+gap+mixH+gap,pw,profileH)
+		for i,r in ipairs(profileButtons) do
+			box(r.button,12,headerH+(i-1)*(profileRowH+6),pw-24,profileRowH)
+			box(r.icon,9,(profileRowH-22)/2,22,22)
+			r.name.TextSize=Env.touch and touchSize(13,31) or 14
+			r.desc.TextSize=Env.touch and touchSize(11,25) or 11
+			box(r.name,40,3,pw-24-73,profileRowH*.46)
+			box(r.desc,40,profileRowH*.46,pw-24-48,profileRowH*.49)
+		end
+		local qY=masterH+gap+(two and math.max(mixH,profileH) or mixH+gap+profileH)+gap
+		local subH=Env.touch and touchSize(20,50) or 24
+		local quickH=headerH+subH+8
+		local quickW=math.min(math.floor(w*.33),Env.touch and touchSize(78,185) or 80)
+		box(quick,0,qY,w,quickH)
+		headings[quick].label.Size=UDim2.new(1,-headerLeft-quickW-24,0,headerH)
+		box(quickState,headerLeft,headerH-5,w-headerLeft-quickW-21,subH)
+		box(quickOpen,w-quickW-11,(quickH-actionH)/2,quickW,actionH)
+		if Env.touch then quickOpen.TextSize=touchSize(12,28);quickState.TextSize=touchSize(11,26);eqState.TextSize=touchSize(12,28) end
+		local mixTotal=qY+quickH
+		local graphW=w-26
+		local graphH=Env.touch and touchSize(76,190) or 96
+		local graphY=headerH+subH
+		box(eqState,headerLeft,headerH-5,w-headerLeft-13,subH);box(graph,13,graphY,graphW,graphH)
+		local eqH=panelRows(eqCard,bands,w,graphY+graphH+8);box(eqCard,0,0,w,eqH)
+		local cols=(w>=540 and (not Env.touch or w*scale>=420)) and 3 or 2;local cw=(w-24-(cols-1)*7)/cols
+		local presetRowH=Env.touch and touchSize(36,90) or 38
+		local presetH=headerH+math.ceil(#eqButtons/cols)*(presetRowH+6)+8
+		box(eqPresets,0,eqH+gap,w,presetH)
+		for i,b in ipairs(eqButtons) do box(b,12+((i-1)%cols)*(cw+7),headerH+math.floor((i-1)/cols)*(presetRowH+6),cw,presetRowH);if Env.touch then b.TextSize=touchSize(12,28) end end
+		local eqTotal=eqH+gap+presetH
+		local limitW=math.min(math.floor(w*.34),Env.touch and touchSize(90,210) or 90)
+		local descH=Env.touch and touchSize(56,150) or 47
+		local comfortH=headerH+actionH+descH+16
+		box(comfort,0,0,w,comfortH)
+		box(limitLabel,13,headerH,w-limitW-36,actionH);box(limit,w-limitW-13,headerH,limitW,actionH)
+		box(limitDesc,13,headerH+actionH+5,w-26,descH)
+		local compatH1=Env.touch and touchSize(78,190) or 74
+		local compatH2=Env.touch and touchSize(48,130) or 42
+		local compatH=headerH+compatH1+compatH2+actionH+16
+		box(compat,0,comfortH+gap,w,compatH)
+		box(compatText,13,headerH,w-26,compatH1)
+		box(voiceText,13,headerH+compatH1+2,w-26,compatH2)
+		box(inspect,13,headerH+compatH1+compatH2+7,w-26,actionH)
+		if Env.touch then
+			limitLabel.TextSize=touchSize(12,28);limit.TextSize=touchSize(12,28);inspect.TextSize=touchSize(12,28)
+			for _,t in ipairs({limitDesc,compatText,voiceText}) do t.TextSize=touchSize(11,26) end
+		end
+		local heights={mixTotal,eqTotal,comfortH+gap+compatH}
+		for i,v in ipairs(views) do v.Size=UDim2.fromOffset(w,heights[i]) end
+		root.Size=UDim2.new(1,0,0,y+heights[selected]+4)
+		paintGraph()
+	end
+	track(UserInputService.InputChanged:Connect(function(input)
+		if not drag then return end
+		if (drag.input.UserInputType==Enum.UserInputType.Touch and input==drag.input) or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement) then drag.move(input.Position.X) end
+	end))
+	track(UserInputService.InputEnded:Connect(function(input)
+		if drag and (input==drag.input or (drag.input.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseButton1)) then cancelDrag() end
+	end))
+	track(UserInputService.WindowFocusReleased:Connect(cancelDrag))
+	track(page:GetPropertyChangedSignal("Visible"):Connect(function() if not page.Visible then cancelDrag() end end))
+	track(Gui:GetPropertyChangedSignal("Enabled"):Connect(function() if not Gui.Enabled then cancelDrag() end end))
+	track(Root:GetPropertyChangedSignal("Visible"):Connect(function() if not Root.Visible then cancelDrag() end end))
+	track(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		local w=math.floor(root.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)+.5)
+		if w~=lastWidth then layout() end
+	end))
+	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(function() layout() end))
+	track(graph:GetPropertyChangedSignal("AbsoluteSize"):Connect(paintGraph))
+	root.Destroying:Connect(cancelDrag)
+	Ext.TabEnter=Ext.TabEnter or {}
+	Ext.TabEnter[G.TI.audio]=function() Audio.applyVoice(true);layout();sync(true) end
+	Ext.syncAudioUI=function() if root.Parent then sync(false) end end
+	G.addRefresh("audio",Ext.syncAudioUI)
+	show(1);G.defer(function() if root.Parent then layout();sync(true) end end)
+end,true)
 
 G.onFirstVisit("protect", function()
 	local tab, body = TABS[G.TI.protect], G.Bodies[G.TI.protect]
@@ -22523,6 +22743,7 @@ function Ext.restoreEverything()
 		Audio.mult[k] = 1
 	end
 	Audio.limiter, Audio.eq = false, 1
+	Audio.gains = {0, 0, 0}
 	Audio.loadPreferences(nil)
 	Audio.refresh()
 	if Ext.syncAudioUI then
