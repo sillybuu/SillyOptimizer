@@ -2916,8 +2916,8 @@ function Ext.observeOtherCharacters(onChar)
 	end
 end
 
-function Ext.observeCharacterVisuals(char, apply, restoreVisual)
-	local owned, closed = {}, false
+function Ext.observeCharacterVisuals(char, apply, restoreVisual, tracked)
+	local owned, closed = tracked or {}, false
 	local function add(obj)
 		if closed or owned[obj] or not obj:IsDescendantOf(char) then return end
 		local ok, changed = pcall(apply, obj)
@@ -3125,7 +3125,126 @@ OPTIONS = {
 }
 end
 
-function Ext.indexWorkspace(accept, removed)
+-- Local graphics work shares a single budget, including overlapping preset changes.
+Ext.run(function()
+    local queue, running, roots = {}, false, {}
+    local drains = {}
+    G.visualRestores = {}
+    G.visualProgress=0
+    function Ext.visualJob(fn, done)
+        queue[#queue+1]={thread=coroutine.create(fn),done=done}
+        if running then return end
+        running=true
+        G.defer(function()
+            while #queue>0 and not Destroyed do
+                local deadline=os.clock()+0.0014
+                local rounds=0
+                repeat
+                    local job=table.remove(queue,1)
+                    local ok,err=coroutine.resume(job.thread)
+                    if ok then G.visualProgress+=1 end
+                    if not ok then warn("[Graphics] "..tostring(err)) end
+                    if ok and coroutine.status(job.thread)~="dead" then
+                        queue[#queue+1]=job
+                    elseif job.done then
+                        local completed,why=pcall(job.done,ok)
+                        if not completed then warn("[Graphics] "..tostring(why)) end
+                    end
+                    rounds+=1
+                until #queue==0 or rounds>=48 or os.clock()>=deadline
+                if #queue>0 then task.wait() end
+            end
+            running=false
+        end)
+    end
+    -- Coalesce simultaneous requests. The tree is enumerated one parent at a time.
+    function Ext.visualWalk(root, needed, visit, done)
+        local requests=roots[root]
+        if not requests then
+            requests={}
+            roots[root]=requests
+            Ext.visualJob(function()
+                roots[root]=nil
+                local stack={{root:GetChildren(),1}}
+                while #stack>0 do
+                    for i=#requests,1,-1 do
+                        if not requests[i].needed() then table.remove(requests,i) end
+                    end
+                    if #requests==0 then return end
+                    for _=1,24 do
+                        local top=stack[#stack]
+                        if not top then return end
+                        local obj=top[1][top[2]]
+                        if not obj then
+                            stack[#stack]=nil
+                        else
+                            top[2]+=1
+                            if obj.Parent and obj:IsDescendantOf(root) then
+                                for _,r in ipairs(requests) do r.visit(obj) end
+                                local children=obj:GetChildren()
+                                if #children>0 then stack[#stack+1]={children,1} end
+                            end
+                        end
+                    end
+                    coroutine.yield()
+                end
+            end,function(ok)
+                for _,r in ipairs(requests) do if r.done then r.done(ok) end end
+            end)
+        end
+        requests[#requests+1]={needed=needed,visit=visit,done=done}
+    end
+    function Ext.drainVisual(key,store,release,complete)
+        local ticket={}
+        local function run(sync)
+            local count,failed=0,0
+            for obj in pairs(store) do
+                if not sync and drains[key]~=ticket then return end
+                local ok,v=pcall(release,obj)
+                if not ok or v==false then failed+=1 end
+                count+=1
+                if not sync and count%24==0 then coroutine.yield() end
+            end
+            if not sync and drains[key]~=ticket then return end
+            drains[key]=nil
+            if complete then complete(failed) end
+            return failed==0,failed
+        end
+        if Destroyed or not next(store) then return run(true) end
+        drains[key]=ticket
+        Ext.visualJob(function() run(false) end)
+        return true,0
+    end
+    function Ext.visualDraining(key) return drains[key]~=nil end
+    function Ext.hasVisualDrain() return next(drains)~=nil end
+    function Ext.flushVisualDrains()
+        local keys={}
+        for k in pairs(drains) do keys[#keys+1]=k end
+        for _,key in ipairs(keys) do
+            local fn=key.finishVisual
+            if fn then pcall(fn) end
+        end
+    end
+    -- Transparency is shared by independent visibility controls.
+    local hidden=setmetatable({}, {__mode="k"})
+    function Ext.visualHide(owner,part)
+        local rec=hidden[part]
+        if not rec then rec={original=part.LocalTransparencyModifier};hidden[part]=rec end
+        if part.LocalTransparencyModifier~=1 then part.LocalTransparencyModifier=1 end
+        rec[owner]=true
+    end
+    function Ext.visualShow(owner,part)
+        local rec=hidden[part]
+        if not rec then return true end
+        for k in pairs(rec) do
+            if k~="original" and k~=owner then rec[owner]=nil;return true end
+        end
+        part.LocalTransparencyModifier=rec.original
+        hidden[part]=nil
+        return true
+    end
+end)
+function Ext.indexWorkspace(accept, removed, visual)
 	local items, positions = {}, {}
 	local stopped = false
 	local function add(obj)
@@ -3143,7 +3262,11 @@ function Ext.indexWorkspace(accept, removed)
 		items[#items], positions[obj] = nil, nil
 		removed(obj)
 	end)
-	local seed = G.defer(function()
+    local seed
+    if visual then
+        Ext.visualWalk(Workspace,function() return not stopped end,add)
+    else
+	seed = G.defer(function()
 		local start = os.clock()
 		for i, obj in ipairs(Workspace:GetDescendants()) do
 			if stopped then return end
@@ -3151,6 +3274,7 @@ function Ext.indexWorkspace(accept, removed)
 			if i % 64 == 0 and os.clock() - start >= 0.002 then task.wait(); start = os.clock() end
 		end
 	end)
+    end
 	return items, function()
 		stopped = true
 		added:Disconnect()
@@ -3164,20 +3288,20 @@ end
 Ext.run(function()
 
 	local RD = { dist = 500, hidden = {}, count = 0, token = 0 }
+    local function rdRelease(p)
+        if RD.hidden[p]~=nil then
+            Ext.visualShow(RD,p)
+            RD.hidden[p]=nil
+            RD.count=math.max(0,RD.count-1)
+        end
+    end
 	local function rdOn()
 		RD.token += 1
 		local my = RD.token
 		local parts
 		parts, RD.stopIndex = Ext.indexWorkspace(function(obj)
 			return obj:IsA("BasePart") and not obj:IsA("Terrain")
-		end, function(part)
-			local value = RD.hidden[part]
-			if value ~= nil then
-				RD.hidden[part] = nil
-				RD.count -= 1
-				pcall(function() part.LocalTransparencyModifier = value end)
-			end
-		end)
+        end,rdRelease,true)
 		G.spawn(function()
 			local idx = 1
 			while Active.render_dist and RD.token == my and not Destroyed do
@@ -3187,27 +3311,27 @@ Ext.run(function()
 				local cam = Workspace.CurrentCamera
 				if cam then
 					local origin = cam.CFrame.Position
-					local stop = math.min(#parts, idx + 1500)
+                    local started=os.clock()
+                    local stop=math.min(#parts,idx+383)
 					for i = idx, stop do
 						local p = parts[i]
 						if p.Parent then
 							local far = (p.Position - origin).Magnitude - p.Size.Magnitude * 0.5 > RD.dist
 							if far then
 								if RD.hidden[p] == nil and not Ext.inCharacter(p) then
-									RD.hidden[p] = p.LocalTransparencyModifier
+									RD.hidden[p] = true
 									RD.count += 1
-									p.LocalTransparencyModifier = 1
+                                Ext.visualHide(RD,p)
 								end
 							elseif RD.hidden[p] ~= nil then
-								p.LocalTransparencyModifier = RD.hidden[p]
-								RD.hidden[p] = nil
-								RD.count -= 1
+                            rdRelease(p)
 							end
 						end
+                        if (i-idx)%24==23 and os.clock()-started>=0.0008 then stop=i;break end
 					end
 					idx = stop + 1
 				end
-				task.wait()
+				task.wait(idx>#parts and 0.08 or 0)
 			end
 		end)
 		return true
@@ -3215,29 +3339,31 @@ Ext.run(function()
 	local function rdOff()
 		if RD.stopIndex then RD.stopIndex(); RD.stopIndex = nil end
 		RD.token += 1
-		for p, v in pairs(RD.hidden) do
-			pcall(function()
-				p.LocalTransparencyModifier = v
-			end)
-		end
-		table.clear(RD.hidden)
-		RD.count = 0
+        local old=RD.hidden
+        RD.hidden={}; RD.count=0
+        local key={}
+        local function release(part)
+            if not RD.hidden[part] then Ext.visualShow(RD,part) end
+            old[part]=nil
+        end
+        key.finishVisual=function() Ext.drainVisual(key,old,release) end
+        return Ext.drainVisual(key,old,release)
 	end
 
 	local ACC = { store = {}, n = 0 }
 	local function accHide(inst)
 		if not inst:IsA("BasePart") or not inst:FindFirstAncestorOfClass("Accessory") then return false end
 		if ACC.store[inst] == nil then
-			ACC.store[inst] = inst.LocalTransparencyModifier; ACC.n += 1
+			ACC.store[inst] = true; ACC.n += 1
 		end
-		inst.LocalTransparencyModifier = 1
+        Ext.visualHide(ACC,inst)
 		return true
 	end
 	local function accRestore(inst)
 		local original = ACC.store[inst]
 		if original == nil then return end
 		ACC.store[inst] = nil; ACC.n -= 1
-		inst.LocalTransparencyModifier = original
+        Ext.visualShow(ACC,inst)
 	end
 	local function accOn()
 		ACC.release = Ext.observeOtherCharacters(function(char)
@@ -6211,6 +6337,7 @@ Ext.run(function()
 	local function faOn()
 		FA.token += 1
 		local my = FA.token
+        local paused=setmetatable({}, {__mode="k"})
 		G.spawn(function()
 			while G.ById and Active.far_anim and FA.token == my and not Destroyed do
 				local origin = camPos()
@@ -6226,12 +6353,16 @@ Ext.run(function()
 							if far then
 								n += 1
 							end
+                            local retry=false
+                        if far or paused[animator] then
 							for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
 								if far then
 									FA.frozen[t]=true
 									Ext.animSpeedAcquire("far_anim",t)
-								elseif FA.frozen[t]~=nil and Ext.animSpeedRelease("far_anim",t) then FA.frozen[t]=nil end
+								elseif FA.frozen[t]~=nil then if Ext.animSpeedRelease("far_anim",t) then FA.frozen[t]=nil else retry=true end end
 							end
+                            paused[animator]=far or retry or nil
+                        end
 						end
 					end
 				end
@@ -6261,51 +6392,73 @@ Ext.run(function()
 		if networkProp(obj,prop,v) then return true end
 		return false
 	end
-	local function fcHide(ch, hide)
-		for _, d in ipairs(ch:GetDescendants()) do
-			if d:IsA("BasePart") then
-				if hide then
-					if FC.store[d] == nil then
-						FC.store[d] = d.LocalTransparencyModifier
-					end
-					if d.LocalTransparencyModifier ~= 1 then d.LocalTransparencyModifier = 1 end
-				elseif FC.store[d] ~= nil and networkRestore(d,"LocalTransparencyModifier",FC.store[d]) then
-					FC.store[d] = nil
-				end
-			end
-		end
-	end
-	local function fcOn()
-		FC.token += 1
-		local my = FC.token
-		G.spawn(function()
-			while Active.far_chars and FC.token == my and not Destroyed do
-				local origin = camPos()
-				local n = 0
-				if origin then
-					for _, plr in ipairs(Players:GetPlayers()) do
-						local ch = plr ~= LocalPlayer and plr.Character
-						local root = ch and ch:FindFirstChild("HumanoidRootPart")
-						if root then
-							local far = (root.Position - origin).Magnitude > FC.dist
-							if far then
-								n += 1
-							end
-							pcall(fcHide, ch, far)
-						end
-					end
-				end
-				FC.count = n
-				task.wait(0.6)
-			end
-		end)
-		return true
-	end
+    local function fcRelease(part)
+        if FC.store[part] and Ext.visualShow(FC,part) then FC.store[part]=nil end
+    end
+    local function fcHide(part)
+        if not part:IsA("BasePart") then return false end
+        Ext.visualHide(FC,part)
+        FC.store[part]=true
+        return true
+    end
+    local function fcKeepHidden(part)
+        if FC.store[part] and part.LocalTransparencyModifier~=1 then
+            part.LocalTransparencyModifier=1
+        end
+    end
+    local function fcOn()
+        FC.token+=1
+        local my=FC.token
+        local chars={}
+        FC.disconnect=Ext.observeOtherCharacters(function(char)
+            local item={}
+            chars[char]=item
+            return function()
+                chars[char]=nil
+                if item.release then item.release();item.release=nil end
+            end
+        end)
+        G.spawn(function()
+            while Active.far_chars and FC.token==my and not Destroyed do
+                local origin=camPos()
+                local n=0
+                if origin then
+                    local started=os.clock()
+                    for char,item in pairs(table.clone(chars)) do
+                        if chars[char]~=item then continue end
+                        local root=char:FindFirstChild("HumanoidRootPart")
+                        if root and (root.Position-origin).Magnitude>FC.dist then
+                            n+=1
+                            if not item.release then
+                                item.parts={}
+                                item.release=Ext.observeCharacterVisuals(char,fcHide,fcRelease,item.parts)
+                            else
+                                -- Recheck the cached parts without taking another transparency snapshot.
+                                for part in pairs(item.parts) do pcall(fcKeepHidden,part) end
+                            end
+                        elseif item.release then
+                            item.release()
+                            item.release,item.parts=nil,nil
+                        end
+                        if os.clock()-started>0.001 then
+                            task.wait()
+                            if Destroyed or FC.token~=my then return end
+                            started=os.clock()
+                        end
+                    end
+                end
+                FC.count=n
+                task.wait(0.6)
+            end
+        end)
+        return true
+    end
 	local function fcOff()
 		FC.token += 1
+        if FC.disconnect then FC.disconnect();FC.disconnect=nil end
 		local failed=0
 		for p,v in pairs(FC.store) do
-			if networkRestore(p,"LocalTransparencyModifier",v) then FC.store[p]=nil else failed+=1 end
+            if not pcall(fcRelease,p) then failed+=1 end
 		end
 		FC.count=0
 		return failed==0,failed
@@ -6323,7 +6476,11 @@ Ext.run(function()
 	local function fxRestore(e)
 		local v=FX.store[e]
 		if v==nil then return true end
-		if globalFX(e) or networkRestore(e,"Enabled",v) then FX.store[e]=nil; FX.count=math.max(0,FX.count-1); return true end
+        if globalFX(e) or networkRestore(e,"Enabled",v) or not e.Parent or not e:IsDescendantOf(Workspace) then
+            FX.store[e]=nil
+            FX.count=math.max(0,FX.count-1)
+            return true
+        end
 		return false
 	end
 	local FX_CLASSES = { ParticleEmitter = true, Trail = true, Beam = true, Fire = true, Smoke = true, Sparkles = true }
@@ -6344,12 +6501,13 @@ Ext.run(function()
 			return FX_CLASSES[obj.ClassName] == true and not obj:GetAttribute("SillyFx")
 		end, function(effect)
 			fxRestore(effect)
-		end)
+		end,true)
 		G.spawn(function()
 			local idx = 1
 			while Active.far_fx and FX.token == my and not Destroyed do
 				local origin = camPos()
-				if origin then
+                if origin and not Ext.visualDraining(FX) then
+                    local started=os.clock()
 					local stop = math.min(#list, idx + 400)
 					for i = idx, stop do
 						local e = list[i]
@@ -6365,6 +6523,7 @@ Ext.run(function()
 								if e.Enabled~=false then networkProp(e,"Enabled",false) end
 							elseif FX.store[e]~=nil then fxRestore(e) end
 						end
+                        if (i-idx)%24==23 and os.clock()-started>=0.0008 then stop=i;break end
 					end
 					idx = stop + 1
 					if idx > #list then
@@ -6379,10 +6538,11 @@ Ext.run(function()
 	local function fxOff()
 		if FX.stopIndex then FX.stopIndex(); FX.stopIndex = nil end
 		FX.token += 1
-		local failed=0
-		for e in pairs(FX.store) do if not fxRestore(e) then failed+=1 end end
-		FX.count=failed
-		return failed==0,failed
+        FX.finishVisual=fxOff
+        return Ext.drainVisual(FX,FX.store,fxRestore,function(failed)
+            FX.count=failed
+            G.Stat.far_fx.restoreFailed=failed
+        end)
 	end
 
 	local AS = { limit = 200, token = 0, highSince = nil, lastAttempt = -math.huge }
@@ -6620,6 +6780,7 @@ function Ext.performanceRelease(owner,inst,prop)
     if not next(rec.owners) then props[prop]=nil;if not next(props) then Ext.performanceLedger[inst]=nil end end
     return true
 end
+G.visualOutside=setmetatable({}, {__mode="k"})
 local function applyProps(id, inst, props, verify)
 	local store, stat = G.Saved[id], G.Stat[id]
 	local rec = store[inst]
@@ -6628,6 +6789,7 @@ local function applyProps(id, inst, props, verify)
 		store[inst] = rec
 		stat.items += 1
 	end
+    if G.visualOutside[rec] then G.visualOutside[rec]=nil;stat.items+=1 end
     for prop,value in pairs(props) do
         if Ext.performanceManaged[id] then
             local ok,original=Ext.performanceClaim(id,inst,prop,value)
@@ -6653,6 +6815,9 @@ local function applyProps(id, inst, props, verify)
 			stat.why = tostring(inst.Name) .. "." .. tostring(prop) .. ": original indisponível; não alterado"
 			continue
 		end
+        if not hadSnapshot and Ext.FF.localRestore[id] and rec[prop]~=nil and same(rec[prop],value) then
+            continue
+        end
 		local ok, err = pcall(setProp, inst, prop, value)
 		if not ok and Env.sethiddenproperty and prop~="SavedQualityLevel" then
 
@@ -6786,11 +6951,29 @@ function G.classOptionsFor(inst, options, cache)
 		for _, opt in ipairs(options) do
 			if #G.rulesForClass(inst, opt) > 0 then matched[#matched + 1] = opt end
 		end
+        if #matched>1 then
+            for j=2,#matched do
+                if G.coveredVisualRules[matched[j].id] then
+                    table.insert(matched,1,table.remove(matched,j))
+                    break
+                end
+            end
+        end
 		cache[className] = matched
 	end
 	return matched
 end
+G.coveredVisualRules={
+    particles={"perf_particle_rate","perf_particle_life","perf_beam_segments","perf_trail_life"},
+    lights={"perf_light_shadow","perf_light_range"}
+}
+G.visualBlocker={}
+for primary,ids in pairs(G.coveredVisualRules) do
+    for _,id in ipairs(ids) do G.visualBlocker[id]=primary end
+end
 local function applyClassRules(inst, opt)
+    local primary=G.visualBlocker[opt.id]
+    if primary and Active[primary] and G.Saved[primary][inst] and inst.Enabled==false then return end
 	local rules = G.rulesForClass(inst, opt)
 	for _, r in ipairs(rules) do
 		local skip=false
@@ -6848,8 +7031,8 @@ local function restore(opt, sync)
 			G.Guard = false
 			if not checked or not next(rec) then store[inst] = nil end
 			n += 1
-			if not sync and n % 800 == 0 then
-				task.wait()
+            if not sync and n%24==0 then
+                coroutine.yield()
 				if Active[id] or Destroyed or G.restoreRevision[id] ~= revision then return end
 			end
 		end
@@ -6858,7 +7041,14 @@ local function restore(opt, sync)
 			if not Destroyed and Hooks.changed then Hooks.changed() end
 		end
 	end
-	if sync then run() else G.spawn(run) end
+    if sync then run();return end
+    G.visualRestores[id]=revision
+    Ext.visualJob(run,function(ok)
+        if G.visualRestores[id]==revision then
+            G.visualRestores[id]=nil
+            if not ok then G.Stat[id].restoreFailed=1 end
+        end
+    end)
 end
 
 local function scanRoots()
@@ -6880,45 +7070,30 @@ local function scan(optList)
 	for _, opt in ipairs(optList) do
 		G.Scanning[opt.id] = my
 	end
-	G.spawn(function()
-		local n = 0
-		local sliceStart = os.clock()
-		local dispatch = {}
-		local function stillNeeded()
-			for _, opt in ipairs(optList) do
-				if Active[opt.id] and G.Scanning[opt.id] == my then return true end
-			end
-			return false
-		end
-		for _, root in ipairs(scanRoots()) do
-			if not stillNeeded() then return end
-			local ok, desc = pcall(root.GetDescendants, root)
-			if ok then
-				for _, inst in ipairs(desc) do
-					if Destroyed then
-						return
-					end
-					local candidates = G.classOptionsFor(inst, optList, dispatch)
-					if #candidates > 0 and inst:IsDescendantOf(root) then
-						for _, opt in ipairs(candidates) do
-							if Active[opt.id] and G.Scanning[opt.id] == my then applyClassRules(inst, opt) end
-						end
-					end
-					n += 1
-					if n % 32 == 0 and os.clock() - sliceStart >= 0.001 then
-						task.wait()
-						if not stillNeeded() then return end
-						sliceStart = os.clock()
-					end
-				end
-			end
-		end
-		for _, opt in ipairs(optList) do
-			if G.Scanning[opt.id] == my then
-				G.Scanning[opt.id] = nil
-			end
-		end
-	end)
+    local roots=scanRoots()
+    local remaining=#roots
+    local dispatch={}
+    local function needed()
+        for _,opt in ipairs(optList) do
+            if Active[opt.id] and G.Scanning[opt.id]==my then return true end
+        end
+        return false
+    end
+    local function visit(inst)
+        for _,opt in ipairs(G.classOptionsFor(inst,optList,dispatch)) do
+            if Active[opt.id] and G.Scanning[opt.id]==my then applyClassRules(inst,opt) end
+        end
+    end
+    local function finish(ok)
+        remaining-=1
+        for _,opt in ipairs(optList) do
+            if G.Scanning[opt.id]==my then
+                if not ok then G.Stat[opt.id].failed+=1 end
+                if remaining==0 then G.Scanning[opt.id]=nil end
+            end
+        end
+    end
+    for _,root in ipairs(roots) do Ext.visualWalk(root,needed,visit,finish) end
 end
 
 G.classSignals = {}
@@ -6926,12 +7101,31 @@ G.activeClassRules = {}
 G.classDispatch = {}
 local function handleNew(inst)
 	for _, opt in ipairs(G.classOptionsFor(inst, G.activeClassRules, G.classDispatch)) do
-		if Active[opt.id] then applyClassRules(inst, opt) end
+        local id=opt.id
+        if Active[id] then
+            local rec=G.Saved[id][inst]
+            if rec and G.visualOutside[rec] then
+                G.visualOutside[rec]=nil
+                G.Stat[id].items+=1
+            end
+            applyClassRules(inst,opt)
+        end
 	end
+end
+local function visualLeaving(inst)
+    for _,opt in ipairs(G.classOptionsFor(inst,G.activeClassRules,G.classDispatch)) do
+        local rec=G.Saved[opt.id][inst]
+        if rec and not G.visualOutside[rec] then
+            G.visualOutside[rec]=true
+            local stat=G.Stat[opt.id]
+            stat.items=math.max(0,stat.items-1)
+        end
+    end
 end
 function G.stopClassObservers()
 	for _, conn in ipairs(G.classSignals) do conn:Disconnect() end
 	if G.classGuiConn then G.classGuiConn:Disconnect(); G.classGuiConn = nil end
+    if G.classGuiLeave then G.classGuiLeave:Disconnect();G.classGuiLeave=nil end
 	G.classGuiRoot = nil
 	table.clear(G.classSignals); table.clear(G.activeClassRules); table.clear(G.classDispatch)
 end
@@ -6944,10 +7138,13 @@ function G.syncClassObservers()
 	if #G.classSignals > 0 then return end
 	for _, root in ipairs({Workspace, Lighting, SoundService}) do
 		table.insert(G.classSignals, root.DescendantAdded:Connect(handleNew))
+        table.insert(G.classSignals, root.DescendantRemoving:Connect(visualLeaving))
 	end
 	local function observeGui(root)
 		if G.classGuiRoot == root then return end
 		if G.classGuiConn then G.classGuiConn:Disconnect(); G.classGuiConn = nil end
+        if G.classGuiLeave then G.classGuiLeave:Disconnect();G.classGuiLeave=nil end
+        if root then G.classGuiLeave=root.DescendantRemoving:Connect(visualLeaving) end
 		G.classGuiRoot = root
 		if root then G.classGuiConn = root.DescendantAdded:Connect(handleNew) end
 	end
@@ -6961,6 +7158,7 @@ function G.syncClassObservers()
 end
 
 G.releaseSystems = function(clean)
+    clean(Ext.flushVisualDrains)
 	clean(Ext.cancelStartupIntro)
 	clean(G.stopBenchmark, false)
 	clean(Ext.finishFreecamShot)
@@ -7015,6 +7213,7 @@ function Ext.refreshExperimentalCompatibility()
 end
 local function setOptions(map)
 	local toScan = {}
+    local uncovered={}
 	for id, v in pairs(map) do
 		if Destroyed then return end
 		local opt = G.ById[id]
@@ -7030,9 +7229,7 @@ local function setOptions(map)
 				if not (Ext.FF.localRestore[id] and next(G.Saved[id])) then s.restoreFailed = nil end
 				if id=="quality" then s.backend=nil end
 				local n = 0
-				for _ in pairs(G.Saved[id]) do
-					n += 1
-				end
+            for _,rec in pairs(G.Saved[id]) do if not G.visualOutside[rec] then n+=1 end end
 				s.items = n
 				if opt.targets then
 					applyTargets(opt)
@@ -7077,6 +7274,7 @@ local function setOptions(map)
 				end
 			else
 				s.items = 0
+            if G.coveredVisualRules[id] then uncovered[id]=true end
 				G.Scanning[id] = nil
 				clearWatchers(id)
 				restore(opt, opt.cat == "CÂMERA" or opt.targets ~= nil and Ext.FF.localRestore[id])
@@ -7090,13 +7288,19 @@ local function setOptions(map)
 			end
 		elseif opt and v==false then
 			if opt.ffFlags and Ext.FF.expSessions[id] then Ext.FF.expReset(id) end
-			if Ext.FF.localRestore[id] and next(G.Saved[id]) then restore(opt,opt.targets~=nil) end
+			if Ext.FF.localRestore[id] and not G.visualRestores[id] and next(G.Saved[id]) then restore(opt,opt.targets~=nil) end
 			if id=="tech_compat" or ((Ext.FF.networkRestoreIds[id] or id:sub(1,7)=="studio_" or id=="vis_shader" or id=="vis_sky" or id=="vis_fullbright") and opt.custom and (G.Stat[id].restoreFailed or 0)>0) then
 				local ok,res,why=pcall(opt.custom.off); if ok and res~=false then G.Stat[id].restoreFailed=nil else G.Stat[id].restoreFailed=tonumber(why) or 1 end
 			end
 		end
 		Ext.bootSlice()
 	end
+    for primary in pairs(uncovered) do
+        for _,id in ipairs(G.coveredVisualRules[primary]) do
+            local opt=G.ById[id]
+            if Active[id] and opt and not table.find(toScan,opt) then table.insert(toScan,opt) end
+        end
+    end
 	G.syncClassObservers()
 	scan(toScan)
 	local anyFarm = false
@@ -7131,11 +7335,12 @@ function Ext.setExperimentalEnabled(v)
 end
 
 Ext.run(function()
-    local state={token=0,items=nil,stop=nil,idx=1,rules={}}
-    local function suitable(inst)
-        if inst:IsA("Terrain") or inst:GetAttribute("SillyFx") then return false end
-        for _,cfg in ipairs(Ext.performanceDistanceSpecs) do if inst:IsA(cfg.class) then return true end end
-        return false
+    local current
+    local function enabled(cfg)
+        if cfg.controlId then
+            return Active[cfg.controlId] and (G.performanceAdaptiveTier or 0)>=cfg.tier
+        end
+        return Active[cfg.id]
     end
     local function position(inst)
         local obj=inst
@@ -7157,7 +7362,12 @@ Ext.run(function()
     end
     local function release(cfg,inst)
         if cfg.store[inst]==nil then return true end
-        if Ext.performanceRelease(cfg.id,inst,cfg.prop) then cfg.store[inst]=nil;cfg.count=math.max(0,cfg.count-1);return true end
+        if Ext.performanceRelease(cfg.id,inst,cfg.prop) then
+            if cfg.store[inst]==true then cfg.count=math.max(0,cfg.count-1) end
+            cfg.store[inst]=nil
+            if cfg.retry then cfg.retry[inst]=nil end
+            return true
+        end
         return false
     end
     local function update(cfg,inst,dist)
@@ -7167,7 +7377,7 @@ Ext.run(function()
             return
         end
         if dist<cfg.dist*1.1 and not had then return end
-        if not had and dist>=cfg.dist*1.1 then
+        if cfg.store[inst]~=true and dist>=cfg.dist*1.1 then
             if cfg.retry and (cfg.retry[inst] or 0)>os.clock() then return end
             local requested=cfg.value
             if type(requested)=="number" then
@@ -7176,79 +7386,156 @@ Ext.run(function()
                 if type(old)=="number" then requested=math.min(old,requested) end
             end
             local ok,original=Ext.performanceClaim(cfg.id,inst,cfg.prop,requested)
-            if original~=nil then cfg.store[inst]=true;cfg.count+=1 end
+            if ok then
+                cfg.store[inst]=true;cfg.count+=1
+                if cfg.retry then cfg.retry[inst]=nil end
+            elseif original~=nil then
+                cfg.store[inst]=false
+            end
             if not ok then cfg.failed+=1;if cfg.retry then cfg.retry[inst]=os.clock()+10 end end
         end
     end
     local function hasActive()
-        for _,cfg in ipairs(Ext.performanceDistanceSpecs) do if Active[cfg.controlId or cfg.id] then return true end end
+        for _,cfg in ipairs(Ext.performanceDistanceSpecs) do if enabled(cfg) then return true end end
         return false
     end
-    local function stopWorker()
-        state.token+=1
-        if state.stop then state.stop();state.stop=nil end
-        state.items=nil;state.idx=1;table.clear(state.rules)
+    local function configure(index,bucket)
+        table.clear(bucket.rules)
+        for _,cfg in ipairs(bucket.matches) do
+            if enabled(cfg) then bucket.rules[#bucket.rules+1]=cfg end
+        end
+        if #bucket.rules>0 then index.active[#index.active+1]=bucket end
     end
-    function Ext.performanceDistanceOn(cfg)
-
-        if next(cfg.store) then local ok=Ext.performanceDistanceOff(cfg,true);if not ok then return false,"Restauração anterior pendente" end end
-        cfg.failed=0;cfg.count=0;cfg.retry=setmetatable({}, {__mode="k"})
-        if state.items then return true end
-        state.items,state.stop=Ext.indexWorkspace(suitable,function(obj)
-            for _,c in ipairs(Ext.performanceDistanceSpecs) do if not release(c,obj) then c.failed+=1 end end
-        end)
-        state.token+=1;local token=state.token
-        G.spawn(function()
-            while not Destroyed and state.token==token and hasActive() do
-                local cam=Workspace.CurrentCamera
-                local items=state.items
-                if cam and items and #items>0 then
-                    local origin=cam.CFrame.Position;local started=os.clock();local n=0
-                    local limit=math.min(#items,192)
-                    while #items>0 and n<limit and os.clock()-started<0.002 do
-                        if state.idx>#items then state.idx=1 end
-                        local obj=items[state.idx];state.idx+=1;n+=1
-                        if obj and obj.Parent then
-                            local rules=state.rules[obj.ClassName]
-                            if not rules then
-                                rules={};for _,c in ipairs(Ext.performanceDistanceSpecs) do if obj:IsA(c.class) then rules[#rules+1]=c end end;state.rules[obj.ClassName]=rules
-                            end
-                            local ok,pos=pcall(position,obj)
-                            local dist=ok and pos and (pos-origin).Magnitude or nil
-                            for _,c in ipairs(rules) do
-                                if c.controlId then
-                                    if Active[c.controlId] and (G.performanceAdaptiveTier or 0)>=c.tier and dist then update(c,obj,math.huge)
-                                    elseif c.store[obj] and not release(c,obj) then c.failed+=1 end
-                                elseif Active[c.id] then update(c,obj,dist) end
-                            end
+    local function addItem(index,obj)
+        if current~=index then return end
+        local class=obj.ClassName
+        if not class then return end
+        local bucket=index.classes[class]
+        if bucket==nil then
+            local matches={}
+            if not obj:IsA("Terrain") then
+                for _,cfg in ipairs(Ext.performanceDistanceSpecs) do
+                    if obj:IsA(cfg.class) then matches[#matches+1]=cfg end
+                end
+            end
+            if #matches==0 then index.classes[class]=false;return end
+            bucket={items={},slots={},matches=matches,rules={}}
+            index.classes[class]=bucket
+            configure(index,bucket)
+        end
+        if not bucket or bucket.slots[obj] or obj:GetAttribute("SillyFx") then return end
+        local items=bucket.items
+        items[#items+1]=obj
+        bucket.slots[obj]=#items
+    end
+    local function removeItem(index,obj)
+        if current~=index then return end
+        local bucket=index.classes[obj.ClassName]
+        if not bucket then return end
+        local slot=bucket.slots[obj]
+        if not slot then return end
+        local items=bucket.items
+        local last=items[#items]
+        items[slot]=last;bucket.slots[last]=slot
+        items[#items]=nil;bucket.slots[obj]=nil
+        -- An item swapped behind the cursor is visited on the next pass.
+        -- Rewinding here can starve the end of a list during streaming.
+        for _,cfg in ipairs(bucket.matches) do
+            if not release(cfg,obj) then cfg.failed+=1 end
+        end
+    end
+    local function processBatch(index,origin)
+        local deadline=os.clock()+0.00085
+        local remaining=384
+        while index.group<=#index.active do
+            local bucket=index.active[index.group]
+            local items=bucket.items
+            while index.idx<=#items do
+                if remaining==0 or os.clock()>=deadline then return false end
+                local obj=items[index.idx]
+                index.idx+=1
+                remaining-=1
+                if obj and obj.Parent then
+                    local ok,pos=pcall(position,obj)
+                    local dist=ok and pos and (pos-origin).Magnitude or nil
+                    for _,cfg in ipairs(bucket.rules) do
+                        if not Ext.visualDraining(cfg) then
+                            update(cfg,obj,cfg.controlId and dist and math.huge or dist)
                         end
                     end
                 end
-                task.wait(0.15)
             end
-            if state.token==token then stopWorker() end
+            index.group+=1;index.idx=1
+        end
+        -- An incomplete final batch ends this pass. Never wrap within a batch.
+        index.group=1
+        return true
+    end
+    local function stopWorker()
+        local index=current
+        if not index then return end
+        current=nil
+        index.added:Disconnect()
+        index.removed:Disconnect()
+        table.clear(index.classes);table.clear(index.active)
+    end
+    local function refreshDistance()
+        if Destroyed or not hasActive() then stopWorker();return true end
+        if current then
+            table.clear(current.active)
+            for _,bucket in pairs(current.classes) do
+                if bucket then configure(current,bucket) end
+            end
+            current.group=1;current.idx=1
+            return true
+        end
+        local index={classes={},active={},group=1,idx=1}
+        current=index
+        local function add(obj) addItem(index,obj) end
+        index.added=Workspace.DescendantAdded:Connect(add)
+        index.removed=Workspace.DescendantRemoving:Connect(function(obj) removeItem(index,obj) end)
+        Ext.visualWalk(Workspace,function() return current==index end,add)
+        G.spawn(function()
+            while not Destroyed and current==index do
+                local cam=Workspace.CurrentCamera
+                local complete=not cam or processBatch(index,cam.CFrame.Position)
+                task.wait(complete and 0.15 or 0.025)
+            end
+            if current==index then stopWorker() end
         end)
         return true
     end
+    function Ext.performanceDistanceOn(cfg)
+        cfg.failed=0
+        if not next(cfg.store) then cfg.count=0 end
+        cfg.retry=setmetatable({}, {__mode="k"})
+        return refreshDistance()
+    end
     function Ext.performanceDistanceOff(cfg,retry)
-        local failed=0
-        for obj in pairs(cfg.store) do if not release(cfg,obj) then failed+=1 end end
-        cfg.failed=failed
-        if not retry and not hasActive() then stopWorker() end
-        return failed==0,failed
+        if not retry then refreshDistance() end
+        cfg.finishVisual=function() Ext.performanceDistanceOff(cfg,true) end
+        return Ext.drainVisual(cfg,cfg.store,function(obj) return release(cfg,obj) end,function(failed)
+            cfg.failed=failed
+            local s=G.Stat[cfg.controlId or cfg.id]
+            if cfg.controlId then
+                local total=0
+                for _,other in ipairs(Ext.performanceDistanceSpecs) do
+                    if other.controlId==cfg.controlId and not enabled(other) then total+=other.failed end
+                end
+                s.restoreFailed=total
+            else s.restoreFailed=failed end
+        end)
     end
     local adaptiveToken=0
     local adaptiveWorker
     function Ext.performanceAdaptiveOn()
-        local first
+        G.performanceAdaptiveTier=0
         for _,cfg in ipairs(Ext.performanceDistanceSpecs) do
             if cfg.controlId=="perf_adaptive" then
-                if next(cfg.store) and not Ext.performanceDistanceOff(cfg,true) then return false,"Restauração adaptativa pendente" end
-                cfg.retry=setmetatable({}, {__mode="k"});cfg.failed=0;cfg.count=0;first=first or cfg
+                cfg.retry=setmetatable({}, {__mode="k"})
+                if not next(cfg.store) then cfg.failed=0;cfg.count=0 end
             end
         end
-        G.performanceAdaptiveTier=0
-        if not first or not Ext.performanceDistanceOn(first) then return false,"Índice adaptativo indisponível" end
         adaptiveToken+=1;local token=adaptiveToken
         adaptiveWorker=G.spawn(function()
             local frames,elapsed,low,high=0,0,0,0
@@ -7266,6 +7553,14 @@ Ext.run(function()
                     local tier=G.performanceAdaptiveTier or 0
                     if low>=3 and tier<3 then G.performanceAdaptiveTier=tier+1;low=0
                     elseif high>=5 and tier>0 then G.performanceAdaptiveTier=tier-1;high=0 end
+                    if tier~=G.performanceAdaptiveTier then
+                        for _,cfg in ipairs(Ext.performanceDistanceSpecs) do
+                            if cfg.controlId=="perf_adaptive" and cfg.tier<=tier and not enabled(cfg) then
+                                Ext.performanceDistanceOff(cfg,true)
+                            end
+                        end
+                        refreshDistance()
+                    end
                 end
             end
         end)
@@ -7277,7 +7572,7 @@ Ext.run(function()
         for _,cfg in ipairs(Ext.performanceDistanceSpecs) do
             if cfg.controlId=="perf_adaptive" then local ok,n=Ext.performanceDistanceOff(cfg,true);if not ok then failed+=n end end
         end
-        if not hasActive() then stopWorker() end
+        refreshDistance()
         return failed==0,failed
     end
 end)
@@ -11479,7 +11774,7 @@ do
         local fps=G.performanceFPSAt and now-G.performanceFPSAt<2 and G.fpsValue or nil
         local stability,lag,kind=Ext.performanceNetworkState(values,fps,loss)
         local color=kind=="good" and C.Good or (kind=="warn" and C.Warn or C.Dim)
-        return {ping=ping,average=average,loss=loss,stability=stability,lag=lag,color=color}
+        return {samples=values,ping=ping,average=average,loss=loss,stability=stability,lag=lag,color=color}
     end
 end
 
@@ -11520,7 +11815,6 @@ G.onFirstVisit("presets", function()
         G.TabUI[G.TI.presets].restoreDefault=restoreDefault
         local vals=Ext.performanceMetricTiles(compare,{"FPS atual","Média · 10 s","Mínimo · 10 s","Referência","Tempo por quadro","Vs. referência"},48,3,51)
         text({Text="Referência: último benchmark · comparação não controlada",TextSize=10,TextColor3=C.Dim,TextWrapped=true,Position=UDim2.fromOffset(12,159),Size=UDim2.new(1,-24,0,22),Parent=compare})
-        local recent={items={}}
         local lastPaint=-math.huge
         local lastProfile
         refreshMetricLabels=function()
@@ -11531,7 +11825,8 @@ G.onFirstVisit("presets", function()
             lastPaint=now
             local valid=G.performanceFPSAt and now-G.performanceFPSAt<2 and type(G.fpsValue)=="number" and G.fpsValue>0
             local fps=valid and G.fpsValue or nil
-            local avg,minimum=Ext.performanceRecentSample(recent,G.performanceFPSAt,fps,now,10,2)
+            local avg=valid and G.visualMean or nil
+            local minimum=valid and G.visualLow or nil
             local e=Ext.Games[GKEY];local baseline=e and type(e.fps)=="table" and tonumber(e.fps.base)
             if not baseline or baseline<=0 or baseline~=baseline or baseline==math.huge then baseline=nil end
             Ext.setVisualProp(vals[1], "Text", fps and string.format("%.0f",fps) or "—")
@@ -11600,10 +11895,16 @@ G.onFirstVisit("presets", function()
                 if G.benchmarkActive then toast("Cancele o benchmark primeiro",C.Warn);return end
 				local e = Ext.Games[GKEY]
 				if not e or type(e[spec.key]) ~= "table" then
-					toast("Rode o benchmark primeiro", C.Warn)
+					toast(e and e.fps and e.fps[spec.fpsKey] and "Sem ganho confirmado neste perfil" or "Rode o benchmark primeiro", C.Warn)
 					return
 				end
-				Ext.applyTweaks(e[spec.key])
+                local chosen=e[spec.key]
+                local measured={}
+                for _,opt in ipairs(OPTIONS) do
+                    if opt.id~="fps_unlock" then measured[#measured+1]=opt end
+                end
+                State.preset=nil
+                Ext.applyList(measured,chosen)
 				burst(button, UDim2.new(0.5, 0, 0.5, 0), 6, 48)
 				toast(T("Preset") .. " " .. T(spec.title) .. " " .. T("aplicado"), spec.color)
 			end)
@@ -11675,17 +11976,24 @@ G.onFirstVisit("presets", function()
 		local function paint()
 			local e = Ext.Games[GKEY]
 			local fps = e and type(e.fps) == "table" and e.fps or {}
-            local base=tonumber(fps.base);local best=math.max(tonumber(fps.comp) or 0,tonumber(fps.perf) or 0)
-            if base and base>0 and best>0 then resultSummary.Text=string.format("%.0f → %.0f FPS · %+.1f%% medidos",base,best,100*(best/base-1));resultSummary.TextColor3=best>=base and C.Good or C.Warn else resultSummary.Text="Nenhum benchmark medido";resultSummary.TextColor3=C.Sub end
+            local base=tonumber(fps.base)
+            local best=math.max(
+                e and e.competitive and not fps.compKept and tonumber(fps.comp) or 0,
+                e and e.performance and not fps.perfKept and tonumber(fps.perf) or 0
+            )
+            if base and base>0 and best>0 then resultSummary.Text=string.format("%.0f → %.0f FPS · %+.1f%% medidos",base,best,100*(best/base-1));resultSummary.TextColor3=best>=base and C.Good or C.Warn elseif base and base>0 then resultSummary.Text="Sem ganho confirmado nos perfis";resultSummary.TextColor3=C.Warn else resultSummary.Text="Nenhum benchmark medido";resultSummary.TextColor3=C.Sub end
 			for _, profile in pairs(profileButtons) do
 				local cfg = e and e[profile.spec.key]
 				local measured = tonumber(fps[profile.spec.fpsKey])
-				if type(cfg) == "table" and measured then
+				if type(cfg)=="table" and fps[profile.spec.fpsKey.."Kept"] then
+					profile.detail.Text=measured and string.format("Anterior · %d FPS",math.floor(measured+0.5)) or "Perfil anterior"
+					profile.detail.TextColor3=C.Sub
+				elseif type(cfg) == "table" and measured then
 					local count = type(cfg.on) == "table" and #cfg.on or 0
 					profile.detail.Text = string.format("%d FPS · %d efeitos", math.floor(measured + 0.5), count)
 					profile.detail.TextColor3 = profile.spec.color
 				else
-					profile.detail.Text = "Aguardando benchmark"
+					profile.detail.Text = measured and "Sem ganho" or "Aguardando benchmark"
 					profile.detail.TextColor3 = C.Dim
 				end
 			end
@@ -11774,20 +12082,35 @@ G.onFirstVisit("presets", function()
 			if opt.id ~= "fps_unlock" then table.insert(measuredOptions, opt) end
 		end
 		local function settleBenchmark(opts)
-            local start=os.clock()
-            repeat
-                local busy=false
-                for _,opt in ipairs(opts) do if G.Scanning[opt.id] then busy=true;break end end
+            local last,progress=os.clock(),G.visualProgress
+            while not Destroyed do
+                local busy=Ext.hasVisualDrain()
+                for _,opt in ipairs(opts) do
+                    if G.Scanning[opt.id] or G.visualRestores[opt.id] then busy=true;break end
+                end
                 if not busy then return end
+                local now=os.clock()
+                if progress~=G.visualProgress then
+                    progress,last=G.visualProgress,now
+                elseif now-last>=15 then
+                    error("Varredura sem progresso por 15 s. Benchmark cancelado.")
+                end
                 task.wait(0.1)
-            until Destroyed or os.clock()-start>15
-            error("Varredura não terminou; benchmark cancelado")
+            end
+            error("Benchmark encerrado")
         end
         local function restoreBenchmarkOff(opts)
             for _,opt in ipairs(opts) do
-                if not Active[opt.id] and not opt.manualOnly and next(G.Saved[opt.id]) then
-                    restore(opt,true)
-                    if (G.Stat[opt.id].restoreFailed or 0)>0 then error("Restauração pendente: "..opt.id) end
+                local id=opt.id
+                if not Active[id] and not opt.manualOnly and next(G.Saved[id]) and not G.visualRestores[id] then
+                    restore(opt,opt.targets~=nil)
+                end
+            end
+            settleBenchmark(opts)
+            for _,opt in ipairs(opts) do
+                local id=opt.id
+                if not Active[id] and not opt.manualOnly and (G.Stat[id].restoreFailed or 0)>0 then
+                    error("Restauração pendente: "..id)
                 end
             end
         end
@@ -11838,9 +12161,9 @@ G.onFirstVisit("presets", function()
                     end
                 end
             end
-            step(T("Medindo o jogo original"), 0.05)
+            step(T("Medindo a referência"), 0.05)
 			task.wait(1)
-			local base = measure(2.5)
+			local base,baseLow = measure(3)
 			local results = {}
 			for gi, g in ipairs(plan) do
                 local localBase,localLow=measure(1.2)
@@ -11856,11 +12179,7 @@ G.onFirstVisit("presets", function()
                 settleBenchmark(measuredOptions)
 				task.wait(0.9)
 				local fps,low=measure(benchMode==2 and 2.5 or 1.6)
-				local items = 0
-				for _, id in ipairs(g.ids) do
-					items += G.Stat[id].items
-				end
-				results[gi]={gain=fps-localBase,lowGain=low-localLow,items=items}
+                results[gi]={gain=fps-localBase,lowGain=low-localLow}
 				local off = {}
 				for _, id in ipairs(g.ids) do
 					off[id] = false
@@ -11876,9 +12195,18 @@ G.onFirstVisit("presets", function()
 				local r = results[gi]
 				return r and (r.gain>=threshold or (r.gain>=0 and (r.lowGain or 0)>=math.max(2,threshold)))
 			end
-			local comp = table.clone(CLARITY)
+			local comp = {}
 			local perf = {}
 			local qualityHeavy = false
+            local rejected={}
+            for gi,g in ipairs(plan) do
+                if results[gi].gain<0 then
+                    for _,id in ipairs(g.ids) do rejected[id]=true end
+                end
+            end
+            for _,id in ipairs(CLARITY) do
+                if not rejected[id] then comp[#comp+1]=id end
+            end
 			for gi, g in ipairs(plan) do
 				if g.quality then
 					qualityHeavy = heavy(gi)
@@ -11904,22 +12232,48 @@ G.onFirstVisit("presets", function()
 			Ext.applyList(measuredOptions, compCap)
             restoreBenchmarkOff(measuredOptions);settleBenchmark(measuredOptions)
 			task.wait(1)
-			local compFps = measure(2)
+			local compFps,compLow = measure(3)
 			step(T("Medindo o preset Desempenho"), 0.92)
 			Ext.applyList(measuredOptions, perfCap)
             restoreBenchmarkOff(measuredOptions);settleBenchmark(measuredOptions)
 				task.wait(1)
-			local perfFps = measure(2)
+			local perfFps,perfLow = measure(3)
 
 			finishBenchmark(true)
 			local e = entry()
-			e.competitive, e.performance = compCap, perfCap
-			e.fps = { base = base, comp = compFps, perf = perfFps }
+            local function confirmed(profile,avg,low)
+                if #profile.on==0 or avg<base or low<baseLow*0.95 then return nil end
+                if avg-base>=threshold or low-baseLow>=math.max(2,threshold) then return profile end
+            end
+            local previous=type(e.fps)=="table" and e.fps or {}
+            local latest={base=base,baseLow=baseLow}
+            local function saveResult(key,metric,profile,avg,low)
+                local accepted=confirmed(profile,avg,low)
+                if accepted then
+                    e[key]=accepted
+                elseif type(e[key])=="table" then
+                    -- Keep the saved profile and its own measurements together.
+                    latest[metric.."Kept"]=true
+                    latest[metric]=previous[metric]
+                    latest[metric.."Low"]=previous[metric.."Low"]
+                    return false
+                end
+                latest[metric]=avg
+                latest[metric.."Low"]=low
+                return accepted~=nil
+            end
+            local newComp=saveResult("competitive","comp",compCap,compFps,compLow)
+            local newPerf=saveResult("performance","perf",perfCap,perfFps,perfLow)
+            e.fps=latest
 			e.name = Ext.gameName
 			paint()
 			scheduleSave()
 			burst(card, UDim2.new(0.5, 0, 0, 128), 12, 120)
-			toast(capped and "Benchmark pronto · o jogo já estava no limite de FPS, a escolha usou a quantidade de efeitos" or "Benchmark pronto · toque num resultado para aplicar", A)
+            if newComp or newPerf then
+                toast("Benchmark pronto · toque num resultado para aplicar",A)
+            else
+                toast(capped and "FPS no limite · sem ganho confirmado" or "Sem ganho confirmado nos perfis",C.Sub)
+            end
 		end
 
 		benchBtn.Activated:Connect(function()
@@ -12458,7 +12812,7 @@ G.onFirstVisit("tweaks", function()
         if G.benchmarkActive then toast("Cancele o benchmark primeiro",C.Warn);return false end
 		local map = {}
 		for _, opt in ipairs(OPTIONS) do
-			if not v or (not opt.locked and not opt.experimental and not opt.ffFlags and not opt.manualOnly) then map[opt.id] = v end
+			if not v or (not opt.locked and not opt.experimental and not opt.ffFlags and not opt.manualOnly and not opt.exec and opt.id~="fps_unlock") then map[opt.id] = v end
 		end
 		State.preset = nil
 		setOptions(map)
@@ -12728,26 +13082,16 @@ local function serverEstimate(ping)
 end
 
 function Ext.stability()
-	local p = Ext.pings
-	if #p < 4 then
-		return T("medindo…"), C.Dim, 0
-	end
-	local mean, diff = 0, 0
-	for i, v in ipairs(p) do
-		mean += v
-		if i > 1 then
-			diff += math.abs(v - p[i - 1])
-		end
-	end
-	mean /= #p
-	local jitter = diff / (#p - 1)
-	if mean > 250 or jitter > 35 then
-		return T("Com lag"), C.Warn, jitter
-	end
-	if jitter > 12 then
-		return T("Oscilando"), STATUS_COLORS.Mid, jitter
-	end
-	return T("Estável"), C.Good, jitter
+    local snap=Ext.performanceConnectionSnapshot()
+    local values=snap.samples
+    local diff=0
+    for i=2,#values do diff+=math.abs(values[i]-values[i-1]) end
+    local jitter=diff/math.max(1,#values-1)
+    if snap.lag=="Rede" or snap.lag=="Local e rede" then
+        return T(snap.stability=="Oscilando" and "Oscilando" or "Com lag"),C.Warn,jitter
+    end
+    if #values<4 then return T("medindo…"),C.Dim,jitter end
+    return T("Estável"),C.Good,jitter
 end
 
 G.DIM_HEX = C.Dim:ToHex()
@@ -22315,6 +22659,10 @@ local function Tick()
 	local needsPing = Active.auto_server or Active.lag_alert or page == G.TI.home or page == G.TI.presets or page == G.TI.server or page == G.TI.network or (Gui.Enabled and Hud.Visible and (G.OverlayOn.ping or G.OverlayOn.server or G.OverlayOn.stability))
 	if not Gui.Enabled and not needsPing then return end
 	local ping = needsPing and getPing(true)
+    if needsPing and (not ping or os.clock()-(G.visualPingTime or -math.huge)>3) then
+        table.clear(Ext.pings)
+    end
+    if ping then G.visualPingTime=os.clock() end
 	if ping then
 		Ext.sessionPingSum = (Ext.sessionPingSum or 0) + ping
 		Ext.sessionPingN = (Ext.sessionPingN or 0) + 1
@@ -22349,15 +22697,23 @@ Ext.run(function()
 		Tick()
 		if mode == "hud" then timer = G.delay(0.5, slowTick) end
 	end
+    local worst=0
+    local recent,lows={items={}},{items={}}
 	local function frame(dt)
         if type(dt)~="number" or dt~=dt or dt<=0 or dt==math.huge then return end
-        if dt>5 then acc,frames=0,0;G.performanceFPSAt=nil;return end
+        if dt>5 then acc,frames,worst=0,0,0;G.performanceFPSAt=nil;return end
+        worst=math.max(worst,dt)
 		acc += dt
 		frames += 1
 		if acc >= 0.5 then
 			G.fpsValue = frames / acc
             G.performanceFPSAt=os.clock()
 			G.frameMs = acc / frames * 1000
+            local stamp=G.performanceFPSAt
+            G.visualMean=Ext.performanceRecentSample(recent,stamp,G.fpsValue,stamp,10,2)
+            local _,low=Ext.performanceRecentSample(lows,stamp,1/worst,stamp,10,2)
+            G.visualLow=low
+            worst=0
 			acc, frames = 0, 0
 			Tick()
 		end
@@ -22384,7 +22740,7 @@ Ext.run(function()
 		mode = nextMode
 		if connection then connection:Disconnect(); Connections[connection]=nil; connection = nil end
 		if timer then G.cancel(timer); timer = nil end
-		acc, frames = 0, 0
+		acc, frames, worst = 0, 0, 0
 		if mode == "frames" then connection = track(RunService.RenderStepped:Connect(frame))
 		elseif mode == "hud" then timer = G.delay(0.5, slowTick) end
 	end
