@@ -16800,39 +16800,19 @@ function Ext.resolveMotion(pack)
 	return nil
 end
 
-function Ext.refreshMotionTracks(char,changes)
-	local hum=char and char:FindFirstChildOfClass("Humanoid")
-	local animator=hum and hum:FindFirstChildOfClass("Animator")
-	if not animator then return end
-	local ids={}
-	for node,prior in pairs(changes) do
-		local id=tostring(prior):match("%d+$")
-		if id and node.Parent and node.AnimationId~=prior then ids[id]=true end
-	end
-	pcall(function()
-		for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
-			local anim=playing.Animation
-			local id=anim and anim.AnimationId:match("%d+$")
-			if anim and ((changes[anim] and changes[anim]~=anim.AnimationId) or (id and ids[id])) then
-				playing:Stop(0.12)
-			end
-		end
-	end)
-end
 function Ext.restoreMotion(keepPreference)
 	G.motionRespawnEpoch=(G.motionRespawnEpoch or 0)+1
 	if not keepPreference then G.motionWanted=nil end
 	local state=G.motionApplied
 	G.motionApplied=nil
 	if not state then return true end
-	local changes,remaining={},{}
+	local remaining={}
 	for node,record in pairs(state.nodes) do
-		if node.Parent and node.AnimationId==record.written then
+		if node.Parent and record.original~=record.written and node.AnimationId==record.written then
 			local ok=pcall(function() node.AnimationId=record.original end)
-			if ok then changes[node]=record.written else remaining[node]=record end
+			if not ok then remaining[node]=record end
 		end
 	end
-	Ext.refreshMotionTracks(state.char,changes)
 	if next(remaining) then state.nodes=remaining; G.motionApplied=state; return false end
 	return true
 end
@@ -16851,27 +16831,18 @@ function Ext.applyMotion(char,pack)
 	if not groups.swimidle then return false,"O jogo não usa animações padrão compatíveis." end
 	local old=G.motionApplied
 	local nextState={char=char,bundle=pack.bundle,nodes={}}
-	local animator=hum:FindFirstChildOfClass("Animator")
-
-	local priorTracks={}
-	pcall(function()
-		for _,playing in ipairs(animator:GetPlayingAnimationTracks()) do
-			local anim=playing.Animation
-			if anim then priorTracks[#priorTracks+1]={track=playing,node=anim,id=Ext.motionId(anim)} end
-		end
-	end)
 	local undo={}
 	local ok=pcall(function()
 		for key,nodes in pairs(groups) do
 			for i,node in ipairs(nodes) do
 				local id=key=="idle" and i>1 and ((i>2 and pack.clips.idle3) or pack.clips.idle2 or pack.clips.idle) or pack.clips[key]
 				assert(type(id)=="number" and id>0,"Missing animation clip: "..key)
-				local written="rbxassetid://"..id
+				local written=Ext.motionId(node)==id and node.AnimationId or "rbxassetid://"..id
 				local prior=node.AnimationId
 				local record=old and old.nodes[node]
 				nextState.nodes[node]={original=record and record.written==prior and record.original or prior,written=written}
-				undo[node]=prior
-				if prior~=written then node.AnimationId=written end
+				-- Let Animate complete the active cycle without forcing a stop.
+				if prior~=written then undo[node]=prior; node.AnimationId=written end
 			end
 		end
 	end)
@@ -16881,29 +16852,12 @@ function Ext.applyMotion(char,pack)
 	end
 	if old then
 		for node,record in pairs(old.nodes) do
-			if not nextState.nodes[node] and node.Parent and node.AnimationId==record.written then node.AnimationId=record.original end
+			if record.original~=record.written and not nextState.nodes[node] and node.Parent and node.AnimationId==record.written then node.AnimationId=record.original end
 		end
 	end
 	G.motionApplied=nextState
 	G.motionWanted=pack
 	G.motionRespawnEpoch=(G.motionRespawnEpoch or 0)+1
-
-	local replaced,retained={},{}
-	for node,record in pairs(nextState.nodes) do
-		local prior=undo[node]
-		local oldId=prior and tonumber(prior:match("%d+$"))
-		local newId=tonumber(record.written:match("%d+$"))
-		if oldId and prior~=record.written then replaced[oldId]=true end
-		if newId then retained[newId]=true end
-	end
-	for _,entry in ipairs(priorTracks) do
-		local record=nextState.nodes[entry.node]
-		local changed=record and undo[entry.node]~=record.written
-		if changed or (entry.id and replaced[entry.id] and not retained[entry.id]) then
-			pcall(function() entry.track:Stop(0.12) end)
-		end
-	end
-
 	if pack.clips.walk==pack.clips.run then
 		warn("[Silly Hub / Animations] "..pack.short..": Walk/Run share an asset ID; remote blending may differ.")
 	end
@@ -19823,13 +19777,12 @@ G.onFirstVisit("outfit", function()
 		for _,saved in ipairs(state.hidden or {}) do
 			if saved.inst.Parent then attempt(function() saved.inst.Transparency=saved.transparency end) end
 		end
-		local changes={}
+		-- Leave active tracks running until Animate transitions to the restored IDs.
 		for node,record in pairs(state.animationChanges or {}) do
 			if node.Parent and node.AnimationId==record.written then
-				attempt(function() node.AnimationId=record.original; changes[node]=record.written end)
+				attempt(function() node.AnimationId=record.original end)
 			end
 		end
-		Ext.refreshMotionTracks(state.hum.Parent,changes)
 		if #failures>0 then error(table.concat(failures,"; "),0) end
 		if original==state then original=nil end
 	end
@@ -19892,7 +19845,7 @@ G.onFirstVisit("outfit", function()
 						local id=source:GetAttribute("SillyCloneMotion_"..slot.."_"..index) or source:GetAttribute("SillyCloneMotion_"..slot.."_1")
 						if type(id)=="number" and id>0 then
 							local written="rbxassetid://"..id
-							if node.AnimationId~=written then
+							if Ext.motionId(node)~=id then
 								if not tests[id] then
 									local asset=Instance.new("Animation"); asset.AnimationId=written
 									tests[id]={asset=asset}
@@ -19911,16 +19864,15 @@ G.onFirstVisit("outfit", function()
 					if not pending then break end
 					task.wait(0.1)
 				end
-				local changes={}
+				-- Update only the definitions. Stopping a playing walk here leaves a gap until the next state change.
 				for _,entry in ipairs(planned) do
 					local test=tests[entry.id]
-					if not Destroyed and hum==localHum() and original==state and entry.node.Parent and entry.node.AnimationId==entry.original and test.clip and test.clip.Length>0 then
+					if not Destroyed and hum==localHum() and original==state and not G.motionApplied and not G.motionWanted and entry.node.Parent and entry.node.AnimationId==entry.original and test.clip and test.clip.Length>0 then
 						local changed=pcall(function() entry.node.AnimationId=entry.written end)
-						if changed then state.animationChanges[entry.node]={original=entry.original,written=entry.written}; changes[entry.node]=entry.original
+						if changed then state.animationChanges[entry.node]={original=entry.original,written=entry.written}
 						else failed+=1 end
 					else failed+=1; warn("[Silly Hub / Skin Cloner / Animação] "..entry.slot..": clipe indisponível ou estado alterado") end
 				end
-				Ext.refreshMotionTracks(char,changes)
 			else
 				if source:GetAttribute("SillyCloneMotion_idle_1") then
 					failed+=1
