@@ -1630,9 +1630,12 @@ local function applyResponsiveTextMetrics(class, props)
 	local factor = originalSize <= 16 and 1.25 or (originalSize <= 23 and 1.05 or 1)
 	scaled.TextSize = math.max(10, math.floor(originalSize * factor + 0.5))
 
-	if typeof(scaled.Size) == "UDim2" and scaled.Size.Y.Scale == 0 and scaled.Size.Y.Offset >= 12 and scaled.Size.Y.Offset <= 24 then
-		local size = scaled.Size
-		scaled.Size = UDim2.new(size.X.Scale, size.X.Offset, size.Y.Scale, math.ceil(size.Y.Offset * 1.18))
+	-- Keep fixed line boxes stable. The next line has its own offset.
+	local size = scaled.Size
+	if not scaled.TextScaled and typeof(size) == "UDim2" and size.Y.Scale == 0
+		and size.Y.Offset >= 12 and scaled.AutomaticSize ~= Enum.AutomaticSize.Y
+		and scaled.AutomaticSize ~= Enum.AutomaticSize.XY then
+		scaled.TextSize = math.min(scaled.TextSize, math.max(10, size.Y.Offset - 2))
 	end
 	return scaled
 end
@@ -1716,6 +1719,18 @@ local function text(props)
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	props.Text = T(props.Text)
 	return make("TextLabel", props)
+end
+
+function Ext.fitCaption(label, minimum)
+	local fontSize: number = label.TextSize
+	local maximum = math.max(1, math.floor(fontSize))
+	make("UITextSizeConstraint", {
+		MinTextSize = math.min(minimum or 10, maximum), MaxTextSize = maximum, Parent = label,
+	})
+	local wrap = label.TextWrapped
+	label.TextScaled = true
+	label.TextWrapped = wrap
+	return label
 end
 
 local UI_ATLAS_INDEX = {
@@ -7615,16 +7630,17 @@ local function Stepper(parent, cfg, accent, rightOffset)
 		Parent = parent,
 	}, { corner(12), stroke(C.Stroke:Lerp(accent, 0.22), 1, 0.30) })
 	if parent:FindFirstAncestor("SettingsSurface") then Ext.settingsLight(f) end
-	local value = text({
+	local arrowWidth = Env.touch and 42 or 36
+	local value = Ext.fitCaption(text({
 		Text = "",
 		Font = F.Bold,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(36, 0),
-		Size = UDim2.new(1, -72, 1, 0),
+		Position = UDim2.fromOffset(arrowWidth, 0),
+		Size = UDim2.new(1, -2*arrowWidth, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = f,
-	})
+	}),10)
 	local function arrow(glyph, xScale, anchorX)
 		return make("TextButton", {
 			Text = glyph,
@@ -7634,8 +7650,8 @@ local function Stepper(parent, cfg, accent, rightOffset)
 			BackgroundTransparency = 1,
 			AutoButtonColor = false,
 			AnchorPoint = Vector2.new(anchorX, 0),
-			Position = UDim2.new(xScale, 0, 0, -1),
-			Size = UDim2.new(0, Env.touch and 42 or 36, 1, 0),
+			Position = UDim2.new(xScale, 0, 0, 0),
+			Size = UDim2.new(0, arrowWidth, 1, 0),
 			Parent = f,
 		})
 	end
@@ -7647,9 +7663,9 @@ local function Stepper(parent, cfg, accent, rightOffset)
 		minus.TextColor3 = api.locked and C.Off or (api.index > 1 and accent or C.Sub)
 		plus.TextColor3 = api.locked and C.Off or (api.index < #cfg.choices and accent or C.Sub)
 		if dir then
-			value.Position = UDim2.fromOffset(36 + dir * 10, 0)
+			value.Position = UDim2.fromOffset(arrowWidth + dir * 6, 0)
 			value.TextTransparency = 1
-			tween(value, 0.28, { Position = UDim2.fromOffset(36, 0), TextTransparency = 0 })
+			tween(value, 0.28, { Position = UDim2.fromOffset(arrowWidth, 0), TextTransparency = 0 })
 		end
 	end
 	function api.Set(i, silent)
@@ -7731,6 +7747,7 @@ local function Segmented(parent, cfg)
 			Size = UDim2.fromScale(1 / n, 1),
 			Parent = f,
 		})
+		Ext.fitCaption(b)
 		labels[i] = b
 		b.Activated:Connect(function()
 			api.Set(i)
@@ -7794,6 +7811,7 @@ local function Button(parent, cfg)
 		LayoutOrder = cfg.order or 0,
 		Parent = parent,
 	}, { corner(cfg.radius or 14), edge })
+	if cfg.text and cfg.text ~= "" then Ext.fitCaption(b) end
 	if parent:FindFirstAncestor("SettingsSurface") then
 		Ext.settingsLight(edge)
 
@@ -7880,7 +7898,7 @@ function Ext.settingsGroup(parent, order, title, icon)
 	return group
 end
 function Ext.settingsRow(parent, order, cfg)
-	local frame=make("Frame",{LayoutOrder=order,Size=UDim2.new(1,0,0,cfg.height or (Env.touch and 50 or 52)),
+	local frame=make("Frame",{LayoutOrder=order,Size=UDim2.new(1,0,0,cfg.height or (Env.touch and 60 or 56)),
 		BackgroundTransparency=1,Parent=parent})
 	if parent:GetAttribute("HasRows") then
 		Ext.settingsRule(frame)
@@ -7890,7 +7908,9 @@ function Ext.settingsRow(parent, order, cfg)
 	local title=text({Text=cfg.title,Font=F.Semi,TextSize=15,Position=UDim2.fromOffset(10,5),
 		Size=UDim2.new(1,-right-20,0,21),Parent=frame})
 	local desc=text({Text=cfg.desc or "",TextSize=12,TextColor3=C.Sub,TextWrapped=true,
-		Position=UDim2.fromOffset(10,26),Size=UDim2.new(1,-right-20,0,Env.touch and 19 or 23),Parent=frame})
+		Position=UDim2.fromOffset(10,26),Size=UDim2.new(1,-right-20,1,-30),Parent=frame})
+	Ext.fitCaption(title, 12)
+	Ext.fitCaption(desc, 11)
 	local hit=make("TextButton",{Text="",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,AutoButtonColor=false,Parent=frame})
 	return {frame=frame,title=title,desc=desc,hit=hit,SetOn=function(on) title.Font=on and F.Bold or F.Semi end}
 end
@@ -8167,7 +8187,8 @@ local function Row(parent, order, cfg)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = row,
 	})
-	local tallExtra = cfg.restartWarning and (Env.touch and 65 or 62) or (cfg.tall and (Env.touch and 20 or 16) or 0)
+	local tallExtra = cfg.restartWarning and (Env.touch and 65 or 62) or (cfg.tall and (Env.touch and 19 or 16) or 0)
+	local statusY = y0 + (Env.touch and 44 or 40) + tallExtra
 	local desc = text({
 		Text = cfg.desc or "",
 		TextSize = 12,
@@ -8179,15 +8200,16 @@ local function Row(parent, order, cfg)
 		TextTruncate = (cfg.tall or cfg.restartWarning) and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd,
 		Parent = row,
 	})
+	if desc.TextWrapped then Ext.fitCaption(desc, 11) end
 	if cfg.restartWarning then
-		text({Text=cfg.restartWarning,Font=F.Semi,TextSize=11,TextColor3=C.Warn,TextWrapped=true,
+		Ext.fitCaption(text({Text=cfg.restartWarning,Font=F.Semi,TextSize=11,TextColor3=C.Warn,TextWrapped=true,
 			TextYAlignment=Enum.TextYAlignment.Top,Position=UDim2.fromOffset(20,y0+(Env.touch and 70 or 64)),
-			Size=UDim2.new(1,-(20+right),0,32),Parent=row})
+			Size=UDim2.new(1,-(20+right),0,32),Parent=row}),10)
 	end
 	local api = { frame = row, hit = hit, title = title, desc = desc, accent = accent }
 	if hasStatus then
 		local dot = make("Frame", {
-			Position = UDim2.fromOffset(18, y0 + 45 + tallExtra),
+			Position = UDim2.fromOffset(18, statusY + 5),
 			Size = UDim2.fromOffset(6, 6),
 			BackgroundColor3 = C.Dim,
 			BorderSizePixel = 0,
@@ -8198,7 +8220,7 @@ local function Row(parent, order, cfg)
 			Font = F.Bold,
 			TextSize = 11,
 			TextColor3 = C.Dim,
-			Position = UDim2.fromOffset(30, y0 + 40 + tallExtra),
+			Position = UDim2.fromOffset(30, statusY),
 			Size = UDim2.new(1, -(30 + (cfg.statusRight or right)), 0, 16),
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Parent = row,
@@ -8316,12 +8338,12 @@ local function SwitchRow(parent, order, cfg)
 	return r
 end
 
-local function Pill(parent, txt, color, rightOffset)
+local function Pill(parent, txt, color, rightOffset, width)
 	local p = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -(rightOffset or 16), 0.5, 0),
-		Size = UDim2.fromOffset(0, 24),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(width or 0, 26),
+		AutomaticSize = width and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
 		BackgroundColor3 = C.Surface:Lerp(color, 0.16),
 		BorderSizePixel = 0,
 		Parent = parent,
@@ -8331,21 +8353,25 @@ local function Pill(parent, txt, color, rightOffset)
 		Font = F.Bold,
 		TextSize = 11,
 		TextColor3 = color,
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(width and 1 or 0, 1),
+		AutomaticSize = width and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
 		Parent = p,
 	})
+	if width then
+		l.TextXAlignment = Enum.TextXAlignment.Center
+		Ext.fitCaption(l)
+	end
 	return p, l
 end
 
 G.ToastHolder = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0, G.TopInset + 6),
-	Size = UDim2.new(0, 460, 0, 200),
+	Size = UDim2.new(1, -28, 0, 200),
 	BackgroundTransparency = 1,
 	ZIndex = 48,
 	Parent = Gui,
-}, { list(Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center) })
+}, { make("UISizeConstraint", {MaxSize=Vector2.new(460,200)}), list(Enum.FillDirection.Vertical, 8, Enum.HorizontalAlignment.Center) })
 
 G.toastSerial = 0
 local function toast(msg, color)
@@ -8365,8 +8391,7 @@ local function toast(msg, color)
 	end
 	local cg = make("CanvasGroup", {
 		LayoutOrder = G.toastSerial,
-		Size = UDim2.fromOffset(0, 40),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(1, 0, 0, Env.touch and 54 or 46),
 		BackgroundColor3 = C.Bg,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
@@ -8384,15 +8409,15 @@ local function toast(msg, color)
 		BorderSizePixel = 0,
 		Parent = cg,
 	}, { corner("full") })
-	text({
+	Ext.fitCaption(text({
 		LayoutOrder = 2,
 		Text = msg,
 		Font = F.Semi,
 		TextSize = 13,
-		Size = UDim2.fromOffset(0, 40),
-		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(1, -18, 1, -6),
+		TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd,
 		Parent = cg,
-	})
+	}),10)
 	cg:SetAttribute("Toast", true)
 	local sc = make("UIScale", { Scale = 0.85, Parent = cg })
 	tween(sc, 0.45, { Scale = 1 }, EASE.Back)
@@ -8686,7 +8711,7 @@ G.TabTick = {}
 function Ext.buildMotif(page, tab)
 	local accent = Prefs.theme == "classic" and (tab.accent or C.Salmon) or C.Pink
 
-	local size = Env.touch and 84 or 80
+	local size = G.SUBBAR_H - 4
 	local m = make("Frame", {
 		Name = "HeaderMotif", AnchorPoint = Vector2.new(1,0.5),
 		Position = UDim2.new(1,-16,0,G.SUBBAR_TOP+G.SUBBAR_H/2),
@@ -8769,11 +8794,12 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 	local title=text({Name="PageTitle",Text=tab.title,Font=F.Heavy,TextSize=Env.touch and 26 or 28,
 		TextScaled=true,TextWrapped=false,TextXAlignment=align,TextTruncate=Enum.TextTruncate.None,
 		Position=UDim2.fromOffset(left,G.SUBBAR_TOP+1),Size=UDim2.new(1,-left-right,0,32),Parent=page})
-	make("UITextSizeConstraint",{MinTextSize=20,MaxTextSize=Env.touch and 26 or 28,Parent=title})
+	make("UITextSizeConstraint",{MinTextSize=15,MaxTextSize=Env.touch and 26 or 28,Parent=title})
 	local subtitle=text({Name="Subtitle",Text=tab.sub,
 		TextSize=13,TextColor3=C.Sub,TextXAlignment=align,TextYAlignment=Enum.TextYAlignment.Top,
 		TextWrapped=true,Position=UDim2.fromOffset(left,G.SUBBAR_TOP+33),
-		Size=UDim2.new(1,-left-right,0,G.SUBBAR_H-32),Parent=page})
+		Size=UDim2.new(1,-left-right,0,G.SUBBAR_H-33),Parent=page})
+	Ext.fitCaption(subtitle, 11)
 	local measuredText, measuredFont, measuredWidth
 	local function fitHeading()
 		local scale=page.AbsoluteSize.X/math.max(1,G.WIN_W-(G.Side.mode and G.Side.compact or G.Side.expanded))
@@ -8794,11 +8820,16 @@ local function buildPageHeader(page, tab, group, hasFooterSubbar)
 			local caption=measured<=available-4 and full or T(tab.name)
 			if title.Text~=caption then title.Text=caption end
 		end
-		subtitle.Visible=available>=180
+		local focused = G.MM2Only and tab.id == "murder"
+		local showSub = not focused and tab.sub ~= "" and available >= 200
+		subtitle.Visible = showSub
+		if not focused then
+			title.Position = UDim2.fromOffset(left, G.SUBBAR_TOP + (showSub and 1 or (G.SUBBAR_H-32)/2))
+		end
 	end
 	page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHeading)
 	G.defer(fitHeading)
-	return title,motif,motifScale,showMotif,bodyY,subtitle
+	return title,motif,motifScale,showMotif,bodyY,subtitle,fitHeading
 end
 
 local GROUPS = {
@@ -9137,13 +9168,13 @@ for gi, grp in ipairs(GROUPS) do
 		Size=UDim2.fromOffset(24,16), BackgroundColor3=C.Surface:Lerp(grp.accent,0.16),
 		BorderSizePixel=0, Visible=false, ZIndex=5, Parent=b,
 	}, {corner(6)})
-	local badgeText = text({Text="", Font=F.Bold, TextSize=10, TextColor3=grp.accent:Lerp(C.Text,0.28),
+	local badgeText = Ext.fitCaption(text({Text="", Font=F.Bold, TextSize=10, TextColor3=grp.accent:Lerp(C.Text,0.28),
 		TextXAlignment=Enum.TextXAlignment.Center, TextYAlignment=Enum.TextYAlignment.Center,
-		Size=UDim2.fromScale(1,1), ZIndex=6, Parent=badge})
+		Size=UDim2.fromScale(1,1), ZIndex=6, Parent=badge}),10)
 	local sc = make("UIScale", { Parent = b })
 	b.MouseEnter:Connect(function()
 		if Env.touch then return end
-		if Prefs.sidebarCollapsed and G.Side.showTip then G.Side.showTip(b, label.Text) end
+		if G.Side.mode and G.Side.showTip then G.Side.showTip(b, label.Text) end
 		if G.groupOf[G.CurrentTab] ~= gi then
 			tween(b, 0.15, { BackgroundTransparency = 0.58 })
 			tween(label, 0.15, { TextColor3 = C.Text })
@@ -9182,8 +9213,8 @@ function G.Side.rowText(ui)
 	ui.badge.Visible = hasBadge
 	ui.badge.Size = UDim2.fromOffset(width,16)
 	ui.badge.Position = compact and UDim2.new(1,-3,0,12) or UDim2.fromOffset(side.labelX+width,G.TAB_H-12)
-	ui.label.Position = UDim2.fromOffset(side.labelX,hasBadge and 3 or 0)
-	ui.label.Size = UDim2.new(1,-side.labelX-3,hasBadge and 0 or 1,hasBadge and 24 or 0)
+	ui.label.Position = UDim2.fromOffset(side.labelX,hasBadge and (Env.touch and 2 or 3) or 0)
+	ui.label.Size = UDim2.new(0,side.expanded-16-side.labelX-6,hasBadge and 0 or 1,hasBadge and (Env.touch and 22 or 24) or 0)
 end
 
 Ext.run(function()
@@ -9218,6 +9249,7 @@ Ext.run(function()
 	local revision = 0
 	function side.setCollapsed(compact, instant)
 		if G.MM2Only then return end
+		if side.narrow then compact = side.narrowExpanded ~= true end
 		if side.mode == compact and not (instant and side.moving) then return end
 		revision += 1
 		local change = revision
@@ -9259,6 +9291,12 @@ Ext.run(function()
 	side.setCollapsed(Prefs.sidebarCollapsed, true)
 	side.toggle.Activated:Connect(function()
 		if G.MM2ModeTransition then return end
+		if side.narrow then
+			side.narrowExpanded = side.mode
+			G.fitWindow()
+			clampInside(Root,nil,true)
+			return
+		end
 		Prefs.sidebarCollapsed = not Prefs.sidebarCollapsed
 		side.setCollapsed(Prefs.sidebarCollapsed, false)
 		if scheduleSave then scheduleSave() end
@@ -9308,10 +9346,11 @@ for i, tab in ipairs(TABS) do
 		G.Pages[i], G.Bodies[i] = page, body
 	else
 
-		local titleLabel, motif, motifScale, showMotif, bodyY, subtitle = buildPageHeader(page, tab, grp, isSettingsPage)
+		local titleLabel, motif, motifScale, showMotif, bodyY, subtitle, fitHeading = buildPageHeader(page, tab, grp, isSettingsPage)
 		G.TabUI[i].motif, G.TabUI[i].motifScale = motif, motifScale
 		G.TabUI[i].showMotif, G.TabUI[i].title = showMotif, titleLabel
 		G.TabUI[i].subtitle = subtitle
+		G.TabUI[i].fitHeading = fitHeading
 		if tab.id == "outfit" then
 			G.Pages[i] = page
 			G.Bodies[i] = make("Frame", {
@@ -10057,12 +10096,13 @@ Ext.run(function()
 	function G.syncMM2Header()
 		if G.MM2Only then
 			local wide=G.WIN_W>=640
-			title.Position=UDim2.fromOffset(186,G.SUBBAR_TOP+1)
-			title.Size=UDim2.new(1,-204,0,32)
-			title.TextScaled=false
+			title.Position=UDim2.fromOffset(186,G.SUBBAR_TOP+(G.SUBBAR_H-32)/2)
+			title.Size=UDim2.new(1,-186-motif.Size.X.Offset-24,0,32)
+			title.TextScaled=true
 			title.TextSize=Env.touch and 24 or 27
 			title.Visible=wide
 			motif.Visible=wide
+			G.TabUI[G.TI.murder].subtitle.Visible=false
 		else
 			title.Position=originalPos
 			title.Size=originalSize
@@ -10070,6 +10110,7 @@ Ext.run(function()
 			title.TextSize=originalTextSize
 			title.Visible=true
 			motif.Visible=true
+			G.TabUI[G.TI.murder].fitHeading()
 		end
 	end
 	function G.syncMM2Pins()
@@ -11936,12 +11977,12 @@ G.onFirstVisit("presets", function()
 			iconTile.Visible = false
 			textLeft = 12
 		end
-		local title = text({ Text = p.name, Font = F.Heavy, TextSize = 15,
+		local title = Ext.fitCaption(text({ Text = p.name, Font = F.Heavy, TextSize = 15,
 			Position = UDim2.fromOffset(textLeft, 10), Size = UDim2.new(1, -(textLeft + 30), 0, 36),
-			TextWrapped = true, TextYAlignment=Enum.TextYAlignment.Top, ZIndex = 4, Parent = card })
-		local desc = text({ Text = p.desc, TextSize = 11, TextColor3 = C.Sub,
+			TextWrapped = true, TextYAlignment=Enum.TextYAlignment.Top, ZIndex = 4, Parent = card }),11)
+		local desc = Ext.fitCaption(text({ Text = p.desc, TextSize = 11, TextColor3 = C.Sub,
 			Position = UDim2.fromOffset(10, 53), Size = UDim2.new(1, -20, 0, 37),
-			TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, ZIndex = 4, Parent = card })
+			TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, ZIndex = 4, Parent = card }),10)
 		local badge = make("Frame", {
 			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1,-7,0,7),
 			Size = UDim2.fromOffset(19, 19),
@@ -12471,8 +12512,8 @@ G.onFirstVisit("farm", function()
 	}, { corner("full") })
 	local stateL = text({ Text = "Farm desligado", Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(34, 16), Size = UDim2.new(1, -200, 0, 16), Parent = hero })
 	local timer = text({ Text = "00:00:00", Font = F.Heavy, TextSize = 36, TextColor3 = C.Dim, Position = UDim2.fromOffset(17, 36), Size = UDim2.new(1, -200, 0, 40), Parent = hero })
-	local caption = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 82), Size = UDim2.new(1, -200, 0, 16), Parent = hero })
-	text({
+	local caption = Ext.fitCaption(text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 82), Size = UDim2.new(1, -200, 0, 16), Parent = hero }),10)
+	Ext.fitCaption(text({
 		Text = T("Início rápido liga: Anti-AFK, Reconectar, Parar 3D, Silenciar") .. (not G.ById.fpscap.locked and (" " .. T("e 15 FPS")) or ""),
 		TextSize = 11,
 		TextColor3 = C.Dim,
@@ -12481,7 +12522,7 @@ G.onFirstVisit("farm", function()
 		Position = UDim2.fromOffset(18, 102),
 		Size = UDim2.new(1, -200, 0, 28),
 		Parent = hero,
-	})
+	}),10)
 	local quick = Button(hero, {
 		text = "Início rápido",
 		style = "filled",
@@ -12792,7 +12833,7 @@ G.onFirstVisit("hud", function()
 		items = { "Lista", "Linha" },
 		index = Prefs.hudLayout,
 		accent = A,
-		size = UDim2.fromOffset(160, 32),
+		size = UDim2.fromOffset(160, Env.touch and 42 or 32),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 		onChange = function(i)
@@ -12801,7 +12842,7 @@ G.onFirstVisit("hud", function()
 			scheduleSave()
 		end,
 	})
-	local sizeRow = Row(body, nextOrder(), { title = "Tamanho", desc = "Tamanho do texto no painel", accent = A, rightWidth = 150, pressable = false })
+	local sizeRow = Row(body, nextOrder(), { title = "Tamanho", desc = "Tamanho do texto no painel", accent = A, rightWidth = 168, pressable = false })
 	G.HudControls.size = Stepper(sizeRow.frame, {
 		choices = { 1, 2, 3 },
 		index = Prefs.hudSize,
@@ -12818,7 +12859,7 @@ G.onFirstVisit("hud", function()
 	Button(posRow.frame, {
 		text = "Redefinir",
 		style = "ghost",
-		size = UDim2.fromOffset(104, 34),
+		size = UDim2.fromOffset(104, Env.touch and 42 or 34),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 	}).Activated:Connect(function()
@@ -12913,7 +12954,7 @@ function Ext.slider(parent, cfg, accent)
 	local compact = cfg.compactPercent == true
 	local buttonSize = touch and 44 or 34
 	local controlY = compact and 21 or (cfg.hideLabel and 4 or (touch and 25 or 22))
-	local fieldWidth = touch and 62 or 62
+	local fieldWidth = 62
 	local controlsWidth = compact and 0 or (fieldWidth + buttonSize * 2 + 18)
 	local holder = make("Frame", { Size = UDim2.new(1, 0, 0, compact and (touch and 65 or 46) or (cfg.hideLabel and (touch and 60 or 50) or (touch and 80 or 64))), BackgroundTransparency = 1, Parent = parent })
 	if compact then
@@ -12929,13 +12970,13 @@ function Ext.slider(parent, cfg, accent)
 			end
 			labelX=size+5
 		end
-		text({Text=T(cfg.compactLabel or "Opacidade"),Font=F.Semi,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=cfg.readablePercent and C.Text or C.Sub,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-48-labelX,0,18),Parent=holder})
+		Ext.fitCaption(text({Text=T(cfg.compactLabel or "Opacidade"),Font=F.Semi,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=cfg.readablePercent and C.Text or C.Sub,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-48-labelX,0,18),Parent=holder}),10)
 	elseif not cfg.hideLabel then
-		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
+		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, -(cfg.labelInset or 0), 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	end
 	local box, percentage
 	if compact then
-		percentage=text({Text="",Font=F.Bold,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-46,0,0),Size=UDim2.fromOffset(46,18),Parent=holder})
+		percentage=Ext.fitCaption(text({Text="",Font=F.Bold,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=C.Text,TextXAlignment=Enum.TextXAlignment.Right,Position=UDim2.new(1,-46,0,0),Size=UDim2.fromOffset(46,18),Parent=holder}),10)
 	else
 	box = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0),
@@ -13146,9 +13187,9 @@ function Ext.toggleCard(parent, order, cfg)
 	local tile = make("Frame", { Position = UDim2.fromOffset(10, math.floor((HEAD-tileSize)/2)), Size = UDim2.fromOffset(tileSize,tileSize), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = header }, { corner(11) })
 	Ext.icon(tile,cfg.icon,touch and 27 or 23,accent)
 	local rightWidth = touch and 76 or 70
-	text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx,8), Size = UDim2.new(1,-tx-rightWidth,0,21), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
-	text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(tx,touch and 34 or 31), Size = UDim2.new(1,-tx-rightWidth-3,0,touch and 46 or 40), TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, Parent = header })
-	local sl = text({ Text = "Desligado", Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, TextXAlignment=Enum.TextXAlignment.Center, Position = UDim2.new(1,-rightWidth,0,HEAD-29), Size = UDim2.fromOffset(rightWidth-4,18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header })
+	Ext.fitCaption(text({ Text = cfg.title, Font = F.Bold, TextSize = 15, Position = UDim2.fromOffset(tx,8), Size = UDim2.new(1,-tx-rightWidth,0,21), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header }),12)
+	Ext.fitCaption(text({ Text = cfg.desc or "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(tx,touch and 34 or 31), Size = UDim2.new(1,-tx-rightWidth-3,0,touch and 46 or 40), TextWrapped=true, TextYAlignment=Enum.TextYAlignment.Top, Parent = header }),11)
+	local sl = Ext.fitCaption(text({ Text = "Desligado", Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, TextXAlignment=Enum.TextXAlignment.Center, Position = UDim2.new(1,-rightWidth,0,HEAD-29), Size = UDim2.fromOffset(rightWidth-4,18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header }),10)
 	local sw = Switch(header, accent, false, true)
 	sw.frame.Position = UDim2.new(1, -math.floor((rightWidth-(touch and 52 or 46))/2)-2, 0, math.floor(HEAD*0.39))
 
@@ -13348,31 +13389,32 @@ G.onFirstVisit("home", function()
 	for _, child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
-	body.ScrollBarThickness = 0
-	body.ScrollingEnabled = false
+	body.ScrollBarThickness = Env.touch and 4 or 0
+	body.ScrollBarImageColor3 = C.Sub
+	body.ScrollingEnabled = true
+	body.AutomaticCanvasSize = Enum.AutomaticSize.None
 	local dashboard = make("Frame", {
-		Position = UDim2.fromOffset(18, 6),
-		Size = Env.touch and UDim2.new(1,-36,1,-12) or UDim2.new(1,-36,0,540),
-		BackgroundTransparency = 1,
-		Parent = body,
-	}, { list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Top) })
-	local left = make("Frame", {
-		Size = UDim2.new(Env.touch and 0.62 or 0.66, -5, 1, 0),
-		BackgroundTransparency = 1,
-		Parent = dashboard,
-	}, { list(Enum.FillDirection.Vertical, 10) })
-	local right = make(Env.touch and "ScrollingFrame" or "Frame", {
-		Size = UDim2.new(Env.touch and 0.38 or 0.34, -5, 1, 0),
-		BackgroundTransparency = 1, BorderSizePixel=0,
-		Parent = dashboard,
-	}, { list(Enum.FillDirection.Vertical, 10) })
-	if Env.touch then
-		right.CanvasSize=UDim2.new()
-		right.AutomaticCanvasSize=Enum.AutomaticSize.Y
-		right.ScrollingDirection=Enum.ScrollingDirection.Y
-		right.ScrollBarThickness=0
-		right.Active=true
+		Position = UDim2.fromOffset(18, 6), BackgroundTransparency = 1, Parent = body,
+	})
+	local left = make("Frame", { BackgroundTransparency = 1, Parent = dashboard },
+		{ list(Enum.FillDirection.Vertical, 10) })
+	local right = make("Frame", { BackgroundTransparency = 1, Parent = dashboard },
+		{ list(Enum.FillDirection.Vertical, 10) })
+	local zoom = make("UIScale", { Parent = dashboard })
+	local function layoutDashboard()
+		local stacked = Env.touch and G.WIN_H >= 880
+		local split = Env.touch and 0.62 or 0.66
+		local height = stacked and 876 or 466
+		local factor = stacked and 1.5 or 1
+		zoom.Scale = factor
+		dashboard.Size = UDim2.new(1/factor, -36/factor, 0, height)
+		left.Size = UDim2.new(stacked and 1 or split, stacked and 0 or -5, 0, 394)
+		right.Position = stacked and UDim2.fromOffset(0,410) or UDim2.new(split,5,0,0)
+		right.Size = UDim2.new(stacked and 1 or 1-split, stacked and 0 or -5, 0, 466)
+		body.CanvasSize = UDim2.fromOffset(0, height*factor+16)
 	end
+	layoutDashboard()
+	if Env.touch then track(G.Holder:GetPropertyChangedSignal("Size"):Connect(layoutDashboard)) end
 
 	local function card(parent, order, height, color)
 		local cardColor = color or C.Surface
@@ -13394,12 +13436,12 @@ G.onFirstVisit("home", function()
 		return f
 	end
 	local function smallLabel(parent, str, x, y, w, color)
-		return text({ Text = str, Font = F.Bold, TextSize = 11, TextColor3 = color or C.Dim, Position = UDim2.fromOffset(x, y), Size = UDim2.new(0, w, 0, 16), Parent = parent })
+		return Ext.fitCaption(text({ Text = str, Font = F.Bold, TextSize = 11, TextColor3 = color or C.Dim, Position = UDim2.fromOffset(x, y), Size = w and UDim2.new(0,w,0,16) or UDim2.new(1,-x-8,0,16), Parent = parent }),10)
 	end
 	local function statusLine(parent, y, label, initial, accent)
 		local dot = make("Frame", { Position = UDim2.fromOffset(14, y + 4), Size = UDim2.fromOffset(7, 7), BackgroundColor3 = accent or C.Good, BorderSizePixel = 0, Parent = parent }, { corner("full") })
-		text({ Text = label, Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(29, y), Size = UDim2.new(1, -145, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent })
-		local value = text({ Text = initial or "—", Font = F.Bold, TextSize = 12, TextColor3 = accent or C.Good, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, y), Size = UDim2.fromOffset(88, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent })
+		Ext.fitCaption(text({ Text = label, Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(29, y), Size = UDim2.new(1, -145, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent }),10)
+		local value = Ext.fitCaption(text({ Text = initial or "—", Font = F.Bold, TextSize = 12, TextColor3 = accent or C.Good, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, y), Size = UDim2.fromOffset(88, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent }),10)
 		return value, dot
 	end
 
@@ -13423,7 +13465,7 @@ G.onFirstVisit("home", function()
 	end
 	text({ Text = "BEM-VINDO AO", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(132, 18), Size = UDim2.new(1, -148, 0, 14), Parent = welcome })
 	text({ Text = "Silly Hub!", Font = F.Heavy, TextSize = 21, Position = UDim2.fromOffset(132, 38), Size = UDim2.new(1, -148, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = welcome })
-	text({ Text = "Otimize seu jogo, acompanhe o desempenho e ajuste tudo em poucos toques.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(134, 72), Size = UDim2.new(1, -150, 0, 40), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Parent = welcome })
+	Ext.fitCaption(text({ Text = "Otimize seu jogo, acompanhe o desempenho e ajuste tudo em poucos toques.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(134, 72), Size = UDim2.new(1, -150, 0, 40), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Parent = welcome }),10)
 
 	local metrics = make("Frame", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 106), BackgroundTransparency = 1, Parent = left }, {
 		make("UIGridLayout", { CellSize = UDim2.new(1 / 3, -8, 1, 0), CellPadding = UDim2.fromOffset(10, 0), SortOrder = Enum.SortOrder.LayoutOrder })
@@ -13439,9 +13481,9 @@ G.onFirstVisit("home", function()
 			local _, fg = Ext.drawIcon(iconTile, iconName == "pulse" and "pulse" or (iconName == "wifi" and "wifi" or "spark"), 15)
 			for _, p in ipairs(fg) do p.BackgroundColor3 = accent end
 		end
-		smallLabel(f, label, 48, 17, 120, C.Sub)
+		smallLabel(f, label, 48, 17, nil, C.Sub)
 		local val = text({ Text = "—", Font = F.Heavy, TextSize = 24, Position = UDim2.fromOffset(14, 47), Size = UDim2.new(1, -26, 0, 27), TextTruncate = Enum.TextTruncate.AtEnd, Parent = f })
-		local sub = text({ Text = "Aguardando leitura", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 78), Size = UDim2.new(1, -26, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = f })
+		local sub = Ext.fitCaption(text({ Text = "Aguardando leitura", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 78), Size = UDim2.new(1, -26, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = f }),10)
 		return val, sub
 	end
 	local fpsValue, fpsSub = metric(1, "FPS ATUAL", "pulse", C.Salmon)
@@ -13450,7 +13492,7 @@ G.onFirstVisit("home", function()
 
 	local shortcuts = card(left, 3, 140)
 	smallLabel(shortcuts, "ATALHOS DE RECURSOS", 16, 13, 210, A)
-	text({ Text = "Acesso direto a ferramentas que ficam dentro de outras categorias.", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(16, 31), Size = UDim2.new(1, -32, 0, 16), Parent = shortcuts })
+	Ext.fitCaption(text({ Text = "Acesso direto a ferramentas que ficam dentro de outras categorias.", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(16, 31), Size = UDim2.new(1, -32, 0, 24), Parent = shortcuts }),10)
 	local quickGrid = make("Frame", { Position = UDim2.fromOffset(14, 62), Size = UDim2.new(1, -28, 0, 64), BackgroundTransparency = 1, Parent = shortcuts }, {
 		make("UIGridLayout", { CellSize = UDim2.new(0.25, -7, 1, 0), CellPadding = UDim2.fromOffset(9, 0), SortOrder = Enum.SortOrder.LayoutOrder })
 	})
@@ -13463,7 +13505,7 @@ G.onFirstVisit("home", function()
 			local _, fg = Ext.drawIcon(ic, glyph, 18)
 			for _, p in ipairs(fg) do p.BackgroundColor3 = accent end
 		end
-		text({ Text = label, Font = F.Bold, TextSize = 11, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 3, 1, -18), Size = UDim2.new(1, -6, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b })
+		Ext.fitCaption(text({ Text = label, Font = F.Bold, TextSize = 11, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 3, 1, -18), Size = UDim2.new(1, -6, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b }),10)
 		local sc = make("UIScale", { Parent = b })
 		b.MouseEnter:Connect(function() tween(b, 0.14, { BackgroundColor3 = C.Surface2:Lerp(accent, 0.22) }) end)
 		b.MouseLeave:Connect(function() tween(b, 0.18, { BackgroundColor3 = quickBase }); tween(sc, 0.18, { Scale = 1 }) end)
@@ -13480,18 +13522,18 @@ G.onFirstVisit("home", function()
 	smallLabel(profile, "PERFIL ATUAL", 14, 13, 140, A)
 	local avatarRing = make("Frame", { Position = UDim2.fromOffset(14, 42), Size = UDim2.fromOffset(62, 62), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = profile }, { corner("full"), stroke(C.Salmon, 2, 0.12) })
 	local avatar = make("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -6, 1, -6), BackgroundColor3 = C.Surface, BorderSizePixel = 0, Image = "", Parent = avatarRing }, { corner("full") })
-	local profileName = text({ Text = LocalPlayer.DisplayName, Font = F.Bold, TextSize = 12, Position = UDim2.fromOffset(88, 42), Size = UDim2.new(1, -82, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	local profileUser = text({ Text = "@" .. LocalPlayer.Name, Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(88, 62), Size = UDim2.new(1, -82, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	text({ Text = premium and "Roblox Premium" or "Conta Roblox", Font = F.Semi, TextSize = 11, TextColor3 = premium and C.Gold or C.Sub, Position = UDim2.fromOffset(88, 83), Size = UDim2.new(1, -82, 0, 13), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	local accountAgeText = text({ Text = "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(88, 101), Size = UDim2.new(1, -82, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
+	local profileName = text({ Text = LocalPlayer.DisplayName, Font = F.Bold, TextSize = 12, Position = UDim2.fromOffset(88, 42), Size = UDim2.new(1, -100, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
+	local profileUser = text({ Text = "@" .. LocalPlayer.Name, Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(88, 62), Size = UDim2.new(1, -100, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
+	text({ Text = premium and "Roblox Premium" or "Conta Roblox", Font = F.Semi, TextSize = 11, TextColor3 = premium and C.Gold or C.Sub, Position = UDim2.fromOffset(88, 83), Size = UDim2.new(1, -100, 0, 13), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
+	local accountAgeText = text({ Text = "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(88, 101), Size = UDim2.new(1, -100, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
 	local manageProfile = Button(profile, { text = "Gerenciar perfis", style = "tinted", accent = A, size = UDim2.new(1, -26, 0, 34), position = UDim2.fromOffset(13, 132), textSize = 11, radius = 12 })
 	manageProfile.Activated:Connect(function() selectTab(G.TI.profiles, false) end)
 	Ext.skinThumbnail(LocalPlayer, avatar, Enum.ThumbnailSize.Size100x100)
 
 	local system = card(right, 2, 170)
-	smallLabel(system, "STATUS DO SISTEMA", 14, 13, 150, C.Peach)
+	smallLabel(system, "STATUS DO SISTEMA", 14, 13, 144, C.Peach)
 	local closeConfirmUntil = 0
-	local exitButton = Button(system, { text = "Encerrar", style = "danger", accent = C.Warn, size = UDim2.fromOffset(76, 24), anchor = Vector2.new(1, 0), position = UDim2.new(1, -12, 0, 9), textSize = 10, radius = 8 })
+	local exitButton = Button(system, { text = "Encerrar", style = "danger", accent = C.Warn, size = UDim2.fromOffset(Env.touch and 94 or 80, Env.touch and 34 or 26), anchor = Vector2.new(1, 0), position = UDim2.new(1, -12, 0, Env.touch and 4 or 8), textSize = 10, radius = 8 })
 	exitButton.Activated:Connect(function()
 		if os.clock() <= closeConfirmUntil then
 			if destroyAll then destroyAll() end
@@ -13516,7 +13558,7 @@ G.onFirstVisit("home", function()
 	local warningGlyph = Ext.icon(warningIcon, "alert", 15, C.Warn)
 	if not warningGlyph then local _, fg = Ext.drawIcon(warningIcon, "spark", 15); for _, p in ipairs(fg) do p.BackgroundColor3 = C.Warn end end
 	text({ Text = "AVISOS", Font = F.Bold, TextSize = 12, TextColor3 = C.Warn, Position = UDim2.fromOffset(48, 17), Size = UDim2.new(1, -58, 0, 14), Parent = warning })
-	local warningText = text({ Text = "Nenhuma limitação detectada nesta sessão.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 51), Size = UDim2.new(1, -28, 0, 42), Parent = warning })
+	local warningText = Ext.fitCaption(text({ Text = "Nenhuma limitação detectada nesta sessão.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 51), Size = UDim2.new(1, -28, 0, 42), Parent = warning }),10)
 
 	local function averagePing()
 		local base = Ext.pingBase
@@ -13576,8 +13618,8 @@ G.onFirstVisit("themes", function()
 		return frame
 	end
 	local function label(parent, value, x, y, size, font, color, width, height)
-		return text({ Text = value, Position = UDim2.fromOffset(x, y), Size = width + UDim2.fromOffset(0, height),
-			TextSize = size, Font = font, TextColor3 = color, TextWrapped = true, Parent = parent })
+		return Ext.fitCaption(text({ Text = value, Position = UDim2.fromOffset(x, y), Size = width + UDim2.fromOffset(0, height),
+			TextSize = size, Font = font, TextColor3 = color, TextWrapped = true, Parent = parent }),10)
 	end
 	local function finish(frame, selected)
 		frame.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -13616,8 +13658,8 @@ G.onFirstVisit("themes", function()
 			Position = UDim2.fromScale(0.03, 0.04), Size = UDim2.fromScale(0.94, 0.92), Parent = hero })
 	end
 	local flag = surface(hero, UDim2.fromOffset(20, 15), UDim2.fromOffset(154, 23), C.Surface2:Lerp(accent, 0.20), 12)
-	local badge = text({ Text = "✓  TEMA EM USO", TextColor3 = C.Text, TextSize = 11, Font = F.Bold,
-		TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = flag })
+	local badge = Ext.fitCaption(text({ Text = "✓  TEMA EM USO", TextColor3 = C.Text, TextSize = 11, Font = F.Bold,
+		TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = flag }),10)
 	local title = label(hero, active[1], 20, 42, 24, F.Heavy, C.Text, UDim2.new(0.53,-34,0,0), 32)
 	local desc = label(hero, active[2], 20, 75, 13, F.Reg, C.Sub, UDim2.new(0.53,-34,0,0), 39)
 	local heroChips = swatches(hero, Prefs.theme, 20, 121, 21)
@@ -13681,7 +13723,7 @@ G.onFirstVisit("themes", function()
 		if body.CanvasPosition.Y > 0 then tween(body, 0.22, { CanvasPosition = Vector2.zero }) end
 	end
 
-	local height = Env.touch and 120 or 108
+	local height = Env.touch and 136 or 114
 	local grid = make("Frame", { LayoutOrder = 2, Size = UDim2.new(1,-4,0,height*2+12),
 		BackgroundTransparency = 1, Parent = body }, { make("UIGridLayout", {
 			CellSize = UDim2.new(0.5,-6,0,height), CellPadding = UDim2.fromOffset(12,12),
@@ -13705,12 +13747,12 @@ G.onFirstVisit("themes", function()
 		end
 		label(f, spec[1], 69, 8, 17, F.Bold, C.Text, UDim2.new(1,-82,0,0), 26)
 		label(f, spec[2], 69, 34, 12, F.Reg, C.Sub, UDim2.new(1,-82,0,0), Env.touch and 43 or 31)
-		swatches(f, id, 69, height-32, 16)
+		swatches(f, id, 69, height-(Env.touch and 38 or 34), 16)
 		local hit = make("TextButton", { Name = "PreviewTheme", Text = "", BackgroundTransparency = 1,
 			AutoButtonColor = false, BorderSizePixel = 0, Size = UDim2.fromScale(1,1), ZIndex = 2, Parent = f })
 		hit.Activated:Connect(function() preview(id) end)
 		local choose = Button(f, { text = selected and "✓  Em uso" or "Aplicar",
-			style = selected and "filled" or "ghost", accent = accent, size = UDim2.fromOffset(108,30),
+			style = selected and "filled" or "ghost", accent = accent, size = UDim2.fromOffset(108,Env.touch and 40 or 32),
 			position = UDim2.new(1,-12,1,-10), anchor = Vector2.new(1,1), textSize = 12 })
 		choose.inst.ZIndex = 3
 		if selected then
@@ -13948,11 +13990,11 @@ G.onFirstVisit("players", function()
 		Parent = root,
 	}, { corner(16), stroke(panelEdge, 1.2, 0.10) })
 	panelFinish(top, C.Surface2:Lerp(playersAccent, 0.16), C.Surface)
-	text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 8), Size = UDim2.new(0, 210, 0, 16), Parent = top })
-	local countLabel = text({ Text = "0 presentes", Font = F.Heavy, TextSize = 20, TextColor3 = C.Text, Position = UDim2.fromOffset(18, 26), Size = UDim2.new(0, 210, 0, 23), Parent = top })
+	Ext.fitCaption(text({ Text = "JOGADORES NO SERVIDOR", Font = F.Bold, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 8), Size = UDim2.new(0.54, -26, 0, 16), Parent = top }),10)
+	local countLabel = text({ Text = "0 presentes", Font = F.Heavy, TextSize = 20, TextColor3 = C.Text, Position = UDim2.fromOffset(18, 26), Size = UDim2.new(0.54, -26, 0, 23), Parent = top })
 	local searchBox = make("TextBox", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.new(0.46, -14, 0, 38),
+		Size = UDim2.new(0.46, -14, 0, Env.touch and 42 or 38),
 		BackgroundColor3 = C.Surface2:Lerp(C.Bg, 0.12), BorderSizePixel = 0, ClearTextOnFocus = false,
 		Font = F.Reg, TextSize = 14, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left,
 		PlaceholderText = "Pesquisar jogador...", PlaceholderColor3 = C.Sub, Text = "", Parent = top,
@@ -14050,7 +14092,7 @@ G.onFirstVisit("players", function()
 		BackgroundTransparency = 1, BorderSizePixel = 0, Parent = detailContent,
 	})
 	local selectedAvatar = make("ImageLabel", {
-		Position = UDim2.fromOffset(2, 6), Size = UDim2.fromOffset(64, 64),
+		Position = UDim2.fromOffset(2, Env.touch and 3 or 6), Size = UDim2.fromOffset(64, 64),
 		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Image = "",
 		ScaleType = Enum.ScaleType.Crop, Parent = detailHeader,
 	}, { corner("full"), stroke(playersAccent, 1.35, 0.10) })
@@ -14422,12 +14464,12 @@ G.onFirstVisit("players", function()
 		local nameLabel = text({
 			Text = player.DisplayName, Font = F.Bold, TextSize = Env.touch and 15 or 17,
 			Position = UDim2.fromOffset(avSize + 20, 14),
-			Size = UDim2.new(1, -(avSize + 118), 0, 24),
+			Size = UDim2.new(1, -(avSize + 104), 0, 24),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
 		local userLabel = text({
 			Text = "@" .. player.Name, Font = F.Reg, TextSize = 14, TextColor3 = C.Sub:Lerp(C.Text, 0.18),
-			Position = UDim2.fromOffset(avSize + 20, 37),
+			Position = UDim2.fromOffset(avSize + 20, 40),
 			Size = UDim2.new(1, -(avSize + 34), 0, 19),
 			TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = animated and 1 or 0, Parent = row,
 		})
@@ -14807,8 +14849,8 @@ G.onFirstVisit("friends", function()
 	text({ Text = "AMIGOS E CONEXÕES", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 14), Size = UDim2.fromOffset(220, 14), Parent = top })
 	local countL = text({ Text = "…", Font = F.Heavy, TextSize = 24, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -220, 0, 28), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
 	local subL = text({ Text = "", TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(18, 66), Size = UDim2.new(1, -220, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top })
-	local invite = Button(top, { text = "Convidar amigos", style = "filled", accent = A, size = UDim2.fromOffset(160, 36), anchor = Vector2.new(1, 0), position = UDim2.new(1, -16, 0, 14) })
-	local refresh = Button(top, { text = "Atualizar", style = "ghost", size = UDim2.fromOffset(160, 32), anchor = Vector2.new(1, 1), position = UDim2.new(1, -16, 1, -14), textSize = 12 })
+	local invite = Button(top, { text = "Convidar amigos", style = "filled", accent = A, size = UDim2.fromOffset(160, Env.touch and 40 or 36), anchor = Vector2.new(1, 0), position = UDim2.new(1, -16, 0, Env.touch and 10 or 14) })
+	local refresh = Button(top, { text = "Atualizar", style = "ghost", size = UDim2.fromOffset(160, Env.touch and 40 or 32), anchor = Vector2.new(1, 1), position = UDim2.new(1, -16, 1, Env.touch and -10 or -14), textSize = 12 })
 
 	local function inviteUser(userId)
 		local ok, err = pcall(function()
@@ -14867,7 +14909,7 @@ G.onFirstVisit("friends", function()
 				text = here and "Aqui" or (canJoin and "Entrar" or "Privado"),
 				style = canJoin and "filled" or "ghost",
 				accent = A,
-				size = UDim2.fromOffset(104, 36),
+				size = UDim2.fromOffset(104, Env.touch and 44 or 36),
 				anchor = Vector2.new(1, 0.5),
 				position = UDim2.new(1, -12, 0.5, 0),
 				textSize = 12,
@@ -14887,7 +14929,7 @@ G.onFirstVisit("friends", function()
 				text = "Convidar",
 				style = "tinted",
 				accent = A,
-				size = UDim2.fromOffset(104, 36),
+				size = UDim2.fromOffset(104, Env.touch and 44 or 36),
 				anchor = Vector2.new(1, 0.5),
 				position = UDim2.new(1, -12, 0.5, 0),
 				textSize = 12,
@@ -15009,7 +15051,7 @@ G.onFirstVisit("network", function()
     text({Text="QUALIDADE DA CONEXÃO",Font=F.Bold,TextSize=14,TextColor3=A,Position=UDim2.fromOffset(54,9),Size=UDim2.new(1,-66,0,19),Parent=live})
     local stabL=text({Text="Medindo…",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(54,29),Size=UDim2.new(1,-66,0,16),Parent=live})
     local stats=Ext.performanceMetricTiles(live,{"Ping atual","Ping médio · 10 s","Perda de pacotes","Estabilidade","Lag detectado","Jogadores"},50,3,51)
-    text({Text="Região não informada · estabilidade estimada pelo ping/perda · — = indisponível",TextSize=10,TextColor3=C.Dim,TextWrapped=true,Position=UDim2.fromOffset(12,160),Size=UDim2.new(1,-24,0,29),Parent=live})
+    Ext.fitCaption(text({Text="Região não informada · estabilidade estimada pelo ping/perda · — = indisponível",TextSize=10,TextColor3=C.Dim,TextWrapped=true,Position=UDim2.fromOffset(12,160),Size=UDim2.new(1,-24,0,29),Parent=live}),10)
     local subpage="connection"
     local groupRoot=make("Frame",{LayoutOrder=nextOrder()+1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=body},{list(Enum.FillDirection.Vertical,8)})
     local navOrder=order;order+=1
@@ -15218,8 +15260,8 @@ Ext.run(function()
 		local ticket = Ext.card(body, 1, 150)
 		ticket.BackgroundColor3 = C.Surface:Lerp(A, 0.05)
 		text({ Text = "SERVIDOR ATUAL", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(18, 16), Size = UDim2.new(1, -36, 0, 14), Parent = ticket })
-		local gameL = text({ Text = "", Font = F.Heavy, TextSize = 20, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -150, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = ticket })
-		local jobL = text({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 58), Size = UDim2.new(1, -150, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = ticket })
+		local gameL = text({ Text = "", Font = F.Heavy, TextSize = 20, Position = UDim2.fromOffset(18, 32), Size = UDim2.new(1, -192, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd, Parent = ticket })
+		local jobL = text({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(18, 58), Size = UDim2.new(1, -192, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = ticket })
 
 		for k = 0, 20 do
 			make("Frame", { Position = UDim2.new(k / 21, 8, 0, 86), Size = UDim2.fromOffset(8, 2), BackgroundColor3 = C.Stroke, BorderSizePixel = 0, Parent = ticket })
@@ -15230,7 +15272,7 @@ Ext.run(function()
 			text({ Text = lbl, Font = F.Bold, TextSize = 10, TextColor3 = C.Dim, Position = UDim2.new(x, 18, 0, 100), Size = UDim2.new(0.25, -18, 0, 12), Parent = ticket })
 			cols[k] = text({ Text = "—", Font = F.Heavy, TextSize = 16, Position = UDim2.new(x, 18, 0, 116), Size = UDim2.new(0.25, -18, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = ticket })
 		end
-		local regionPill, regionL = Pill(ticket, "", A, 18)
+		local regionPill, regionL = Pill(ticket, "", A, 18, 146)
 		regionPill.AnchorPoint = Vector2.new(1, 0)
 		regionPill.Position = UDim2.new(1, -18, 0, 34)
 
@@ -15459,8 +15501,8 @@ Ext.run(function()
 			local sc = make("UIScale", { Parent = b })
 			local icon = make("Frame", { Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = C.Surface:Lerp(A, 0.25), BorderSizePixel = 0, Parent = b }, { corner(8) })
 			make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, 10), BackgroundColor3 = A, BorderSizePixel = 0, Rotation = k * 22, Parent = icon }, { corner(k == 1 and "full" or 3) })
-			text({ Text = t[1], Font = F.Heavy, TextSize = 16, Position = UDim2.fromOffset(52, 18), Size = UDim2.new(1, -64, 0, 20), Parent = b })
-			text({ Text = t[2], TextSize = 12, TextColor3 = C.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, 52), Size = UDim2.new(1, -32, 0, 32), Parent = b })
+			Ext.fitCaption(text({ Text = t[1], Font = F.Heavy, TextSize = 16, Position = UDim2.fromOffset(52, 18), Size = UDim2.new(1, -64, 0, 20), Parent = b }),12)
+			Ext.fitCaption(text({ Text = t[2], TextSize = 12, TextColor3 = C.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(16, 52), Size = UDim2.new(1, -32, 0, 32), Parent = b }),10)
 			b.MouseEnter:Connect(function()
 				tween(bst, 0.2, { Color = A })
 			end)
@@ -15525,7 +15567,7 @@ G.onFirstVisit("visual", function()
 	local previewGrad = make("UIGradient", { Rotation = 90, Parent = preview })
 	local sun = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = C.Butter, BorderSizePixel = 0, Parent = preview }, { corner("full") })
 	local hill = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = C.Bg, BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = preview }, { corner(16) })
-	local previewL = text({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 0, 26), Parent = hill })
+	local previewL = Ext.fitCaption(text({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Text, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 0, 26), Parent = hill }),10)
 	local SKYCOL = {
 		{ C.Peach, C.Blush }, { rgb(150, 196, 236), rgb(220, 236, 250) }, { C.Gold, C.Peach },
 		{ C.Salmon, rgb(120, 90, 140) }, { rgb(24, 26, 44), rgb(60, 54, 90) },
@@ -15554,7 +15596,7 @@ G.onFirstVisit("visual", function()
 		end
 		previewGrad.Color = ColorSequence.new(top, bottom)
 		local x = ({ 0.2, 0.5, 0.7, 0.85, 0.5 })[band]
-		local y = ({ 40, 24, 38, 56, 30 })[band]
+		local y = ({ 40, 24, 38, 52, 30 })[band]
 		tween(sun, 0.6, { Position = UDim2.new(x, 0, 0, y), BackgroundColor3 = band == 5 and C.Apricot or C.Butter })
 		local parts = {}
 		parts[#parts + 1] = Active.vis_time and T(Ext.TIMES[Ext.time].name) or T("Horário do jogo")
@@ -15618,7 +15660,7 @@ G.onFirstVisit("visual", function()
 		if isTime then sc={min=0,max=1439,step=1} end
 		if sc then
 			local function valueAt(index) return isTime and math.floor(Ext.TIMES[index].v*60+.5) or opt.choices[index] end
-			local sliderCfg={label=isTime and "Hora do dia" or "Valor",min=sc.min,max=sc.max,step=sc.step,decimals=sc.step<1 and 3 or 0,value=valueAt(opt.choiceIndex),visibilityRoot=body,stableActiveColor=true,onChange=function(v)
+			local sliderCfg={labelInset=isTime and 92 or 0,label=isTime and "Hora do dia" or "Valor",min=sc.min,max=sc.max,step=sc.step,decimals=sc.step<1 and 3 or 0,value=valueAt(opt.choiceIndex),visibilityRoot=body,stableActiveColor=true,onChange=function(v)
 				local index=isTime and (math.floor(v+.5)+6) or table.find(opt.choices,math.floor(v*1000+.5)/1000)
 				if not index or index==opt.choiceIndex then return end
 				remember(opt.id);setChoice(opt,opt.choices[index]);if scheduleSave then scheduleSave() end
@@ -16937,7 +16979,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	local function label(parent,value,pos,size,opts)
 		local p={Parent=parent,Text=value,Position=pos,Size=size,TextSize=touch and 16 or 13,TextTruncate=Enum.TextTruncate.AtEnd}
 		for k,v in pairs(opts or {}) do p[k]=v end
-		return text(p)
+		return Ext.fitCaption(text(p))
 	end
 	local function icon(parent,name,glyph,size,color,pos)
 		local holder=make("Frame",{Position=pos,Size=UDim2.fromOffset(size,size),BackgroundTransparency=1,Parent=parent})
@@ -16948,9 +16990,10 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		end
 		return holder
 	end
-	local function button(parent,pos,size,caption,callback)
-		local b=make("TextButton",{Text=T(caption),Font=F.Semi,TextSize=touch and 18 or 14,TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,
+	local function button(parent,pos,size,caption,callback,limit)
+		local b=make("TextButton",{Text=T(caption),Font=F.Semi,TextSize=limit or (touch and 18 or 14),TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,
 			BorderSizePixel=0,Position=pos,Size=size,Parent=parent},{corner(9),stroke(C.Stroke,1,0.45)})
+		if caption ~= "" then Ext.fitCaption(b,11) end
 		Ext.avatarFeedback(b,accent)
 		b.Activated:Connect(callback)
 		return b
@@ -16977,9 +17020,9 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 	if not touch then heading(middle,"Animações em uso","motionRun") end
 	heading(catalog,"Catálogo de animações","layers")
 	local listHost=make("Frame",{Position=touch and UDim2.new() or UDim2.fromOffset(9,47),Size=touch and UDim2.fromScale(1,1) or UDim2.new(1,-18,1,-55),BackgroundTransparency=1,Parent=middle})
-	local searchHeight=36
-	local searchTop=touch and 38 or 44
-	local filterHeight=touch and 32 or 27
+	local searchHeight=touch and 42 or 36
+	local searchTop=44
+	local filterHeight=touch and 38 or 27
 	local filterStep=filterHeight+5
 	local filterRows=touch and 1 or 2
 	local filterColumns=touch and 6 or 3
@@ -17089,8 +17132,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		ui.filters[name]=button(filterHost,UDim2.new(((i-1)%filterColumns)/filterColumns,2,0,math.floor((i-1)/filterColumns)*filterStep),UDim2.new(1/filterColumns,-4,0,filterHeight),name,function()
 			setMobilePreview(false)
 			ui.filter=name; scroll.CanvasPosition=Vector2.zero; filter()
-		end)
-		ui.filters[name].TextSize=touch and 11 or 12
+		end,touch and 14 or 12)
 		ui.filters[name].TextTruncate=Enum.TextTruncate.AtEnd
 	end
 	reflowFilters=function()
@@ -17105,7 +17147,6 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 			local b=ui.filters[name]
 			b.Position=UDim2.new(((i-1)%columns)/columns,2,0,math.floor((i-1)/columns)*filterStep)
 			b.Size=UDim2.new(1/columns,-4,0,filterHeight)
-			b.TextSize=touch and 14 or 12
 		end
 	end
 	reflowFilters()
@@ -17175,7 +17216,7 @@ function Ext.buildMotionPage(row, surface, stage, accent, isVisible)
 		if touch then
 			label(b,Prefs.lang=="pt" and s[3] or s[2],UDim2.fromOffset(27,0),UDim2.new(1,-30,1,0),{Font=F.Semi,TextSize=12})
 		else
-			label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,44,0,3),UDim2.new(1,-50,0.5,-2),{Font=F.Bold,TextSize=13})
+			label(b,Prefs.lang=="pt" and (s[2].." · "..s[3]) or s[2],UDim2.new(0,44,0,3),UDim2.new(1,-50,0.5,-4),{Font=F.Bold,TextSize=13})
 			value=label(b,"—",UDim2.new(0,44,0.5,0),UDim2.new(1,-50,0.5,-3),{TextColor3=C.Sub,TextSize=12})
 		end
 		ui.slots[key]={button=b,value=value,edge=b:FindFirstChildOfClass("UIStroke")}
@@ -17723,8 +17764,8 @@ Ext.run(function()
 			local tile=make("Frame",{Position=UDim2.fromOffset(10,math.floor((headerH-8-iconSize)/2)),Size=UDim2.fromOffset(iconSize,iconSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(10)})
 			pictogram(tile,index,fallback,touch and 29 or 27)
 			local tx=iconSize+20
-			local title=text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local status=text({Text="",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,28),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
+			local title=Ext.fitCaption(text({Text=opt.title,Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(tx,touch and 12 or 11),Size=UDim2.new(1,-tx-66,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header}),11)
+			local status=text({Text="",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(tx,touch and 28 or 26),Size=UDim2.new(1,-tx-66,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
 			local sw=Switch(header,accent,Active[id]==true,true)
 			sw.frame.Position=UDim2.new(1,-10,0.5,0)
 			local api={frame=card,accent=accent,switch=sw}
@@ -17749,7 +17790,7 @@ Ext.run(function()
 				local message=notice and t or ""
 				if status.Text~=message then
 					status.Text=message
-					title.Position=UDim2.fromOffset(tx,notice and 3 or (touch and 12 or 11))
+					title.Position=UDim2.fromOffset(tx,notice and 1 or (touch and 12 or 11))
 				end
 				status.TextColor3=notice and color or C.Sub
 			end
@@ -18422,7 +18463,7 @@ Ext.run(function()
 			end
 			local function label(row,caption,w,pic,fallback,top)
 				iconBubble(row,pic,fallback,24,28,top or (touch and 9 or 4))
-				text({Text=caption,TextSize=touch and 15 or 13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-w-40,1,0),TextWrapped=true,Parent=row})
+				Ext.fitCaption(text({Text=caption,TextSize=touch and 15 or 13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-w-40,1,0),TextWrapped=true,Parent=row}),10)
 			end
 			local function toggle(g,key,caption,pic,fallback)
 				local row=g.add(touch and 48 or 38,220,"toggle")
@@ -18559,7 +18600,7 @@ Ext.run(function()
 			local profiles=group("Perfis","aim_profile","card")
 			local profileInfo=profiles.add(28)
 			iconBubble(profileInfo,"card","card",18,28,0)
-			local profileStatus=text({Text="",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,1,0),Parent=profileInfo})
+			local profileStatus=Ext.fitCaption(text({Text="",Font=F.Semi,TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-40,1,0),Parent=profileInfo}),10)
 			local function refresh()
 				for _,fn in pairs(rows) do fn() end
 				redraw()
@@ -18576,7 +18617,7 @@ Ext.run(function()
 				local b=make("TextButton",{Text="",AutoButtonColor=false,Size=UDim2.fromScale(1,1),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10),stroke(C.Stroke,1,0.28)})
 				Ext.avatarFeedback(b,accent,true)
 				iconBubble(b,pic,fallback,18,28,touch and 9 or 6)
-				text({Text=T(caption),Font=F.Bold,TextSize=14,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-52,1,0),Parent=b})
+				Ext.fitCaption(text({Text=T(caption),Font=F.Bold,TextSize=14,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-52,1,0),Parent=b}),10)
 				b.Activated:Connect(callback)
 			end
 			action("Salvar perfil",function() profile=table.clone(state); Ext.aimPreview.profile=profile; refresh() end,"bookmark","bookmark")
@@ -19298,11 +19339,11 @@ Ext.run(function()
 				Size=UDim2.fromOffset(tileSize,tileSize),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=header},{corner(12)})
 			pictogram(tile,index,fallback,touch and 35 or 33)
 			local tx=tileSize+20
-			local title=text({Text=opt.title,Font=F.Heavy,TextSize=touch and 16 or 17,Position=UDim2.fromOffset(tx,9),
-				Size=UDim2.new(1,-tx-72,0,23),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header})
-			local description=text({Text=opt.desc,TextSize=touch and 12 or 11,TextColor3=C.Sub,
+			local title=Ext.fitCaption(text({Text=opt.title,Font=F.Heavy,TextSize=touch and 16 or 17,Position=UDim2.fromOffset(tx,9),
+				Size=UDim2.new(1,-tx-72,0,23),TextTruncate=Enum.TextTruncate.AtEnd,Parent=header}),11)
+			local description=Ext.fitCaption(text({Text=opt.desc,TextSize=touch and 12 or 11,TextColor3=C.Sub,
 				Position=UDim2.fromOffset(tx,34),Size=UDim2.new(1,-tx-72,0,headH-43),TextWrapped=true,
-				TextYAlignment=Enum.TextYAlignment.Top,Parent=header})
+				TextYAlignment=Enum.TextYAlignment.Top,Parent=header}),10)
 			local sw=Switch(header,accent,Active[id]==true)
 			sw.frame.Position=UDim2.new(1,-11,0.5,0)
 			local api={frame=frame,accent=accent,switch=sw}
@@ -19374,6 +19415,7 @@ Ext.run(function()
 					local button=make("TextButton",{Text=opt.fmt(v),Font=F.Bold,TextSize=touch and 14 or 13,
 						TextColor3=C.Text,AutoButtonColor=false,BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=choicesHost},
 						{corner(10),stroke(C.Stroke,1,0.32)})
+					Ext.fitCaption(button,11)
 					Ext.avatarFeedback(button,accent,true); choiceButtons[j]=button
 					button.Activated:Connect(function() if not picker.locked then picker.Set(j) end end)
 				end
@@ -19591,8 +19633,8 @@ G.onFirstVisit("outfit", function()
 			make("UIGradient",{Rotation=25,Color=ColorSequence.new(filled and accent:Lerp(C.Surface2,0.49) or C.Surface2,filled and C.Surface2:Lerp(accent,0.32) or C.Surface)})})
 		local iconHolder=make("Frame",{Position=UDim2.new(0,11,0.5,-11),Size=UDim2.fromOffset(22,22),BackgroundTransparency=1,Parent=control})
 		local icon=Ext.icon(iconHolder,iconName,21,C.Text)
-		local labelObj=text({Text=label,Font=F.Bold,TextSize=14,TextXAlignment=Enum.TextXAlignment.Center,
-			Position=UDim2.fromOffset(icon and 35 or 6,0),Size=UDim2.new(1,icon and -41 or -12,1,0),TextWrapped=true,Parent=control})
+		local labelObj=Ext.fitCaption(text({Text=label,Font=F.Bold,TextSize=14,TextXAlignment=Enum.TextXAlignment.Center,
+			Position=UDim2.fromOffset(icon and 35 or 6,0),Size=UDim2.new(1,icon and -41 or -12,1,0),TextWrapped=true,Parent=control}),11)
 		Ext.avatarFeedback(control,accent)
 		control.Activated:Connect(function() if control.Active and not busy then callback() end end)
 		return {inst=control,label=labelObj,icon=icon}
@@ -19614,7 +19656,7 @@ G.onFirstVisit("outfit", function()
 			BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=skinAccent,CanvasSize=UDim2.new(),
 			AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,Active=true,Parent=panel},
 			{pad(3,3,8,3),list(Enum.FillDirection.Vertical,8)})
-		local cardHeight=math.clamp(skinHeight-208,126,150)
+		local cardHeight=math.clamp(skinHeight-208,142,150)
 		local gridRows=math.ceil(#items/2)
 		local grid=make("Frame",{LayoutOrder=1,Size=UDim2.new(1,0,0,gridRows*cardHeight+math.max(0,gridRows-1)*8),
 			BackgroundTransparency=1,Parent=scroll},
@@ -19623,7 +19665,7 @@ G.onFirstVisit("outfit", function()
 			local edge=stroke(C.Stroke,1,0.24)
 			local card=make("TextButton",{Text="",AutoButtonColor=false,LayoutOrder=index,
 				BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=grid},{corner(13),edge})
-			local art=make("Frame",{Position=UDim2.new(0,5,0,18),Size=UDim2.new(0.45,-5,1,-25),BackgroundTransparency=1,Parent=card})
+			local art=make("Frame",{Position=UDim2.new(0,5,0,30),Size=UDim2.new(0.45,-5,1,-37),BackgroundTransparency=1,Parent=card})
 			if item.asset or item.id=="sk_korblox" then
 				make("ImageLabel",{Image="rbxthumb://type=Asset&id=" .. (item.asset or Ext.korbloxAsset) .. "&w=150&h=150",
 					ScaleType=Enum.ScaleType.Fit,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Parent=art})
@@ -19637,9 +19679,9 @@ G.onFirstVisit("outfit", function()
 				Position=UDim2.new(1,-32,0,10),Size=UDim2.fromOffset(22,22),BackgroundColor3=C.Surface,BackgroundTransparency=0,Parent=card})
 			corner(5).Parent=mark
 			stroke(C.Sub,1,0.3).Parent=mark
-			text({Text=item.name,Font=F.Heavy,TextSize=15,Position=UDim2.new(0.45,3,0.5,-42),Size=UDim2.new(0.55,-12,0,40),TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,Parent=card})
-			text({Text=item.desc,TextSize=12,TextWrapped=true,TextColor3=C.Sub,
-				Position=UDim2.new(0.45,3,0.5,1),Size=UDim2.new(0.55,-12,0,53),TextYAlignment=Enum.TextYAlignment.Top,Parent=card})
+			Ext.fitCaption(text({Text=item.name,Font=F.Heavy,TextSize=15,Position=UDim2.new(0.45,3,0,35),Size=UDim2.new(0.55,-12,0,38),TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,Parent=card}),11)
+			Ext.fitCaption(text({Text=item.desc,TextSize=12,TextWrapped=true,TextColor3=C.Sub,
+				Position=UDim2.new(0.45,3,0,76),Size=UDim2.new(0.55,-12,1,-83),TextYAlignment=Enum.TextYAlignment.Top,Parent=card}),11)
 			local appliedLabel=text({Text="Em uso",TextSize=11,Font=F.Bold,TextColor3=skinAccent,
 				Position=UDim2.fromOffset(10,8),Size=UDim2.fromOffset(72,19),Parent=card})
 			Ext.avatarFeedback(card,skinAccent)
@@ -19658,9 +19700,9 @@ G.onFirstVisit("outfit", function()
 		layout.catalog={row=row}
 
 		local future=make("Frame",{LayoutOrder=2,Size=UDim2.new(1,0,0,82),BackgroundTransparency=1,Parent=scroll})
-		text({Text="Próximas opções",Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(3,0),Size=UDim2.new(0.42,-3,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future})
-		text({Text="Mais opções de personalização em breve.",TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,
-			Position=UDim2.new(0.42,4,0,0),Size=UDim2.new(0.58,-10,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future})
+		Ext.fitCaption(text({Text="Próximas opções",Font=F.Bold,TextSize=14,Position=UDim2.fromOffset(3,0),Size=UDim2.new(0.42,-3,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future}),11)
+		Ext.fitCaption(text({Text="Mais opções de personalização em breve.",TextSize=11,TextColor3=C.Sub,TextXAlignment=Enum.TextXAlignment.Right,
+			Position=UDim2.new(0.42,4,0,0),Size=UDim2.new(0.58,-10,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=future}),11)
 		for i=0,2 do
 			local placeholder=make("Frame",{Position=UDim2.new(i/3,3,0,26),Size=UDim2.new(1/3,-7,0,49),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=future},{corner(11),stroke(C.Stroke,1,0.54)})
 			Ext.icon(placeholder,"lock",23,C.Dim)
@@ -19690,7 +19732,7 @@ G.onFirstVisit("outfit", function()
 		cloneStage=make("Frame",{Position=UDim2.fromOffset(8,8),Size=UDim2.new(0.55,-10,1,-16),BackgroundTransparency=1,Parent=detail})
 		local controls=make("Frame",{Position=UDim2.new(0.55,8,0.5,-103),Size=UDim2.new(0.45,-20,0,206),
 			BackgroundTransparency=1,Parent=detail})
-		nameLabel=text({Text="",Font=F.Heavy,TextSize=22,Size=UDim2.new(1,0,0,50),TextWrapped=true,Parent=controls})
+		nameLabel=Ext.fitCaption(text({Text="",Font=F.Heavy,TextSize=22,Size=UDim2.new(1,0,0,50),TextWrapped=true,Parent=controls}),11)
 		userLabel=text({Text="",TextSize=13,TextColor3=C.Sub,Position=UDim2.fromOffset(0,51),
 			Size=UDim2.new(1,0,0,24),TextTruncate=Enum.TextTruncate.AtEnd,Parent=controls})
 		make("Frame",{Position=UDim2.fromOffset(0,83),Size=UDim2.new(1,0,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=controls})
@@ -20586,9 +20628,9 @@ G.onFirstVisit("protect", function()
 	local body_ = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Off, BorderSizePixel = 0, Parent = shield }, { corner(20) })
 	local check1 = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -8, 0.5, 6), Size = UDim2.fromOffset(5, 16), Rotation = -45, BackgroundColor3 = C.Bg, BorderSizePixel = 0, Parent = body_ }, { corner("full") })
 	local check2 = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 6, 0.5, 0), Size = UDim2.fromOffset(5, 30), Rotation = 40, BackgroundColor3 = C.Bg, BorderSizePixel = 0, Parent = body_ }, { corner("full") })
-	local stateL = text({ Text = "", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(108, 26), Size = UDim2.new(1, -270, 0, 26), Parent = card })
-	local countL = text({ Text = "", TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(108, 56), Size = UDim2.new(1, -270, 0, 16), Parent = card })
-	local allBtn = Button(card, { text = "Ligar todas", style = "filled", accent = A, size = UDim2.fromOffset(136, 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -18, 0.5, 0) })
+	local stateL = Ext.fitCaption(text({ Text = "", Font = F.Heavy, TextSize = 22, Position = UDim2.fromOffset(108, 26), Size = UDim2.new(1, -270, 0, 26), Parent = card }),10)
+	local countL = Ext.fitCaption(text({ Text = "", TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(108, 56), Size = UDim2.new(1, -270, 0, 16), Parent = card }),10)
+	local allBtn = Button(card, { text = "Ligar todas", style = "filled", accent = A, size = UDim2.fromOffset(136, Env.touch and 42 or 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -18, 0.5, 0) })
 	allBtn.Activated:Connect(function()
 		local map = {}
 		local anyOff = countActive(G.PROTECT_LIST) < #G.PROTECT_LIST
@@ -20997,13 +21039,26 @@ local function fitWindow()
 	local vp = viewportSize()
 	local base=G.NormalWindowSize
 	local w,h=base.X,base.Y
-	local scale
-	if G.MM2Only and not Env.touch then
-		w=math.max(1,math.floor(math.min(w,vp.X-24)))
-		h=math.max(1,math.floor(math.min(h,vp.Y-24)))
-		scale=1
+	local margin = Env.touch and 16 or 24
+	local availableW: number,availableH: number = math.max(1,vp.X-margin),math.max(1,vp.Y-margin)
+	local side=G.Side
+	if G.MM2Only then
+		-- Preserve a usable design width for the horizontal navigation and cards.
+		w=math.clamp(math.floor(availableW), 800, base.X)
+		h=math.clamp(math.floor(availableH), 520, base.Y)
 	else
-		scale=math.max(0.01,math.min(1,(vp.X-24)/w,(vp.Y-24)/h))
+		local narrow=availableW<base.X
+		if not narrow then side.narrowExpanded=nil end
+		local changed=side.narrow~=narrow
+		side.narrow=narrow
+		if changed or narrow then side.setCollapsed(Prefs.sidebarCollapsed,true) end
+		if narrow and side.mode then
+			w=math.max(base.X-side.expanded+side.compact, math.floor(availableW))
+		end
+	end
+	local scale: number=math.max(0.001,math.min(1,availableW/w,availableH/h))
+	if Env.touch and availableH>base.Y*scale then
+		h=math.clamp(math.floor(availableH/scale),base.Y,1100)
 	end
 	if G.WIN_W~=w or G.WIN_H~=h then
 		G.WIN_W,G.WIN_H=w,h
@@ -21834,7 +21889,7 @@ G.onFirstVisit("config", function()
 		items = { "Português", "English" },
 		index = Prefs.lang == "en" and 2 or 1,
 		accent = A,
-		size = UDim2.fromOffset(180, 32),
+		size = UDim2.fromOffset(180, Env.touch and 42 or 32),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 		onChange = function(i)
@@ -21907,9 +21962,9 @@ G.onFirstVisit("compat", function()
 	local function infoRow(title, desc, ok, label, compactDesc)
 		local r = Row(group, nextOrder(), {
 			title = title, desc = Env.touch and compactDesc or desc, accent = A,
-			rightWidth = Env.touch and compactDesc and 106 or 150, pressable = false,
+			rightWidth = Env.touch and compactDesc and 138 or 166, pressable = false,
 		})
-		Pill(r.frame, label or (ok and "Disponível" or "Indisponível"), ok and C.Good or C.Dim, 16)
+		Pill(r.frame, label or (ok and "Disponível" or "Indisponível"), ok and C.Good or C.Dim, 16, Env.touch and compactDesc and 120 or 148)
 	end
 	local envName = Env.executor or ((Env.setfpscap or Env.writefile) and "Executor" or "Cliente")
 	infoRow("Runtime", "Onde o Silly Hub está rodando", false, envName)
@@ -21917,10 +21972,10 @@ G.onFirstVisit("compat", function()
 	local resources = group
 	if Env.touch then
 		group = make("Frame", {
-			LayoutOrder = nextOrder(), Size = UDim2.new(1,0,0,150),
+			LayoutOrder = nextOrder(), Size = UDim2.new(1,0,0,180),
 			BackgroundTransparency = 1, Parent = resources,
 		}, {make("UIGridLayout", {
-			CellSize = UDim2.new(0.5,-4,0,50), CellPadding = UDim2.fromOffset(8,0),
+			CellSize = UDim2.new(0.5,-4,0,60), CellPadding = UDim2.fromOffset(8,0),
 			FillDirectionMaxCells = 2, SortOrder = Enum.SortOrder.LayoutOrder,
 		})})
 		group:SetAttribute("SettingsGroup", true)
@@ -21932,11 +21987,11 @@ G.onFirstVisit("compat", function()
 	infoRow("Propriedades escondidas", "Função sethiddenproperty", Env.sethiddenproperty ~= nil, nil, "sethiddenproperty")
 	infoRow("Ícones desenhados", "Função getcustomasset", Env.getcustomasset ~= nil, nil, "getcustomasset")
 	text({LayoutOrder=nextOrder(),Text="Funções detectadas neste ambiente. O suporte pode variar por ajuste.",
-		TextSize=12,TextColor3=C.Sub,TextWrapped=true,Size=UDim2.new(1,0,0,Env.touch and 17 or 32),Parent=resources})
+		TextSize=12,TextColor3=C.Sub,TextWrapped=true,Size=UDim2.new(1,0,0,Env.touch and 36 or 32),Parent=resources})
 
 	group = Ext.settingsGroup(body,nextOrder(),"Relatório de erros","code")
 	local repRow = Row(group, nextOrder(), { title = "Relatório técnico", desc = "Copie os recursos detectados e as falhas registradas.", accent = A, rightWidth = 130, pressable = false })
-	Button(repRow.frame, { text = "Copiar", style = "tinted", accent = A, size = UDim2.fromOffset(100, 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -16, 0.5, 0) }).Activated:Connect(function()
+	Button(repRow.frame, { text = "Copiar", style = "tinted", accent = A, size = UDim2.fromOffset(100, Env.touch and 42 or 34), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -16, 0.5, 0) }).Activated:Connect(function()
 		local lines = { "Silly Hub v" .. VERSION .. " · " .. tostring(Env.executor or "?") .. " · place " .. tostring(game.PlaceId) }
 		local fns = {}
 		for _, k in ipairs({ "setfpscap", "writefile", "gethui", "setfflag", "getfflag", "sethiddenproperty", "getcustomasset", "setclipboard" }) do
@@ -22006,7 +22061,7 @@ G.onFirstVisit("system", function()
 		text = "Ver novidades",
 		style = "tinted",
 		accent = A,
-		size = UDim2.fromOffset(120, 34),
+		size = UDim2.fromOffset(120, Env.touch and 42 or 34),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 	}).Activated:Connect(function()
@@ -22025,7 +22080,7 @@ G.onFirstVisit("system", function()
 	Button(resetRow.frame, {
 		text = "Restaurar",
 		style = "ghost",
-		size = UDim2.fromOffset(110, 34),
+		size = UDim2.fromOffset(110, Env.touch and 42 or 34),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 	}).Activated:Connect(function()
@@ -22046,7 +22101,7 @@ G.onFirstVisit("system", function()
 	local factoryBtn = Button(factoryRow.frame, {
 		text = "Resetar",
 		style = "danger",
-		size = UDim2.fromOffset(110, 34),
+		size = UDim2.fromOffset(110, Env.touch and 42 or 34),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 	})
@@ -22111,7 +22166,7 @@ G.onFirstVisit("system", function()
 	local closeBtn = Button(closeRow.frame, {
 		text = "Fechar",
 		style = "danger",
-		size = UDim2.fromOffset(110, 34),
+		size = UDim2.fromOffset(110, Env.touch and 42 or 34),
 		anchor = Vector2.new(1, 0.5),
 		position = UDim2.new(1, -16, 0.5, 0),
 	})
@@ -22928,9 +22983,9 @@ G.onFirstVisit("profiles", function()
 				end
 				local tile=make("Frame",{Position=UDim2.fromOffset(8,12),Size=UDim2.fromOffset(38,38),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=row},{corner(10)})
 				Ext.icon(tile,"bookmark",21,A)
-				text({Text=tostring(p.name or "?"),Font=F.Bold,TextSize=15,Position=UDim2.fromOffset(58,7),Size=UDim2.new(1,-228,0,22),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
-				text({Text=partsText(p),TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(58,32),Size=UDim2.new(1,-228,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
-				Button(row, { text = "Aplicar", style = "tinted", accent = A, size = UDim2.fromOffset(84, 30), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -46, 0.5, 0), textSize = 12 }).Activated:Connect(function()
+				text({Text=tostring(p.name or "?"),Font=F.Bold,TextSize=15,Position=UDim2.fromOffset(58,7),Size=UDim2.new(1,-206,0,22),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+				text({Text=partsText(p),TextSize=12,TextColor3=C.Sub,Position=UDim2.fromOffset(58,32),Size=UDim2.new(1,-206,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=row})
+				Button(row, { text = "Aplicar", style = "tinted", accent = A, size = UDim2.fromOffset(84, Env.touch and 42 or 32), anchor = Vector2.new(1, 0.5), position = UDim2.new(1, -56, 0.5, 0), textSize = 12 }).Activated:Connect(function()
 					for _, part in ipairs(PARTS) do
 						if type(p.data) == "table" and p.data[part.id] ~= nil then
 							applyPart(part.id, p.data[part.id])
@@ -22943,7 +22998,7 @@ G.onFirstVisit("profiles", function()
 					burst(row, UDim2.new(1, -88, 0.5, 0), 6, 30)
 					toast(T("Perfil") .. " " .. tostring(p.name) .. " " .. T("aplicado"), A)
 				end)
-				local del = make("TextButton", { Text = "", Font = F.Bold, TextSize = 18, TextColor3 = C.Dim, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(36, 38), Parent = row })
+				local del = make("TextButton", { Text = "", Font = F.Bold, TextSize = 18, TextColor3 = C.Dim, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(Env.touch and 42 or 36, Env.touch and 42 or 38), Parent = row })
 				del.BackgroundTransparency = 0
 				del.BackgroundColor3 = C.Surface2
 				corner(10).Parent = del
@@ -22990,7 +23045,7 @@ G.onFirstVisit("profiles", function()
 			TextSize = 12,
 			TextColor3 = C.Text,
 			AutoButtonColor = false,
-			Size = UDim2.fromOffset(0, 28),
+			Size = UDim2.fromOffset(0, Env.touch and 38 or 28),
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundColor3 = C.Surface2:Lerp(A,0.20),
 			BorderSizePixel = 0,
@@ -23080,7 +23135,7 @@ G.onFirstVisit("fab", function()
 	end
 	local function fabSetting(order,title,description,key,items)
 		local row=Row(fabGroup,order,{title=title,desc=description,rightWidth=244})
-		return Segmented(row.frame,{items=items,index=Prefs[key],accent=A,size=UDim2.fromOffset(228,34),
+		return Segmented(row.frame,{items=items,index=Prefs[key],accent=A,size=UDim2.fromOffset(228,Env.touch and 42 or 34),
 			anchor=Vector2.new(1,0.5),position=UDim2.new(1,-8,0.5,0),onChange=function(i)
 				Prefs[key]=i
 				Ext.applyFab()
@@ -27195,7 +27250,7 @@ G.onFirstVisit("murder", function()
 		finishCard.Name="MM2FarmCompletion"
 		finishCard.Position=UDim2.fromOffset(0,farmH+gap)
 		farmIconAt(finishCard,"farmReset",24,A,UDim2.fromOffset(14,7))
-		text({Name="MM2GridTitle",Text="Ao completar a bolsa",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(44,7),Size=UDim2.new(1,-58,0,24),Parent=finishCard})
+		text({Name="MM2GridTitle",Text="Ao completar a bolsa",Font=F.Bold,TextSize=touch and 15 or 16,Position=UDim2.fromOffset(44,7),Size=UDim2.new(1,-58,0,21),Parent=finishCard})
 		text({Name="MM2GridDescription",Text="Nada: retorna à posição inicial.",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(44,30),Size=UDim2.new(1,-58,0,15),TextTruncate=Enum.TextTruncate.AtEnd,Parent=finishCard})
 		local finishSelector=Segmented(finishCard,{items={"Reset","Nada"},index=sheriffState.farmReset==true and 1 or 2,accent=A,
 			size=UDim2.new(1,-28,0,touch and 34 or 30),position=UDim2.fromOffset(14,finishH-(touch and 42 or 38)),onChange=function(i)
@@ -28730,9 +28785,9 @@ function Ext.buildThemeTransition(layer, id)
 	text({ Text = "Aplicando tema", Font = F.Heavy, TextSize = 29, TextColor3 = palette.Text,
 		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(12,126),
 		Size = UDim2.new(1,-24,0,41), Parent = card })
-	text({ Text = "Atualizando cores, botões e superfícies...", TextSize = 15, TextColor3 = palette.Sub,
-		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(12,165),
-		Size = UDim2.new(1,-24,0,29), Parent = card })
+	Ext.fitCaption(text({ Text = "Atualizando cores, botões e superfícies...", TextSize = 15, TextColor3 = palette.Sub,
+		TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(12,171),
+		Size = UDim2.new(1,-24,0,29), Parent = card }),12)
 	local rail = make("Frame",{Position=UDim2.fromOffset(52,212), Size=UDim2.new(1,-104,0,12),
 		BackgroundColor3=palette.Surface2:Lerp(accent,0.13),BorderSizePixel=0,Parent=card},
 		{corner("full"),stroke(palette.Stroke,1,0.10)})
