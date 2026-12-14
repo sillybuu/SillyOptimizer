@@ -19634,6 +19634,7 @@ G.onFirstVisit("outfit", function()
 		targetConnection=player.CharacterAdded:Connect(bind)
 		if player.Character then bind(player.Character) end
 	end
+	local cloneNotice
 	local function enabled(button,on)
 		button.inst.Active=on
 		button.inst.Selectable=on
@@ -19766,6 +19767,9 @@ G.onFirstVisit("outfit", function()
 		make("Frame",{Position=UDim2.fromOffset(0,83),Size=UDim2.new(1,0,0,1),BackgroundColor3=C.Stroke,BorderSizePixel=0,Parent=controls})
 		cloneApply=action(controls,"Clonar Skin",true,UDim2.fromOffset(0,98),UDim2.new(1,0,0,45),function() run("clone") end,"skin_clone",A)
 		cloneReset=action(controls,"Resetar Skin",false,UDim2.fromOffset(0,155),UDim2.new(1,0,0,45),function() run("cloneReset") end,"skin_restore",A)
+		cloneNotice=Ext.fitCaption(text({Text="",Font=F.Semi,TextSize=13,TextColor3=C.Warn,
+			TextWrapped=true,TextTruncate=Enum.TextTruncate.AtEnd,TextYAlignment=Enum.TextYAlignment.Top,
+			Position=UDim2.fromOffset(0,211),Size=UDim2.new(1,0,0,60),Parent=controls}),11)
 		layout.clone={row=row}
 	end
 
@@ -19935,10 +19939,14 @@ G.onFirstVisit("outfit", function()
 		return failed
 	end
 	local function bindDisplay(state)
-		state.onLost=function()
+		state.onLost=function(reason)
 			if original~=state then return end
+			state.failure=reason or "A cópia visual foi interrompida."
+			warn("[Silly Hub / Skin Cloner] "..state.failure)
+			if not Destroyed and not busy then toast(state.failure,C.Warn) end
 			local ok,err=pcall(restoreClone,state)
 			if not ok then warn("[Silly Hub / Skin Cloner] "..tostring(err)) end
+			if not Destroyed and cloneNotice then cloneNotice.Text=state.failure end
 			appearanceRevision+=1
 			if not Destroyed and not busy then paint() end
 		end
@@ -19958,7 +19966,12 @@ G.onFirstVisit("outfit", function()
 		local names=rigType==Enum.HumanoidRigType.R6 and classicParts or modernParts
 		local links,rest={}, {[root]=CFrame.identity}
 		for _,joint in ipairs(model:GetDescendants()) do
-			if joint:IsA("Motor6D") or joint.ClassName=="AnimationConstraint" then
+			if joint.ClassName=="AnimationConstraint" then
+				local a,b=joint.Attachment0,joint.Attachment1
+				if a and b and a.Parent and b.Parent and a.Parent.Parent==model and b.Parent.Parent==model then
+					links[b.Parent.Name]={Part0=a.Parent,Part1=b.Parent,C0=a.CFrame,C1=b.CFrame,driver=joint}
+				end
+			elseif joint:IsA("Motor6D") then
 				local a,b=joint.Part0,joint.Part1
 				if a and b and a.Parent==model and b.Parent==model then links[b.Name]=joint end
 			end
@@ -19966,7 +19979,7 @@ G.onFirstVisit("outfit", function()
 		local drop=0
 		for _,name in ipairs(names) do
 			local link=links[name]
-			if not link or not rest[link.Part0] or link.Part1~=model:FindFirstChild(name) then return end
+			if not link or not rest[link.Part0] or link.Part1~=model:FindFirstChild(name) then return nil,name end
 			local part=link.Part1
 			local frame=rest[link.Part0]*link.C0*link.C1:Inverse()
 			rest[part]=frame
@@ -20075,15 +20088,44 @@ G.onFirstVisit("outfit", function()
 		return offsets
 	end
 
+	local function bodyByName(model,rigType)
+		local names=rigType==Enum.HumanoidRigType.R6 and classicParts or modernParts
+		local root=model:FindFirstChild("HumanoidRootPart")
+		if not root or not root:IsA("BasePart") then return nil,"HumanoidRootPart" end
+		local links={}
+		for _,name in ipairs(names) do
+			local part=model:FindFirstChild(name)
+			if not part or not part:IsA("BasePart") then return nil,name end
+			links[name]={Part1=part}
+		end
+		return {root=root,names=names,links=links,drop=0}
+	end
+
+	local function safeVisual(part)
+		if not part.Anchored then return false end
+		if part.CanCollide then
+			part.CanCollide=false
+			part.CanQuery=false
+			if part.CanCollide then return false end
+		end
+		return true
+	end
 	local function prepareBody(sourceHum,hum,state)
 		local char=hum.Parent
 		local rig=Ext.buildSkinCloneRig(sourceHum,sourceHum.RigType)
 		if not rig or rig==char or rig==sourceHum.Parent or rig.Parent then return false end
 		state.added[1]=rig
 		local copyHum=rig:FindFirstChildOfClass("Humanoid")
-		local live=bodyJoints(char,hum.RigType)
-		local visual=bodyJoints(rig,sourceHum.RigType)
-		if not live or not visual then return false end
+		local live,missingLive=bodyJoints(char,hum.RigType)
+		local visual,missingVisual=bodyJoints(rig,sourceHum.RigType)
+		local direct=not live or not visual
+		if direct and sourceHum.RigType==hum.RigType then
+			live,missingLive=bodyByName(char,hum.RigType)
+			visual,missingVisual=bodyByName(rig,sourceHum.RigType)
+		end
+		if not live or not visual then
+			return false,"Articulação indisponível · "..(missingLive or missingVisual or "HumanoidRootPart")
+		end
 		local mapping
 		if sourceHum.RigType~=hum.RigType then
 			mapping=sourceHum.RigType==Enum.HumanoidRigType.R6 and classicToModern or modernToClassic
@@ -20092,8 +20134,12 @@ G.onFirstVisit("outfit", function()
 		for _,name in ipairs(visual.names) do
 			local dest=visual.links[name]
 			local src=live.links[mapping and mapping[name] or name]
+			if direct then
+				poses[#poses+1]={part=dest.Part1,follow=src.Part1}
+				continue
+			end
 			local axis=src and dest.C0.Rotation:Inverse()*src.C0.Rotation or CFrame.identity
-			poses[#poses+1]={src=src,base=dest.Part0,part=dest.Part1,
+			poses[#poses+1]={src=src and (src.driver or src),base=dest.Part0,part=dest.Part1,
 				left=dest.C0*axis,right=axis:Inverse()*dest.C1:Inverse()}
 		end
 		rig.Name="SillyOutfitBody"
@@ -20119,6 +20165,7 @@ G.onFirstVisit("outfit", function()
 		local fittings=displayOffsets(rig,visual)
 		local dirty=false
 		local head=char:FindFirstChild("Head")
+		local torso=char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
 		local lastAlpha
 		local function render()
 			if dirty then
@@ -20126,18 +20173,25 @@ G.onFirstVisit("outfit", function()
 				dirty=false
 				lastAlpha=nil
 			end
+			if visual.root.Parent~=rig or not safeVisual(visual.root) then return false,"HumanoidRootPart" end
 			visual.root.CFrame=live.root.CFrame*offset
 			for _,p in ipairs(poses) do
-				if p.part.Parent~=rig or not p.part.Anchored or p.part.CanCollide then return false end
-				local t=p.src and p.src.Transform or CFrame.identity
-				p.part.CFrame=p.base.CFrame*p.left*t*p.right
+				if p.part.Parent~=rig or not safeVisual(p.part) then return false,p.part.Name end
+				if p.follow then
+					if p.follow.Parent~=char then return false,p.part.Name end
+					p.part.CFrame=p.follow.CFrame
+				else
+					local t=p.src and p.src.Transform or CFrame.identity
+					p.part.CFrame=p.base.CFrame*p.left*t*p.right
+				end
 			end
 			for _,p in ipairs(fittings) do
 				if not p.part:IsDescendantOf(rig) then dirty=true
-				elseif not p.part.Anchored or p.part.CanCollide then return false
+				elseif not safeVisual(p.part) then return false,p.part.Name
 				else p.part.CFrame=p.base.CFrame*p.delta end
 			end
 			local alpha=head and head.LocalTransparencyModifier or 0
+			if alpha>0 and torso then alpha=math.min(alpha,torso.LocalTransparencyModifier) end
 			if alpha~=lastAlpha then
 				for _,p in ipairs(poses) do p.part.LocalTransparencyModifier=alpha end
 				for _,p in ipairs(fittings) do p.part.LocalTransparencyModifier=alpha end
@@ -20173,12 +20227,13 @@ G.onFirstVisit("outfit", function()
 		connections[3]=rig.DescendantRemoving:Connect(function() dirty=true end)
 		connections[4]=RunService.PreRender:Connect(function()
 			if not active then return end
-			if rig.Parent==Workspace and live.root.Parent==char and visual.root.Parent==rig and hum.Parent==char
-				and visual.root.Anchored and not visual.root.CanCollide then
-				local ok,valid=pcall(render)
-				if ok and valid then return end
+			local reason="Personagem ou cópia visual removida."
+			if rig.Parent==Workspace and live.root.Parent==char and hum.Parent==char then
+				local ok,valid,detail=pcall(render)
+				if ok and valid then state.rendered=true; return end
+				reason="Falha ao exibir a skin · "..tostring(ok and detail or valid)
 			end
-			if state.onLost then state.onLost() end
+			if state.onLost then state.onLost(reason) end
 		end)
 		for _,inst in ipairs(char:GetDescendants()) do hide(inst) end
 		G.outfitVisual=state
@@ -20187,16 +20242,33 @@ G.onFirstVisit("outfit", function()
 
 	local function applyVisualBody(source,sourceHum,hum)
 		local state={hum=hum,added={},detached={},colors={},hidden={},visualProperties={},animationChanges={}}
-		local ok,result=pcall(prepareBody,sourceHum,hum,state)
+		local ok,result,detail=pcall(prepareBody,sourceHum,hum,state)
 		if not ok or not result then
 			local restored,reason=pcall(restoreClone,state)
 			if not restored then error(reason,0) end
 			if not ok then warn("[Silly Hub / Skin Cloner] "..tostring(result)) end
-			return false,T("Corpo incompatível ou ainda carregando. Tente novamente.")
+			if not ok then return false,"Falha ao montar a skin · "..tostring(result) end
+			return false,detail or T("Corpo incompatível ou ainda carregando. Tente novamente.")
 		end
 		original=state
 		bindDisplay(state)
+		-- Confirm that the detached body survived the first actual render.
+		for _=1,2 do
+			RunService.Heartbeat:Wait()
+			if state.rendered or state.failure or Destroyed or original~=state then break end
+		end
+		if original~=state or state.failure or Destroyed or localHum()~=hum then
+			if original==state then restoreClone(state) end
+			return false,state.failure or "O personagem mudou durante a clonagem."
+		end
+		if not state.rendered then
+			restoreClone(state)
+			return false,"O corpo não chegou a ser exibido."
+		end
 		local missed=applyCapturedMotion(source,sourceHum,hum.Parent,hum,state)
+		if original~=state or state.failure or G.outfitVisual~=state or state.body.Parent~=Workspace then
+			return false,state.failure or "A cópia visual foi interrompida."
+		end
 		if state.missing then
 			return true,T("Corpo aplicado parcialmente. Acessórios incompatíveis").." ("..state.missing..")"
 				..(missed>0 and T(" · Animações incompatíveis") or "")
@@ -20217,6 +20289,7 @@ G.onFirstVisit("outfit", function()
 	local scheduleReapply
 	run=function(op)
 		if busy then return end
+		if op=="clone" or op=="cloneReset" then cloneNotice.Text="" end
 		busy=true
 		paint()
 		local ok,success,why=pcall(function()
@@ -20275,6 +20348,7 @@ G.onFirstVisit("outfit", function()
 		paint()
 		if not ok or not success then
 			local reason=tostring((ok and why or success) or "Erro desconhecido")
+			if op=="clone" or op=="cloneReset" then cloneNotice.Text=T(reason) end
 			warn("[Silly Hub / Skin] "..reason)
 			toast(T(reason),C.Warn)
 		else
@@ -20425,7 +20499,7 @@ G.onFirstVisit("outfit", function()
 			local hum=char:FindFirstChildOfClass("Humanoid")
 			if original and original.hum==hum then return end
 			attempt=attempt or 0
-			if attempt<12 and (not hum or hum.Health<=0 or not bodyJoints(char,hum.RigType)) then
+			if attempt<12 and (not hum or hum.Health<=0 or not bodyByName(char,hum.RigType)) then
 				scheduleReapply(char,0.5,attempt+1)
 				return
 			end
@@ -20433,6 +20507,7 @@ G.onFirstVisit("outfit", function()
 			busy=true
 			local ok,success,why=pcall(function() return changeBase(function() return applyClone(source) end) end)
 			busy=false; appearanceRevision+=1; idle:Fire()
+			if not Destroyed then cloneNotice.Text=(ok and success) and "" or tostring((ok and why or success) or "Clonagem parcial") end
 			if not Destroyed then paint() end
 			if not Destroyed and LocalPlayer.Character==char and (not ok or not success or why) then
 				toast(tostring((ok and why or success) or "Clonagem parcial"),C.Warn)
