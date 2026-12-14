@@ -960,6 +960,11 @@ local function englishDictionary()
 	["Coroa pixelada."] = "Pixelated crown.",
 	["Skin Changer: nove acessórios originais, miniaturas oficiais e carregamento sob demanda."] = "Skin Changer: nine original accessories, official thumbnails and on-demand loading.",
 	["Os avatares precisam usar o mesmo rig (R6 ou R15)."] = "Both avatars must use the same rig (R6 or R15).",
+		["Corpo aplicado. Animações originais mantidas em parte ou por completo."] = "Body applied. Some or all original animations were kept.",
+		["Aguarde o carregamento do avatar e tente novamente."] = "Wait for the avatar to load, then try again.",
+		["Corpo aplicado parcialmente. Acessórios incompatíveis"] = "Body partially applied. Incompatible accessories",
+		[" · Animações incompatíveis"] = " · Incompatible animations",
+		["Corpo e aparência aplicados"] = "Body and appearance applied",
 	["Aplicação indisponível neste ambiente. A prévia continua disponível."] = "Applying is unavailable here. You can still preview the avatar.",
 	["Experimente modificações no seu avatar."] = "Try modifications on your avatar.",
 	["Escolha um jogador para experimentar seu visual."] = "Choose a player to preview their look.",
@@ -5238,6 +5243,11 @@ Ext.run(function()
 		charConn = nil, kmesh = nil, measuring = false, clones = {}, headWatch = nil, headQueued = false,
 	}
 
+	function Ext.skinBody(char)
+		local state=G.outfitVisual
+		if char and state and state.body.Parent==char then return state.body end
+		return char
+	end
 	local function skWrite(inst, prop, value)
 		return pcall(function() inst[prop] = value end)
 	end
@@ -5441,6 +5451,7 @@ Ext.run(function()
 		return targets
 	end
 	local function headlessApply(char)
+		char=Ext.skinBody(char)
 		local targets = headlessTargets(char)
 		if not targets then return false, "cabeça não encontrada" end
 		for _, t in ipairs(targets) do
@@ -5465,7 +5476,7 @@ Ext.run(function()
 				G.defer(function()
 					if SK.headWatch ~= conn then return end
 					SK.headQueued = false
-					if not Destroyed and Active.sk_headless and LocalPlayer.Character == char then headlessApply(char) end
+					if not Destroyed and Active.sk_headless and Ext.skinBody(LocalPlayer.Character) == char then headlessApply(char) end
 				end)
 			end)
 			SK.headWatch = conn
@@ -5501,6 +5512,7 @@ Ext.run(function()
 	end
 
 	local function korbloxApply(char, preview)
+		if not preview then char=Ext.skinBody(char) end
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not Ext.hasKorbloxLeg(hum) then return false, "perna direita não encontrada" end
 		local r6 = hum.RigType == Enum.HumanoidRigType.R6
@@ -5662,11 +5674,13 @@ Ext.run(function()
 			if equipped[id] then equipped[id]:Destroy(); equipped[id]=nil end
 		end
 		local function equip(item,char)
+			local owner=char
+			char=Ext.skinBody(owner)
 			if equipped[item.id] and equipped[item.id].Parent==char then return true end
 			local hum=char and char:FindFirstChildOfClass("Humanoid")
 			if not hum then return false,"Avatar indisponível" end
 			local template=Ext.catalogPrepare(item,hum.RigType)
-			if Destroyed or LocalPlayer.Character~=char or not Active[item.id] then return false,"Avatar alterado" end
+			if Destroyed or LocalPlayer.Character~=owner or Ext.skinBody(owner)~=char or not Active[item.id] then return false,"Avatar alterado" end
 			if not template then return false,"Item indisponível: "..item.name end
 			if equipped[item.id] and equipped[item.id].Parent==char then return true end
 			remove(item.id)
@@ -16344,9 +16358,16 @@ function Ext.avatarStage(accent)
 	local function snapshot(request)
 		local source=request.hum.Parent
 		if not source or not source:FindFirstChild("HumanoidRootPart") then return nil end
+		local visibleBody=Ext.skinBody(source)
+		local nativePreview=request.motion and visibleBody~=source and visibleBody:FindFirstChildOfClass("Humanoid").RigType~=request.rigType
+		if not nativePreview then source=visibleBody end
 		local rig=Ext.copyAvatarSnapshot(source)
 		if not rig then return nil end
 		if not rig:FindFirstChild("HumanoidRootPart") or not rig:FindFirstChildOfClass("Humanoid") then rig:Destroy(); return nil end
+		if nativePreview then
+			local copy=rig:FindFirstChild(visibleBody.Name)
+			if copy then copy:Destroy() end
+		end
 		sanitize(rig)
 		local pairsToMap={}
 		local function pairChildren(from,to)
@@ -16366,6 +16387,15 @@ function Ext.avatarStage(accent)
 					end
 					pairChildren(match,d)
 				end
+			end
+		end
+		if nativePreview then
+			pairChildren(source,rig)
+			local lookup={}
+			for _,entry in ipairs(G.outfitVisual.hidden) do lookup[entry.inst]=entry.transparency end
+			for _,pair in ipairs(pairsToMap) do
+				local value=lookup[pair.source]
+				if value~=nil then pair.preview.Transparency=value end
 			end
 		end
 		if request.catalog then
@@ -19750,10 +19780,18 @@ G.onFirstVisit("outfit", function()
 		return char and char:FindFirstChildOfClass("Humanoid")
 	end
 
+	local function disconnectBody(state)
+		if G.outfitVisual==state then G.outfitVisual=nil end
+		if state.disconnectBody then state.disconnectBody(); state.disconnectBody=nil end
+	end
 	local function discardOriginal(snapshot)
 		local state=snapshot or original
 		if original==state then original=nil end
 		if not state then return end
+		disconnectBody(state)
+		for _,saved in ipairs(state.hidden or {}) do
+			if saved.inst.Parent then pcall(function() saved.inst.Transparency=saved.transparency end) end
+		end
 		for _,inst in ipairs(state.added or {}) do pcall(function() inst:Destroy() end) end
 		for _,saved in ipairs(state.detached or {}) do
 			pcall(function() if not saved.inst.Parent and saved.parent.Parent then saved.inst.Parent=saved.parent end end)
@@ -19763,6 +19801,7 @@ G.onFirstVisit("outfit", function()
 		local state=snapshot or original
 		if not state then return end
 		if state.hum~=localHum() then discardOriginal(state); return end
+		disconnectBody(state)
 		local failures={}
 		local function attempt(fn)
 			local ok,err=pcall(fn)
@@ -19821,18 +19860,13 @@ G.onFirstVisit("outfit", function()
 		local hum=source and source:FindFirstChildOfClass("Humanoid")
 		if not hum then return nil end
 		local ids=Ext.avatarIdleIds(hum)
-		local rig=Ext.copyAvatarSnapshot(source)
+		local rig=Ext.buildSkinCloneRig(hum,hum.RigType)
 		if not rig then return nil end
 
 		for slot,nodes in pairs(Ext.motionNodes(source:FindFirstChild("Animate"))) do
 			for index,node in ipairs(nodes) do
 				local id=Ext.motionId(node)
 				if id and id>0 then rig:SetAttribute("SillyCloneMotion_"..slot.."_"..index,id) end
-			end
-		end
-		for _,d in ipairs(rig:GetDescendants()) do
-			if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("Sound") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
-				d:Destroy()
 			end
 		end
 		return rig,ids
@@ -19924,6 +19958,177 @@ G.onFirstVisit("outfit", function()
 		end
 		return failed
 	end
+	-- The cosmetic model has its own skeleton. Never connect it to the playable assembly.
+	local classicParts = {"Torso","Head","Left Arm","Right Arm","Left Leg","Right Leg"}
+	local modernParts = {"LowerTorso","UpperTorso","Head","LeftUpperArm","RightUpperArm","LeftLowerArm","RightLowerArm",
+		"LeftHand","RightHand","LeftUpperLeg","RightUpperLeg","LeftLowerLeg","RightLowerLeg","LeftFoot","RightFoot"}
+	local classicToModern = {Torso="LowerTorso",Head="Head",["Left Arm"]="LeftUpperArm",["Right Arm"]="RightUpperArm",
+		["Left Leg"]="LeftUpperLeg",["Right Leg"]="RightUpperLeg"}
+	local modernToClassic = {}
+	for classic,modern in pairs(classicToModern) do modernToClassic[modern]=classic end
+
+	local function bodyJoints(model,rigType)
+		local root=model:FindFirstChild("HumanoidRootPart")
+		if not root or not root:IsA("BasePart") then return end
+		local names=rigType==Enum.HumanoidRigType.R6 and classicParts or modernParts
+		local links,rest={}, {[root]=CFrame.identity}
+		for _,joint in ipairs(model:GetDescendants()) do
+			if joint:IsA("Motor6D") or joint.ClassName=="AnimationConstraint" then
+				local a,b=joint.Part0,joint.Part1
+				if a and b and a.Parent==model and b.Parent==model then links[b.Name]=joint end
+			end
+		end
+		local drop=0
+		for _,name in ipairs(names) do
+			local link=links[name]
+			if not link or not rest[link.Part0] or link.Part1~=model:FindFirstChild(name) then return end
+			local part=link.Part1
+			local frame=rest[link.Part0]*link.C0*link.C1:Inverse()
+			rest[part]=frame
+			if name=="RightFoot" or name=="LeftFoot" or name=="Right Leg" or name=="Left Leg" then
+				drop=math.max(drop,part.Size.Y*0.5-frame.Position.Y)
+			end
+		end
+		return {root=root,names=names,links=links,drop=drop}
+	end
+
+	local function fitAccessory(item,rig,visual)
+		local handle=item:FindFirstChild("Handle")
+		if not handle or not handle:IsA("BasePart") then return false end
+		for _,d in ipairs(handle:GetChildren()) do
+			if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+				local other=d.Part0==handle and d.Part1 or d.Part1==handle and d.Part0
+				if other and other.Parent==rig and visual.links[other.Name] then return true end
+			elseif d:IsA("RigidConstraint") then
+				local a,b=d.Attachment0,d.Attachment1
+				if a and b and a.Parent and b.Parent and (a.Parent.Parent==rig or b.Parent.Parent==rig) then return true end
+			end
+		end
+		for _,attachment in ipairs(handle:GetChildren()) do
+			if attachment:IsA("Attachment") then
+				for _,name in ipairs(visual.names) do
+					local part=visual.links[name].Part1
+					local target=part:FindFirstChild(attachment.Name)
+					if target and target:IsA("Attachment") then
+						local weld=Instance.new("Weld")
+						weld.Name="AccessoryWeld"
+						weld.Part0,weld.Part1=part,handle
+						weld.C0,weld.C1=target.CFrame,attachment.CFrame
+						weld.Parent=handle
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function prepareBody(sourceHum,hum,state)
+		local char=hum.Parent
+		local rig=Ext.buildSkinCloneRig(sourceHum,sourceHum.RigType)
+		if not rig then return false end
+		state.added[1]=rig
+		local copyHum=rig:FindFirstChildOfClass("Humanoid")
+		local live=bodyJoints(char,hum.RigType)
+		local visual=bodyJoints(rig,sourceHum.RigType)
+		if not live or not visual then return false end
+		local mapping
+		if sourceHum.RigType~=hum.RigType then
+			mapping=sourceHum.RigType==Enum.HumanoidRigType.R6 and classicToModern or modernToClassic
+		end
+		local poses={}
+		for _,name in ipairs(visual.names) do
+			local dest=visual.links[name]
+			local src=live.links[mapping and mapping[name] or name]
+			dest.Enabled=true
+			dest.Transform=CFrame.identity
+			if dest.ClassName=="AnimationConstraint" then dest.IsKinematic=true end
+			if src then
+				local axis=dest.C0.Rotation:Inverse()*src.C0.Rotation
+				poses[#poses+1]={live=src,visual=dest,axis=axis,inverse=axis:Inverse()}
+			end
+		end
+		rig.Name="SillyOutfitBody"
+		rig.PrimaryPart=visual.root
+		copyHum.EvaluateStateMachine=false
+		copyHum.AutomaticScalingEnabled=false
+		copyHum.BreakJointsOnDeath=false
+		copyHum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+		copyHum.HealthDisplayType=Enum.HumanoidHealthDisplayType.AlwaysOff
+		for _,inst in ipairs(rig:GetChildren()) do
+			if inst:IsA("Accoutrement") then
+				if not fitAccessory(inst,rig,visual) then
+					state.missing=(state.missing or 0)+1
+					inst:Destroy()
+				end
+			elseif inst~=copyHum and inst~=visual.root and not clothing(inst)
+				and not (inst:IsA("BasePart") and table.find(visual.names,inst.Name)) then inst:Destroy() end
+		end
+		for _,inst in ipairs(rig:GetDescendants()) do
+			if inst:IsA("BasePart") then
+				inst.Anchored=inst==visual.root
+				inst.CanCollide=false; inst.CanTouch=false; inst.CanQuery=false
+				inst.Massless=inst~=visual.root
+				inst.LocalTransparencyModifier=0
+			elseif inst:IsA("BodyMover") or inst:IsA("GuiBase3d") or inst:IsA("LayerCollector") or inst:IsA("Highlight")
+				or inst:IsA("ForceField") or inst:IsA("Explosion") or inst:IsA("ParticleEmitter") or inst:IsA("Beam") or inst:IsA("Trail")
+				or (inst:IsA("Constraint") and inst.ClassName~="AnimationConstraint" and not inst:IsA("RigidConstraint")) then inst:Destroy() end
+		end
+		local offset=CFrame.new(0,visual.drop-live.drop,0)
+		local function pose()
+			for _,pair in ipairs(poses) do
+				local t=pair.live.Transform
+				pair.visual.Transform=pair.axis*t*pair.inverse
+			end
+		end
+		local function position()
+			visual.root.CFrame=live.root.CFrame*offset
+		end
+		pose()
+		position()
+		local hidden={}
+		local function hide(inst)
+			if hidden[inst] or not (inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture")) then return end
+			local owner=inst
+			while owner and owner.Parent~=char do owner=owner.Parent end
+			if not owner or not (owner:IsA("Accoutrement") or (owner:IsA("BasePart") and live.links[owner.Name])) then return end
+			hidden[inst]=true
+			state.hidden[#state.hidden+1]={inst=inst,transparency=inst.Transparency}
+			inst.Transparency=1
+		end
+		for _,inst in ipairs(char:GetDescendants()) do hide(inst) end
+		state.body=rig
+		G.outfitVisual=state
+		rig.Parent=char
+		local connections={}
+		state.disconnectBody=function()
+			for _,conn in ipairs(connections) do conn:Disconnect() end
+			table.clear(connections)
+		end
+		connections[1]=char.DescendantAdded:Connect(hide)
+		connections[2]=RunService.PreSimulation:Connect(pose)
+		connections[3]=RunService.PreRender:Connect(position)
+		return true
+	end
+
+	local function applyVisualBody(source,sourceHum,hum)
+		local state={hum=hum,added={},detached={},colors={},hidden={},visualProperties={},animationChanges={}}
+		local ok,result=pcall(prepareBody,sourceHum,hum,state)
+		if not ok or not result then
+			local restored,reason=pcall(restoreClone,state)
+			if not restored then error(reason,0) end
+			if not ok then warn("[Silly Hub / Skin Cloner] "..tostring(result)) end
+			return false
+		end
+		original=state
+		local missed=applyCapturedMotion(source,sourceHum,hum.Parent,hum,state)
+		if state.missing then
+			return true,T("Corpo aplicado parcialmente. Acessórios incompatíveis").." ("..state.missing..")"
+				..(missed>0 and T(" · Animações incompatíveis") or "")
+		end
+		if missed>0 then return true,T("Corpo aplicado. Animações originais mantidas em parte ou por completo.") end
+		return true
+	end
 	local function applyClone(source)
 		local hum=localHum()
 		local char=LocalPlayer.Character
@@ -19940,6 +20145,10 @@ G.onFirstVisit("outfit", function()
 			for _,part in ipairs(source:GetChildren()) do
 				if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
 			end
+		end
+		if not exactBody then
+			local appliedBody,notice=applyVisualBody(source,sourceHum,hum)
+			if appliedBody then return true,notice end
 		end
 		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
 		local visualHead
@@ -20226,7 +20435,7 @@ G.onFirstVisit("outfit", function()
 				local dest=char:FindFirstChild(from.Name)
 				if copySurfaces(from,dest) and not surfaceFailures[dest] then
 
-					if from==sourceHead then
+					if from==sourceHead or sameBodyPart(from,dest) then
 						for _,key in ipairs({"Transparency","Material","MaterialVariant","Reflectance"}) do copyProperty(dest,from,key) end
 					end
 					for _,inst in ipairs(dest:GetChildren()) do
@@ -20259,7 +20468,7 @@ G.onFirstVisit("outfit", function()
 		end
 		if not exactBody then
 			skipped+=1
-			warn("[Silly Hub / Skin Cloner / Corpo] "..(sourceHum.RigType~=hum.RigType and "Rigs diferentes" or "Geometria ou escala diferente").."; a substituição corporal completa requer um personagem autorizado para HumanoidDescription.")
+			warn("[Silly Hub / Skin Cloner] Não foi possível montar todas as articulações. Mantido o corpo original.")
 		end
 		skipped+=applyCapturedMotion(source,sourceHum,char,hum,state)
 		if not exactBody then return true,T("Clonagem parcial: corpo original preservado.").." ("..skipped..")" end
@@ -20274,7 +20483,7 @@ G.onFirstVisit("outfit", function()
 		local ok,success,why=pcall(function()
 			if op=="clone" then
 				local snapshot,ids=captureClone(selected)
-				if not snapshot then return false,"Avatar indisponível neste executor" end
+				if not snapshot then return false,"Aguarde o carregamento do avatar e tente novamente." end
 				local didApply=false
 				local success,why=changeBase(function()
 					local ok,reason=applyClone(snapshot); didApply=ok; return ok,reason
@@ -20300,7 +20509,7 @@ G.onFirstVisit("outfit", function()
 			if not hum then return false,"Avatar indisponível neste executor" end
 			if pending.sk_korblox then
 			if not Ext.prepareKorblox() then return false,"Korblox ainda não carregou" end
-			if not Ext.hasKorbloxLeg(hum) then return false,"perna direita não encontrada" end
+			if not Ext.hasKorbloxLeg(Ext.skinBody(hum.Parent):FindFirstChildOfClass("Humanoid")) then return false,"perna direita não encontrada" end
 			end
 			for _,item in ipairs(items) do
 				if item.asset and pending[item.id] and not Ext.catalogPrepare(item,hum.RigType) then
@@ -20330,7 +20539,7 @@ G.onFirstVisit("outfit", function()
 			warn("[Silly Hub / Skin] "..reason)
 			toast(T(reason),C.Warn)
 		else
-			toast(why or T(op=="catalogReset" and "Modificações removidas" or op=="cloneReset" and "Aparência restaurada" or op=="clone" and "Roupas, rosto, cores e acessórios aplicados" or "Aparência aplicada"),why and C.Warn or A)
+			toast(why or T(op=="catalogReset" and "Modificações removidas" or op=="cloneReset" and "Aparência restaurada" or op=="clone" and "Corpo e aparência aplicados" or "Aparência aplicada"),why and C.Warn or A)
 		end
 	end
 	paint=function()
@@ -20465,7 +20674,7 @@ G.onFirstVisit("outfit", function()
 	track(Gui:GetPropertyChangedSignal("Enabled"):Connect(sync))
 	Ext.cancelMotionPage=function() if motionPage then motionPage.cancel() end end
 
-	scheduleReapply=function(char,delay)
+	scheduleReapply=function(char,delay,attempt)
 		if Destroyed or not cloneSource or not char then return end
 		cancelReapply()
 		local ticket,source=reapplyTicket,cloneSource
@@ -20473,16 +20682,31 @@ G.onFirstVisit("outfit", function()
 			if ticket~=reapplyTicket then return end
 			reapplyTimer=nil
 			if Destroyed or cloneSource~=source or LocalPlayer.Character~=char then return end
-			if busy then scheduleReapply(char,0.35); return end
+			if busy then scheduleReapply(char,0.35,attempt); return end
 			local hum=char:FindFirstChildOfClass("Humanoid")
-			if not hum or hum.Health<=0 or (original and original.hum==hum) then return end
+			if original and original.hum==hum then return end
+			attempt=attempt or 0
+			if attempt<12 and (not hum or hum.Health<=0 or not bodyJoints(char,hum.RigType)) then
+				scheduleReapply(char,0.5,attempt+1)
+				return
+			end
+			if not hum or hum.Health<=0 then return end
 			busy=true
 			local ok,success,why=pcall(function() return changeBase(function() return applyClone(source) end) end)
 			busy=false; appearanceRevision+=1; idle:Fire()
 			if not Destroyed then paint() end
+			if not Destroyed and LocalPlayer.Character==char and (not ok or not success or why) then
+				toast(tostring((ok and why or success) or "Clonagem parcial"),C.Warn)
+			end
 			if not ok or not success then warn("[Silly Hub / Skin respawn] "..tostring(ok and why or success)) end
 		end)
 	end
+	track(LocalPlayer.CharacterRemoving:Connect(function(char)
+		if original and original.body and original.hum.Parent==char then
+			cancelReapply()
+			discardOriginal()
+		end
+	end))
 	track(LocalPlayer.CharacterAdded:Connect(function(char)
 		if motionPage then motionPage.cancel() end
 		Ext.restoreMotion(true)
@@ -20539,6 +20763,7 @@ G.onFirstVisit("outfit", function()
 	end
 	if transferred then
 		original,cloneSource,cloneIdleIds=transferred.original,transferred.source,transferred.idleIds
+		if original and original.body then G.outfitVisual=original end
 		G.RestartEnvelope.skinOriginal=nil
 		transferred.original,transferred.source,transferred.idleIds,transferred.release=nil,nil,nil,nil
 		transferred=nil
