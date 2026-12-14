@@ -965,6 +965,7 @@ local function englishDictionary()
 		["Corpo aplicado parcialmente. Acessórios incompatíveis"] = "Body partially applied. Incompatible accessories",
 		[" · Animações incompatíveis"] = " · Incompatible animations",
 		["Corpo e aparência aplicados"] = "Body and appearance applied",
+		["Corpo incompatível ou ainda carregando. Tente novamente."] = "Body incompatible or still loading. Try again.",
 	["Aplicação indisponível neste ambiente. A prévia continua disponível."] = "Applying is unavailable here. You can still preview the avatar.",
 	["Experimente modificações no seu avatar."] = "Try modifications on your avatar.",
 	["Escolha um jogador para experimentar seu visual."] = "Choose a player to preview their look.",
@@ -5245,7 +5246,7 @@ Ext.run(function()
 
 	function Ext.skinBody(char)
 		local state=G.outfitVisual
-		if char and state and state.body.Parent==char then return state.body end
+		if char and state and state.owner==char and state.body.Parent==Workspace then return state.body end
 		return char
 	end
 	local function skWrite(inst, prop, value)
@@ -5548,7 +5549,7 @@ Ext.run(function()
 				pieces[name] = clone
 				legs[part] = true
 				clone.Name = "Korblox_" .. name
-				clone.Anchored = false
+				clone.Anchored = not preview and G.outfitVisual~=nil and char==G.outfitVisual.body
 				clone.CanCollide = false
 				clone.CanTouch = false
 				clone.CanQuery = false
@@ -5557,7 +5558,7 @@ Ext.run(function()
 				clone.CFrame = part.CFrame * offset
 				local weld = Instance.new("Weld")
 				weld.Part0, weld.Part1, weld.C0 = part, clone, offset
-				weld.Parent = clone
+				weld.Enabled=not clone.Anchored; weld.Parent = clone
 			end
 			for _, clone in pairs(pieces) do clone.Parent = char end
 		end)
@@ -5657,13 +5658,13 @@ Ext.run(function()
 				for _, d in ipairs(clone:GetDescendants()) do
 					if d:IsA("BasePart") then
 						local offset=old:ToObjectSpace(d.CFrame)
-						d.CFrame=target*offset; d.Anchored=false; d.CanCollide=false; d.CanTouch=false; d.CanQuery=false; d.Massless=true; d.LocalTransparencyModifier=0
+						d.CFrame=target*offset; d.Anchored=G.outfitVisual~=nil and rig==G.outfitVisual.body; d.CanCollide=false; d.CanTouch=false; d.CanQuery=false; d.Massless=true; d.LocalTransparencyModifier=0
 						if d~=handle then
-							local weld=Instance.new("Weld"); weld.Part0=handle; weld.Part1=d; weld.C0=offset; weld.Parent=d
+							local weld=Instance.new("Weld"); weld.Part0=handle; weld.Part1=d; weld.C0=offset; weld.Enabled=not d.Anchored; weld.Parent=d
 						end
 					end
 				end
-				local weld=Instance.new("Weld"); weld.Name="AccessoryWeld"; weld.Part0=part; weld.Part1=handle; weld.C0=c0; weld.C1=c1; weld.Parent=handle
+				local weld=Instance.new("Weld"); weld.Name="AccessoryWeld"; weld.Part0=part; weld.Part1=handle; weld.C0=c0; weld.C1=c1; weld.Enabled=not handle.Anchored; weld.Parent=handle
 				clone:SetAttribute("SillyCatalogAsset",item.asset)
 				clone.Parent=rig
 			end)
@@ -16364,10 +16365,6 @@ function Ext.avatarStage(accent)
 		local rig=Ext.copyAvatarSnapshot(source)
 		if not rig then return nil end
 		if not rig:FindFirstChild("HumanoidRootPart") or not rig:FindFirstChildOfClass("Humanoid") then rig:Destroy(); return nil end
-		if nativePreview then
-			local copy=rig:FindFirstChild(visibleBody.Name)
-			if copy then copy:Destroy() end
-		end
 		sanitize(rig)
 		local pairsToMap={}
 		local function pairChildren(from,to)
@@ -16423,6 +16420,7 @@ function Ext.avatarStage(accent)
 			return true
 		end
 		for _,d in ipairs(rig:GetDescendants()) do
+			if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("RigidConstraint") then d.Enabled=true end
 			if d:IsA("BasePart") then
 				d.Anchored=true; d.CanCollide=false; d.CanTouch=false; d.CanQuery=false
 				d.LocalTransparencyModifier=0; parts[#parts+1]=d
@@ -19782,6 +19780,7 @@ G.onFirstVisit("outfit", function()
 
 	local function disconnectBody(state)
 		if G.outfitVisual==state then G.outfitVisual=nil end
+		state.onLost=nil
 		if state.disconnectBody then state.disconnectBody(); state.disconnectBody=nil end
 	end
 	local function discardOriginal(snapshot)
@@ -19874,29 +19873,6 @@ G.onFirstVisit("outfit", function()
 	local function clothing(inst)
 		return inst:IsA("Clothing") or inst:IsA("ShirtGraphic") or inst:IsA("BodyColors") or inst:IsA("CharacterMesh") or inst:IsA("Skin")
 	end
-	local function layered(inst)
-		return inst:FindFirstChildWhichIsA("WrapLayer",true)~=nil
-	end
-	local function sameBodyPart(a,b)
-		if not a or not b or not a:IsA("BasePart") or not b:IsA("BasePart") or a.ClassName~=b.ClassName or (a.Size-b.Size).Magnitude>0.025 then return false end
-		if a:IsA("MeshPart") and a.MeshId~=b.MeshId then return false end
-		local ma,mb=a:FindFirstChildOfClass("SpecialMesh"),b:FindFirstChildOfClass("SpecialMesh")
-		if (ma~=nil)~=(mb~=nil) then return false end
-		if ma and (ma.MeshId~=mb.MeshId or ma.MeshType~=mb.MeshType or (ma.Scale-mb.Scale).Magnitude>0.025 or (ma.Offset-mb.Offset).Magnitude>0.025) then return false end
-		local wa,wb=a:FindFirstChildWhichIsA("WrapTarget",true),b:FindFirstChildWhichIsA("WrapTarget",true)
-		if (wa~=nil)~=(wb~=nil) then return false end
-		if wa then
-			local ok,same=pcall(function() return wa.CageMeshId==wb.CageMeshId and wa.CageOrigin==wb.CageOrigin end)
-			if not ok or not same then return false end
-		end
-		return true
-	end
-	local function bodyRegion(name)
-		name=name:gsub(" ","")
-		if name=="Head" or name:find("Torso",1,true) then return true end
-		local side=name:sub(1,4)=="Left" or name:sub(1,5)=="Right"
-		return side and (name:find("Arm",1,true) or name:find("Hand",1,true) or name:find("Leg",1,true) or name:find("Foot",1,true))~=nil
-	end
 	local function applyCapturedMotion(source,sourceHum,char,hum,state)
 		local failed,tests=0,{}
 		local ok,reason=pcall(function()
@@ -19957,6 +19933,15 @@ G.onFirstVisit("outfit", function()
 			warn("[Silly Hub / Skin Cloner / Animação] "..tostring(reason))
 		end
 		return failed
+	end
+	local function bindDisplay(state)
+		state.onLost=function()
+			if original~=state then return end
+			local ok,err=pcall(restoreClone,state)
+			if not ok then warn("[Silly Hub / Skin Cloner] "..tostring(err)) end
+			appearanceRevision+=1
+			if not Destroyed and not busy then paint() end
+		end
 	end
 	-- The cosmetic model has its own skeleton. Never connect it to the playable assembly.
 	local classicParts = {"Torso","Head","Left Arm","Right Arm","Left Leg","Right Leg"}
@@ -20023,10 +20008,77 @@ G.onFirstVisit("outfit", function()
 		return false
 	end
 
+	-- Only the display copy is moved. All links in it are disabled before it enters Workspace.
+	local function freezeDisplay(inst)
+		if inst:IsA("BasePart") then
+			inst.Anchored=true
+			inst.CanCollide=false
+			inst.CanTouch=false
+			inst.CanQuery=false
+			inst.LocalTransparencyModifier=0
+		elseif inst:IsA("JointInstance") or inst:IsA("WeldConstraint") or inst.ClassName=="AnimationConstraint"
+			or inst:IsA("RigidConstraint") then
+			inst.Enabled=false
+		elseif inst:IsA("BodyMover") or inst:IsA("Constraint") or inst:IsA("GuiBase3d") or inst:IsA("LayerCollector")
+			or inst:IsA("Highlight") or inst:IsA("ForceField") or inst:IsA("Explosion") or inst:IsA("ParticleEmitter")
+			or inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("LuaSourceContainer") or inst:IsA("Animator") then
+			inst:Destroy()
+		end
+	end
+
+	-- Record offsets once. No live part is ever inserted into the render list.
+	local function displayOffsets(rig,visual)
+		local graph,queue,seen,offsets={},{},{},{}
+		local function seed(part)
+			seen[part]=true
+			queue[#queue+1]=part
+		end
+		seed(visual.root)
+		for _,name in ipairs(visual.names) do seed(visual.links[name].Part1) end
+		local function add(a,b,offset)
+			if not a or not b or not a:IsA("BasePart") or not b:IsA("BasePart")
+				or not a:IsDescendantOf(rig) or not b:IsDescendantOf(rig) then return end
+			graph[a]=graph[a] or {}
+			graph[b]=graph[b] or {}
+			table.insert(graph[a],{part=b,delta=offset})
+			table.insert(graph[b],{part=a,delta=offset:Inverse()})
+		end
+		for _,link in ipairs(rig:GetDescendants()) do
+			if link:IsA("JointInstance") then
+				add(link.Part0,link.Part1,link.C0*link.C1:Inverse())
+			elseif link:IsA("WeldConstraint") then
+				local a,b=link.Part0,link.Part1
+				if a and b then add(a,b,a.CFrame:ToObjectSpace(b.CFrame)) end
+			elseif link:IsA("RigidConstraint") then
+				local a,b=link.Attachment0,link.Attachment1
+				if a and b then add(a.Parent,b.Parent,a.CFrame*b.CFrame:Inverse()) end
+			end
+		end
+		local index=1
+		while index<=#queue do
+			local parent=queue[index]
+			index+=1
+			local links=graph[parent]
+			if links then
+				for _,entry in ipairs(links) do
+					if not seen[entry.part] then
+						seed(entry.part)
+						entry.base=parent
+						offsets[#offsets+1]=entry
+					end
+				end
+			end
+		end
+		for _,part in ipairs(rig:GetDescendants()) do
+			if part:IsA("BasePart") and not seen[part] then part.Transparency=1 end
+		end
+		return offsets
+	end
+
 	local function prepareBody(sourceHum,hum,state)
 		local char=hum.Parent
 		local rig=Ext.buildSkinCloneRig(sourceHum,sourceHum.RigType)
-		if not rig then return false end
+		if not rig or rig==char or rig==sourceHum.Parent or rig.Parent then return false end
 		state.added[1]=rig
 		local copyHum=rig:FindFirstChildOfClass("Humanoid")
 		local live=bodyJoints(char,hum.RigType)
@@ -20040,17 +20092,15 @@ G.onFirstVisit("outfit", function()
 		for _,name in ipairs(visual.names) do
 			local dest=visual.links[name]
 			local src=live.links[mapping and mapping[name] or name]
-			dest.Enabled=true
-			dest.Transform=CFrame.identity
-			if dest.ClassName=="AnimationConstraint" then dest.IsKinematic=true end
-			if src then
-				local axis=dest.C0.Rotation:Inverse()*src.C0.Rotation
-				poses[#poses+1]={live=src,visual=dest,axis=axis,inverse=axis:Inverse()}
-			end
+			local axis=src and dest.C0.Rotation:Inverse()*src.C0.Rotation or CFrame.identity
+			poses[#poses+1]={src=src,base=dest.Part0,part=dest.Part1,
+				left=dest.C0*axis,right=axis:Inverse()*dest.C1:Inverse()}
 		end
 		rig.Name="SillyOutfitBody"
 		rig.PrimaryPart=visual.root
 		copyHum.EvaluateStateMachine=false
+		copyHum.RequiresNeck=false
+		copyHum.AutoRotate=false
 		copyHum.AutomaticScalingEnabled=false
 		copyHum.BreakJointsOnDeath=false
 		copyHum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
@@ -20064,28 +20114,38 @@ G.onFirstVisit("outfit", function()
 			elseif inst~=copyHum and inst~=visual.root and not clothing(inst)
 				and not (inst:IsA("BasePart") and table.find(visual.names,inst.Name)) then inst:Destroy() end
 		end
-		for _,inst in ipairs(rig:GetDescendants()) do
-			if inst:IsA("BasePart") then
-				inst.Anchored=inst==visual.root
-				inst.CanCollide=false; inst.CanTouch=false; inst.CanQuery=false
-				inst.Massless=inst~=visual.root
-				inst.LocalTransparencyModifier=0
-			elseif inst:IsA("BodyMover") or inst:IsA("GuiBase3d") or inst:IsA("LayerCollector") or inst:IsA("Highlight")
-				or inst:IsA("ForceField") or inst:IsA("Explosion") or inst:IsA("ParticleEmitter") or inst:IsA("Beam") or inst:IsA("Trail")
-				or (inst:IsA("Constraint") and inst.ClassName~="AnimationConstraint" and not inst:IsA("RigidConstraint")) then inst:Destroy() end
-		end
+		for _,inst in ipairs(rig:GetDescendants()) do freezeDisplay(inst) end
 		local offset=CFrame.new(0,visual.drop-live.drop,0)
-		local function pose()
-			for _,pair in ipairs(poses) do
-				local t=pair.live.Transform
-				pair.visual.Transform=pair.axis*t*pair.inverse
+		local fittings=displayOffsets(rig,visual)
+		local dirty=false
+		local head=char:FindFirstChild("Head")
+		local lastAlpha
+		local function render()
+			if dirty then
+				fittings=displayOffsets(rig,visual)
+				dirty=false
+				lastAlpha=nil
 			end
-		end
-		local function position()
 			visual.root.CFrame=live.root.CFrame*offset
+			for _,p in ipairs(poses) do
+				if p.part.Parent~=rig or not p.part.Anchored or p.part.CanCollide then return false end
+				local t=p.src and p.src.Transform or CFrame.identity
+				p.part.CFrame=p.base.CFrame*p.left*t*p.right
+			end
+			for _,p in ipairs(fittings) do
+				if not p.part:IsDescendantOf(rig) then dirty=true
+				elseif not p.part.Anchored or p.part.CanCollide then return false
+				else p.part.CFrame=p.base.CFrame*p.delta end
+			end
+			local alpha=head and head.LocalTransparencyModifier or 0
+			if alpha~=lastAlpha then
+				for _,p in ipairs(poses) do p.part.LocalTransparencyModifier=alpha end
+				for _,p in ipairs(fittings) do p.part.LocalTransparencyModifier=alpha end
+				lastAlpha=alpha
+			end
+			return true
 		end
-		pose()
-		position()
+		if not render() then return false end
 		local hidden={}
 		local function hide(inst)
 			if hidden[inst] or not (inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture")) then return end
@@ -20096,18 +20156,32 @@ G.onFirstVisit("outfit", function()
 			state.hidden[#state.hidden+1]={inst=inst,transparency=inst.Transparency}
 			inst.Transparency=1
 		end
-		for _,inst in ipairs(char:GetDescendants()) do hide(inst) end
-		state.body=rig
-		G.outfitVisual=state
-		rig.Parent=char
 		local connections={}
+		local active=true
 		state.disconnectBody=function()
+			active=false
 			for _,conn in ipairs(connections) do conn:Disconnect() end
 			table.clear(connections)
 		end
+		state.body=rig
+		state.owner=char
+		rig.Parent=Workspace
 		connections[1]=char.DescendantAdded:Connect(hide)
-		connections[2]=RunService.PreSimulation:Connect(pose)
-		connections[3]=RunService.PreRender:Connect(position)
+		connections[2]=rig.DescendantAdded:Connect(function(inst)
+			if active and inst:IsDescendantOf(rig) then freezeDisplay(inst);dirty=true end
+		end)
+		connections[3]=rig.DescendantRemoving:Connect(function() dirty=true end)
+		connections[4]=RunService.PreRender:Connect(function()
+			if not active then return end
+			if rig.Parent==Workspace and live.root.Parent==char and visual.root.Parent==rig and hum.Parent==char
+				and visual.root.Anchored and not visual.root.CanCollide then
+				local ok,valid=pcall(render)
+				if ok and valid then return end
+			end
+			if state.onLost then state.onLost() end
+		end)
+		for _,inst in ipairs(char:GetDescendants()) do hide(inst) end
+		G.outfitVisual=state
 		return true
 	end
 
@@ -20118,9 +20192,10 @@ G.onFirstVisit("outfit", function()
 			local restored,reason=pcall(restoreClone,state)
 			if not restored then error(reason,0) end
 			if not ok then warn("[Silly Hub / Skin Cloner] "..tostring(result)) end
-			return false
+			return false,T("Corpo incompatível ou ainda carregando. Tente novamente.")
 		end
 		original=state
+		bindDisplay(state)
 		local missed=applyCapturedMotion(source,sourceHum,hum.Parent,hum,state)
 		if state.missing then
 			return true,T("Corpo aplicado parcialmente. Acessórios incompatíveis").." ("..state.missing..")"
@@ -20137,343 +20212,7 @@ G.onFirstVisit("outfit", function()
 		if original and original.hum~=hum then discardOriginal() end
 		local restored,restoreError=pcall(restoreClone)
 		if not restored then return false,tostring(restoreError) end
-		local exactBody=sourceHum.RigType==hum.RigType
-		for _,part in ipairs(char:GetChildren()) do
-			if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(source:FindFirstChild(part.Name),part) then exactBody=false; break end
-		end
-		if exactBody then
-			for _,part in ipairs(source:GetChildren()) do
-				if part:IsA("BasePart") and bodyRegion(part.Name) and not sameBodyPart(part,char:FindFirstChild(part.Name)) then exactBody=false; break end
-			end
-		end
-		if not exactBody then
-			local appliedBody,notice=applyVisualBody(source,sourceHum,hum)
-			if appliedBody then return true,notice end
-		end
-		local head,sourceHead=char:FindFirstChild("Head"),source:FindFirstChild("Head")
-		local visualHead
-		local headFailed=false
-		local sameHeadGeometry=sameBodyPart(sourceHead,head)
-
-		local classicMeshSwap=not sameHeadGeometry and head and sourceHead
-			and head:IsA("Part") and sourceHead:IsA("Part")
-			and (head.Size-sourceHead.Size).Magnitude<=0.025 and head.Shape==sourceHead.Shape
-			and not head:FindFirstChildWhichIsA("FaceControls",true) and not sourceHead:FindFirstChildWhichIsA("FaceControls",true)
-			and not head:FindFirstChildWhichIsA("WrapTarget",true) and not sourceHead:FindFirstChildWhichIsA("WrapTarget",true)
-			and (head:FindFirstChildOfClass("SpecialMesh")~=nil or sourceHead:FindFirstChildOfClass("SpecialMesh")~=nil)
-		local nativeHead=sameHeadGeometry or classicMeshSwap
-		local prepared,skipped,surfaceFailures={},0,{}
-		local categories={}
-
-		local function facialAccessory(inst)
-			if not inst:IsA("Accoutrement") then return false end
-			if inst:IsA("Accessory") then
-				local kind=inst.AccessoryType.Name
-				if kind=="Face" or kind=="Eyebrow" or kind=="Eyelash" then return true end
-			end
-			local handle=inst:FindFirstChild("Handle")
-			if not handle then return false end
-			for _,child in ipairs(handle:GetChildren()) do
-				if child:IsA("Attachment") and (child.Name=="FaceFrontAttachment" or child.Name=="FaceCenterAttachment") then return true end
-			end
-			return false
-		end
-		local function transferCount(inst)
-			local count=0
-			for _,child in ipairs(inst:GetDescendants()) do
-				if child.ClassName=="WrapTextureTransfer" then count+=1 end
-			end
-			return count
-		end
-		local function category(inst)
-			if inst:IsA("Accoutrement") then
-				if layered(inst) then return "Layered" end
-				return "Accessory"
-			end
-			return inst.ClassName
-		end
-		local function categoryState(inst)
-			local key=category(inst)
-			if not categories[key] then categories[key]={wanted=0,ready=0} end
-			return categories[key]
-		end
-		local function canReplace(inst)
-
-			if facialAccessory(inst) then
-				return not headFailed and not surfaceFailures[head] and (visualHead~=nil or nativeHead)
-			end
-			if inst:IsA("Accoutrement") and layered(inst) and not exactBody then return false end
-			local entry=categories[category(inst)]
-			return not entry or entry.wanted==0 or entry.ready>0
-		end
-		local function cleanPrepared()
-			for _,record in ipairs(prepared) do pcall(function() record.inst:Destroy() end) end
-		end
-		local function copy(inst)
-			local ok,clone=pcall(Ext.copyAvatarSnapshot,inst)
-			if not ok or not clone then return nil end
-			for _,d in ipairs(clone:GetDescendants()) do
-				if d:IsA("LuaSourceContainer") or d:IsA("Tool") or d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then d:Destroy() end
-			end
-			return clone
-		end
-		local function prepareAccessory(inst,clone)
-
-			if layered(inst) and not exactBody then return false end
-			local handle=clone:FindFirstChild("Handle")
-			local originalHandle=inst:FindFirstChild("Handle")
-			if not handle or not handle:IsA("BasePart") or not originalHandle then return false end
-			local nativePart,c0,c1,body
-
-			local weld=originalHandle:FindFirstChild("AccessoryWeld")
-			if weld and weld:IsA("JointInstance") then
-				if weld.Part0==originalHandle then nativePart,c0,c1=weld.Part1,weld.C1,weld.C0
-				elseif weld.Part1==originalHandle then nativePart,c0,c1=weld.Part0,weld.C0,weld.C1 end
-			end
-
-			if sourceHead and head and sourceHead:IsA("BasePart") and head:IsA("BasePart") and nativePart==sourceHead
-				and (visualHead or (not layered(inst) and nativeHead)) then
-				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
-			end
-			if not body and nativePart and nativePart.Parent==source and nativePart:IsA("BasePart") then
-				local candidate=char:FindFirstChild(nativePart.Name)
-				if candidate and candidate:IsA("BasePart") and sameBodyPart(nativePart,candidate) then body=candidate end
-			end
-			if not body then
-				for _,attachment in ipairs(handle:GetChildren()) do
-					if attachment:IsA("Attachment") then
-						local fitting=visualHead and visualHead:FindFirstChild(attachment.Name)
-						if fitting and fitting:IsA("Attachment") and head then
-							body,c0,c1=head,fitting.CFrame,attachment.CFrame
-							break
-						end
-						for _,part in ipairs(char:GetChildren()) do
-							if part:IsA("BasePart") and bodyRegion(part.Name) then
-								local match=part:FindFirstChild(attachment.Name)
-								if match and match:IsA("Attachment") then
-									body,c0,c1=part,match.CFrame,attachment.CFrame
-									break
-								end
-							end
-						end
-						if body then break end
-					end
-				end
-			end
-			if not body and inst:IsA("Hat") and sourceHead and head and sourceHead:IsA("BasePart") and head:IsA("BasePart") then
-				body,c0,c1=head,sourceHead.CFrame:ToObjectSpace(originalHandle.CFrame),CFrame.identity
-			end
-			if not body then return false end
-			local oldCF=handle.CFrame
-			local nextCF=body.CFrame*c0*c1:Inverse()
-			for _,d in ipairs(clone:GetDescendants()) do
-				if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
-
-					if not d.Part0 or not d.Part1 or not d.Part0:IsDescendantOf(clone) or not d.Part1:IsDescendantOf(clone) then d:Destroy() end
-				elseif d:IsA("Constraint") then
-					local a,b=d.Attachment0,d.Attachment1
-					if not a or not b or not a:IsDescendantOf(clone) or not b:IsDescendantOf(clone) then d:Destroy() end
-				end
-			end
-			for _,d in ipairs(clone:GetDescendants()) do
-				if d:IsA("BasePart") then
-					d.CFrame=nextCF*oldCF:ToObjectSpace(d.CFrame)
-					d.Anchored=false; d.CanCollide=false; d.CanTouch=false; d.CanQuery=false; d.Massless=true
-					d.LocalTransparencyModifier=0
-				end
-			end
-			local joint=Instance.new("Weld")
-			joint.Name="AccessoryWeld"; joint.Part0=body; joint.Part1=handle; joint.C0=c0; joint.C1=c1; joint.Parent=handle
-			return true
-		end
-		local function copySurfaces(from,dest)
-			return from:IsA("BasePart") and bodyRegion(from.Name)
-				and not ((visualHead or headFailed) and from==sourceHead)
-				and ((from==sourceHead and dest==head and nativeHead) or sameBodyPart(from,dest))
-		end
-		local ok,err=pcall(function()
-
-			if head and sourceHead and head:IsA("BasePart") and sourceHead:IsA("BasePart") then
-
-				local needsHead=not nativeHead
-				local hasFaceLayers=sourceHead:FindFirstChildWhichIsA("Decal",true)~=nil
-					or sourceHead:FindFirstChildWhichIsA("Texture",true)~=nil
-				if needsHead and hasFaceLayers then
-					headFailed=true; skipped+=1
-					warn("[Silly Hub / Skin Cloner / Rosto] Malha incompatível com projeção facial nativa; cabeça preservada.")
-				elseif needsHead then
-					visualHead=copy(sourceHead)
-					if visualHead and transferCount(visualHead)~=transferCount(sourceHead) then
-						visualHead:Destroy(); visualHead=nil; surfaceFailures[head]=true
-					end
-					if visualHead then
-						prepared[#prepared+1]={inst=visualHead,parent=char}
-						visualHead.Name="SillyCloneHead"
-						visualHead:SetAttribute("SillyCosmeticHead",true)
-						for _,d in ipairs(visualHead:GetDescendants()) do
-							if d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") or d:IsA("BasePart") or d:IsA("Sound") then d:Destroy() end
-						end
-						visualHead.Anchored=false; visualHead.CanCollide=false; visualHead.CanTouch=false; visualHead.CanQuery=false; visualHead.Massless=true
-						visualHead.LocalTransparencyModifier=0; visualHead.CFrame=head.CFrame
-						local weld=Instance.new("Weld")
-						weld.Part0=head; weld.Part1=visualHead; weld.Parent=visualHead
-					else headFailed=true; skipped+=1 end
-				end
-			else headFailed=true end
-			for _,inst in ipairs(source:GetChildren()) do
-				if clothing(inst) or inst:IsA("Accoutrement") then
-					local entry=categoryState(inst)
-					entry.wanted+=1
-					local clone
-					local accepted,reason=pcall(function()
-						if inst:IsA("CharacterMesh") and hum.RigType~=Enum.HumanoidRigType.R6 then return false end
-						if headFailed and facialAccessory(inst) then return false end
-
-						if inst:IsA("BodyColors") or inst:IsA("Skin") then return true end
-						clone=copy(inst)
-						if not clone then return false end
-						return not inst:IsA("Accoutrement") or prepareAccessory(inst,clone)
-					end)
-					if accepted and reason then
-						if clone then prepared[#prepared+1]={inst=clone,parent=char,facial=facialAccessory(inst)} end; entry.ready+=1
-					else
-						if clone then pcall(function() clone:Destroy() end) end
-						skipped+=1
-						warn("[Silly Hub / Skin Cloner / "..category(inst).."] "..inst.Name..": "..tostring(accepted and "incompatível" or reason))
-					end
-				end
-			end
-
-			for _,from in ipairs(source:GetChildren()) do
-				local dest=char:FindFirstChild(from.Name)
-				if copySurfaces(from,dest) then
-					for _,inst in ipairs(from:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest))
-							or (from==sourceHead and classicMeshSwap and inst:IsA("SpecialMesh")) then
-							local clone=copy(inst)
-							if clone and from==sourceHead and transferCount(clone)~=transferCount(inst) then
-								clone:Destroy(); clone=nil
-							end
-							if clone then prepared[#prepared+1]={inst=clone,parent=dest} else skipped+=1; surfaceFailures[dest]=true end
-						end
-					end
-				end
-			end
-		end)
-		if not ok then cleanPrepared(); return false,tostring(err) end
-		if head and surfaceFailures[head] then headFailed=true end
-		if Destroyed or hum~=localHum() then cleanPrepared(); return false,"Avatar indisponível neste executor" end
-
-		original={hum=hum,added={},detached={},colors={},hidden={},visualProperties={},animationChanges={}}
-		local state=original
-		local function detach(inst)
-			state.detached[#state.detached+1]={inst=inst,parent=inst.Parent}
-			inst.Parent=nil
-		end
-		ok,err=pcall(function()
-			local function region(name)
-				name=name:gsub(" ","")
-				if name=="Head" then return "Head" end
-				if name:find("Torso",1,true) then return "Torso" end
-				local side=name:sub(1,4)=="Left" and "Left" or name:sub(1,5)=="Right" and "Right"
-				if side then
-					if name:find("Arm",1,true) or name:find("Hand",1,true) then return side.."Arm" end
-					if name:find("Leg",1,true) or name:find("Foot",1,true) then return side.."Leg" end
-				end
-			end
-			local regionParts={}
-			local regionPriority={Head="Head",Torso="UpperTorso",LeftArm="LeftUpperArm",RightArm="RightUpperArm",LeftLeg="LeftUpperLeg",RightLeg="RightUpperLeg"}
-			for _,part in ipairs(source:GetChildren()) do
-				if part:IsA("BasePart") then
-					local key=region(part.Name)
-					if key and (not regionParts[key] or part.Name==regionPriority[key]) then regionParts[key]=part end
-				end
-			end
-
-			local desiredColors={}
-			for _,inst in ipairs(char:GetChildren()) do
-				if inst:IsA("BasePart") and bodyRegion(inst.Name) then
-					state.colors[#state.colors+1]={inst=inst,color=inst.Color}
-					local from=source:FindFirstChild(inst.Name) or regionParts[region(inst.Name)]
-					desiredColors[inst]=(inst==head and headFailed) and inst.Color or (from and from:IsA("BasePart") and from.Color or inst.Color)
-				end
-			end
-			local newColors=Instance.new("BodyColors")
-			state.added[#state.added+1]=newColors
-			local colorKeys={"Head","Torso","LeftArm","RightArm","LeftLeg","RightLeg"}
-			for _,key in ipairs(colorKeys) do
-				local part=regionParts[key]
-				local dest=key=="Head" and head or char:FindFirstChild(regionPriority[key])
-				if not dest then
-					local classicName=({Torso="Torso",LeftArm="Left Arm",RightArm="Right Arm",LeftLeg="Left Leg",RightLeg="Right Leg"})[key]
-					if classicName then dest=char:FindFirstChild(classicName) end
-				end
-				local color=part and part.Color or (dest and dest:IsA("BasePart") and dest.Color)
-				if key=="Head" and headFailed and head then color=head.Color end
-				if color then newColors[key.."Color3"]=color end
-			end
-			for _,inst in ipairs(char:GetChildren()) do
-				if inst:IsA("BodyColors") or inst:IsA("Skin") then detach(inst)
-				elseif (clothing(inst) or inst:IsA("Accoutrement")) and canReplace(inst) then detach(inst) end
-			end
-			newColors.Parent=char
-			if visualHead then
-				state.hidden[#state.hidden+1]={inst=head,transparency=head.Transparency}
-				head.Transparency=1
-				for _,inst in ipairs(head:GetChildren()) do
-					if inst:IsA("Decal") or inst:IsA("Texture") then detach(inst) end
-				end
-			end
-			local function copyProperty(dest,from,key)
-				local read,old,new=pcall(function() return dest[key],from[key] end)
-				if read and old~=new then
-					local changed=pcall(function() dest[key]=new end)
-					if changed then state.visualProperties[#state.visualProperties+1]={inst=dest,key=key,value=old} else skipped+=1 end
-				end
-			end
-			for _,from in ipairs(source:GetChildren()) do
-				local dest=char:FindFirstChild(from.Name)
-				if copySurfaces(from,dest) and not surfaceFailures[dest] then
-
-					if from==sourceHead or sameBodyPart(from,dest) then
-						for _,key in ipairs({"Transparency","Material","MaterialVariant","Reflectance"}) do copyProperty(dest,from,key) end
-					end
-					for _,inst in ipairs(dest:GetChildren()) do
-						if inst:IsA("Decal") or inst:IsA("Texture") or (inst:IsA("SurfaceAppearance") and sameBodyPart(from,dest))
-							or (from==sourceHead and classicMeshSwap and inst:IsA("SpecialMesh")) then detach(inst) end
-					end
-					if sameBodyPart(from,dest) and dest:IsA("MeshPart") then
-						local supported=pcall(function() return dest.TextureContent,from.TextureContent end)
-						copyProperty(dest,from,supported and "TextureContent" or "TextureID")
-					end
-					local dm,fm=dest:FindFirstChildOfClass("SpecialMesh"),from:FindFirstChildOfClass("SpecialMesh")
-					if sameBodyPart(from,dest) and dm and fm then copyProperty(dm,fm,"TextureId"); copyProperty(dm,fm,"VertexColor") end
-				end
-			end
-			for _,record in ipairs(prepared) do
-				if surfaceFailures[record.parent] or (headFailed and record.facial) then record.inst:Destroy()
-				else
-					state.added[#state.added+1]=record.inst
-					record.inst.Parent=record.parent
-				end
-			end
-
-			for part,color in pairs(desiredColors) do part.Color=color end
-			if visualHead then visualHead.Color=sourceHead.Color end
-		end)
-		if not ok then
-			cleanPrepared()
-			local restored,restoreErr=pcall(restoreClone)
-			return false,tostring(err)..(restored and "" or " / "..tostring(restoreErr))
-		end
-		if not exactBody then
-			skipped+=1
-			warn("[Silly Hub / Skin Cloner] Não foi possível montar todas as articulações. Mantido o corpo original.")
-		end
-		skipped+=applyCapturedMotion(source,sourceHum,char,hum,state)
-		if not exactBody then return true,T("Clonagem parcial: corpo original preservado.").." ("..skipped..")" end
-		if skipped>0 then return true,"Aparência aplicada parcialmente: "..skipped.." item(ns) ou peças incompatíveis." end
-		return true
+		return applyVisualBody(source,sourceHum,hum)
 	end
 	local scheduleReapply
 	run=function(op)
@@ -20702,7 +20441,7 @@ G.onFirstVisit("outfit", function()
 		end)
 	end
 	track(LocalPlayer.CharacterRemoving:Connect(function(char)
-		if original and original.body and original.hum.Parent==char then
+		if original and original.body and original.owner==char then
 			cancelReapply()
 			discardOriginal()
 		end
@@ -20750,6 +20489,7 @@ G.onFirstVisit("outfit", function()
 		if not original and not cloneSource then return nil end
 		local state={original=original,source=cloneSource,idleIds=cloneIdleIds}
 		cancelReapply()
+		if original and original.body then original.onLost=nil; G.outfitVisual=nil end
 		function state.release()
 			local snapshot,source=state.original,state.source
 			state.original,state.source,state.idleIds,state.release=nil,nil,nil,nil
@@ -20763,7 +20503,7 @@ G.onFirstVisit("outfit", function()
 	end
 	if transferred then
 		original,cloneSource,cloneIdleIds=transferred.original,transferred.source,transferred.idleIds
-		if original and original.body then G.outfitVisual=original end
+		if original and original.body then G.outfitVisual=original; bindDisplay(original) end
 		G.RestartEnvelope.skinOriginal=nil
 		transferred.original,transferred.source,transferred.idleIds,transferred.release=nil,nil,nil,nil
 		transferred=nil
