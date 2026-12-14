@@ -19973,7 +19973,9 @@ G.onFirstVisit("outfit", function()
 				end
 			elseif joint:IsA("Motor6D") then
 				local a,b=joint.Part0,joint.Part1
-				if a and b and a.Parent==model and b.Parent==model then links[b.Name]=joint end
+				if a and b and a.Parent==model and b.Parent==model then
+					links[b.Name]={Part0=a,Part1=b,C0=joint.C0,C1=joint.C1,driver=joint}
+				end
 			end
 		end
 		local drop=0
@@ -20139,7 +20141,7 @@ G.onFirstVisit("outfit", function()
 				continue
 			end
 			local axis=src and dest.C0.Rotation:Inverse()*src.C0.Rotation or CFrame.identity
-			poses[#poses+1]={src=src and (src.driver or src),base=dest.Part0,part=dest.Part1,
+			poses[#poses+1]={src=src and src.driver,base=dest.Part0,part=dest.Part1,
 				left=dest.C0*axis,right=axis:Inverse()*dest.C1:Inverse()}
 		end
 		rig.Name="SillyOutfitBody"
