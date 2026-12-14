@@ -1307,6 +1307,11 @@ local function englishDictionary()
 	["Tamanho do botão na tela"] = "Button size on screen",
 	["Opacidade do fundo"] = "Background opacity",
 	["Opacidade"] = "Opacity",
+	["Voz"] = "Voice",
+	["Mutar voz"] = "Mute voice",
+	["Desmutar"] = "Unmute",
+	["Voz indisponível"] = "Voice unavailable",
+	["Não foi possível ajustar a voz."] = "Could not adjust voice volume.",
 	["Paleta de cores"] = "Color palette",
 	["Pastel"] = "Pastel",
 	["Vivas"] = "Vivid",
@@ -6931,6 +6936,7 @@ G.releaseSystems = function(clean)
 	clean(Ext.finishFreecamShot)
 	clean(Ext.finishTimedShot)
 	clean(Ext.stopSkinView)
+	clean(Ext.restorePlayerVoice)
 	clean(Ext.restoreMotion)
 	clean(Ext.mm2Destroy)
 	clean(Ext.aimDestroy)
@@ -9471,27 +9477,14 @@ function Ext.subBar(cfg)
 			local iconSize = cfg.iconSize or (Env.touch and 34 or 32)
 			it.accent = it.accent or cfg.accent or C.Coral
 			local iconColor = navIconColor(it.accent, i == 1)
-		local iimg, extraImages = nil, {}
-		if it.crossedWeapons then
-
-			for j,name in ipairs({"knife","revolver"}) do
-				local sz=math.floor(iconSize*.82+.5)
-				local img=Ext.icon(iconHolder,name,sz,iconColor)
-				local rotation=j==1 and 0 or (#extraImages>0 and -40 or 35)
-				if img then img.Position=UDim2.new(.5,j==1 and -3 or 3,.5,j==1 and -1 or 2); img.Rotation=rotation; img.ZIndex=j+3; extraImages[#extraImages+1]=img
-				else
-					local holder,fg,holes=Ext.drawIcon(iconHolder,name,sz); holder.Rotation=rotation; holder.Position=UDim2.new(.5,j==1 and -3 or 3,.5,j==1 and -1 or 2)
-					for _,part in ipairs(fg) do part.BackgroundColor3=iconColor; ifg[#ifg+1]=part end
-					for _,part in ipairs(holes) do part.BackgroundColor3=C.Surface2; iholes[#iholes+1]=part end
-				end
-			end
-		elseif it.topNavIndex ~= nil then
+		local iimg
+		if it.topNavIndex ~= nil then
 			iimg = homeNavAtlasIcon(iconHolder, it.topNavIndex, iconSize, iconColor)
 		end
-		if not it.crossedWeapons and not iimg then
+		if not iimg then
 			iimg = Ext.icon(iconHolder, it.pic, iconSize, iconColor)
 		end
-		if not it.crossedWeapons and not iimg then
+		if not iimg then
 			local _
 			_, ifg, iholes = Ext.drawIcon(iconHolder, it.glyph, iconSize)
 			for _, part in ipairs(ifg) do part.BackgroundColor3 = iconColor end
@@ -9506,7 +9499,7 @@ function Ext.subBar(cfg)
 		label.TextScaled = true
 		make("UITextSizeConstraint",{MinTextSize=10,MaxTextSize=Env.touch and 16 or 14,Parent=label})
 		local pressScale = make("UIScale", { Parent = b })
-		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, extraImages=extraImages, label = label, accent = it.accent, scale = pressScale }
+		items[i] = { button = b, iconHolder = iconHolder, fg = ifg, holes = iholes, img = iimg, label = label, accent = it.accent, scale = pressScale }
 		b.Activated:Connect(function()
 			if cfg.onChange then cfg.onChange(i) end
 		end)
@@ -9544,7 +9537,6 @@ function Ext.subBar(cfg)
 			local color=navIconColor(it.accent,selected)
 			tween(it.label,d*0.8,{TextColor3=color})
 			if it.img then tween(it.img,d,{ImageColor3=color}) end
-			for _,img in ipairs(it.extraImages) do tween(img,d,{ImageColor3=color}) end
 			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
 			for _,p in ipairs(it.holes) do tween(p,d,{BackgroundColor3=C.Surface2}) end
 			if selected then
@@ -9564,7 +9556,6 @@ function Ext.subBar(cfg)
 			local color=navIconColor(it.accent,false)
 			tween(it.label,d,{TextColor3=color})
 			if it.img then tween(it.img,d,{ImageColor3=color}) end
-			for _,img in ipairs(it.extraImages) do tween(img,d,{ImageColor3=color}) end
 			for _,p in ipairs(it.fg) do tween(p,d,{BackgroundColor3=color}) end
 		end
 	end
@@ -12938,7 +12929,7 @@ function Ext.slider(parent, cfg, accent)
 			end
 			labelX=size+5
 		end
-		text({Text=T("Opacidade"),Font=F.Semi,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=cfg.readablePercent and C.Text or C.Sub,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-48-labelX,0,18),Parent=holder})
+		text({Text=T(cfg.compactLabel or "Opacidade"),Font=F.Semi,TextSize=touch and 13 or (cfg.readablePercent and 13 or 11),TextColor3=cfg.readablePercent and C.Text or C.Sub,Position=UDim2.fromOffset(labelX,0),Size=UDim2.new(1,-48-labelX,0,18),Parent=holder})
 	elseif not cfg.hideLabel then
 		text({ Text = cfg.label, Font = F.Bold, TextSize = 13, TextColor3 = C.Sub, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = holder })
 	end
@@ -13128,6 +13119,7 @@ function Ext.slider(parent, cfg, accent)
 		paint()
 	end) end
 	api.frame = holder
+	api.Cancel = cancelInteraction
 	paint()
 	return api
 end
@@ -13741,6 +13733,154 @@ track(Players.PlayerRemoving:Connect(function(player)
 	if Ext.skinRosterChanged then Ext.skinRosterChanged(player) end
 	if Ext.playersRemoving then Ext.playersRemoving(player) end
 end))
+function Ext.playerVoice(onUpdate)
+	local states, selected = {}, nil
+	local api = {}
+	local function restore(device, record)
+		if record.written == nil then return end
+		pcall(function()
+			if device.Volume == record.written then device.Volume = record.base end
+		end)
+		record.written = nil
+	end
+	local function apply(state, device, record)
+		local ok, changed = pcall(function()
+			if device.Player ~= state.player or not device.Parent then return false end
+			local current = device.Volume
+			if record.written == nil or current ~= record.written then
+				record.base, record.written = current, nil
+			end
+			local goal = state.muted and 0 or math.clamp(record.base * state.percent / 100, 0, 3)
+			if math.abs(goal-current) > 0.00001 then
+				device.Volume = goal
+				record.written = device.Volume
+				if math.abs(goal-record.written) > 0.00001 then return false end
+			end
+			if not state.muted and state.percent == 100 then record.written = nil end
+			return true
+		end)
+		return ok and changed
+	end
+	local function notify(state)
+		if state ~= selected or Destroyed then return end
+		local available = false
+		for _, record in pairs(state.devices) do
+			if record.ready then available = true; break end
+		end
+		onUpdate(available, state.muted, state.percent)
+	end
+	local function detach(state, device)
+		local record = state.devices[device]
+		if not record then return end
+		state.devices[device] = nil
+		record.connection:Disconnect()
+		restore(device, record)
+		notify(state)
+	end
+	local function attach(state, device)
+		if not device:IsA("AudioDeviceInput") or state.devices[device] then return end
+		local record = {}
+		state.devices[device] = record
+		local function sync()
+			if Destroyed or state.devices[device] ~= record then return end
+			if device.Player ~= state.player then
+				restore(device, record)
+				record.ready = false
+			else
+				record.ready = apply(state, device, record)
+			end
+			notify(state)
+		end
+		record.connection = device:GetPropertyChangedSignal("Player"):Connect(sync)
+		sync()
+	end
+	local function watch(state, root)
+		local connections = {}
+		connections[1] = root.DescendantAdded:Connect(function(device)
+			if not Destroyed and states[state.player] == state then attach(state, device) end
+		end)
+		connections[2] = root.DescendantRemoving:Connect(function(device)
+			if state.devices[device] then detach(state, device) end
+		end)
+		for _, device in ipairs(root:GetDescendants()) do
+			if device:IsA("AudioDeviceInput") then attach(state, device) end
+		end
+		return function()
+			for _, connection in ipairs(connections) do connection:Disconnect() end
+			for device in pairs(state.devices) do
+				if device:IsDescendantOf(root) then detach(state, device) end
+			end
+		end
+	end
+	function api.Remove(player)
+		local state = states[player]
+		if not state then return end
+		states[player] = nil
+		if selected == state then selected = nil end
+		state.added:Disconnect()
+		state.removing:Disconnect()
+		state.stopPlayer()
+		if state.stopCharacter then state.stopCharacter() end
+		for device in pairs(state.devices) do detach(state, device) end
+	end
+	function api.Select(player)
+		if selected and selected.player == player then notify(selected); return end
+		local old = selected
+		selected = nil
+		if old and not old.muted and old.percent == 100 then api.Remove(old.player) end
+		if not player or player == LocalPlayer or player.Parent ~= Players then
+			onUpdate(false, false, 100)
+			return
+		end
+		local state = states[player]
+		if not state then
+			state = {player=player, percent=100, muted=false, devices={}}
+			states[player] = state
+			state.stopPlayer = watch(state, player)
+			local function bindCharacter(character)
+				if Destroyed or states[player] ~= state or state.character == character then return end
+				if state.stopCharacter then state.stopCharacter() end
+				state.character = character
+				state.stopCharacter = character and watch(state, character) or nil
+			end
+			state.added = player.CharacterAdded:Connect(bindCharacter)
+			state.removing = player.CharacterRemoving:Connect(function(character)
+				if state.character == character then bindCharacter(nil) end
+			end)
+			bindCharacter(player.Character)
+		end
+		selected = state
+		notify(state)
+	end
+	function api.Set(player, muted, percent)
+		local state = selected
+		if Destroyed or not state or state.player ~= player or player.Parent ~= Players then return false end
+		local prevMute, prevPercent = state.muted, state.percent
+		state.muted, state.percent = muted, math.clamp(percent, 100, 300)
+		local applied, failed = false, false
+		for device, record in pairs(state.devices) do
+			if record.ready then
+				if apply(state, device, record) then applied = true else failed = true end
+			end
+		end
+		if failed or not applied then
+			state.muted, state.percent = prevMute, prevPercent
+			for device, record in pairs(state.devices) do
+				if record.ready then apply(state, device, record) end
+			end
+			notify(state)
+			return false
+		end
+		if muted ~= prevMute then notify(state) end
+		return true
+	end
+	function api.Destroy()
+		selected = nil
+		for player in pairs(states) do api.Remove(player) end
+	end
+	return api
+end
+
 G.onFirstVisit("players", function()
 	local body = G.Bodies[G.TI.players]
 
@@ -14001,6 +14141,46 @@ G.onFirstVisit("players", function()
 		if doTeleportToPlayer then doTeleportToPlayer(selectedPlayer) end
 	end, "left", "player_teleport", C.Peach)
 	local spectateButton = actionButton(movementRow, "Espectar", "tinted", nil, "right", "player_spectate", C.Pink)
+	local voiceRow = makeActionRow(8)
+	voiceRow.Name = "PlayerVoice"
+	voiceRow.Size = UDim2.new(1, 0, 0, Env.touch and 65 or 50)
+	voiceRow.Visible = false
+	local voiceMute = Button(voiceRow, {
+		text="Mutar voz", style="tinted", accent=playersAccent, textSize=Env.touch and 12 or 14, radius=13,
+		anchor=Vector2.new(0,0.5), position=UDim2.new(0,2,0.5,0), size=UDim2.new(0.40,-7,0,44),
+	})
+	local voiceUnavailable = text({
+		Text="Voz indisponível", TextColor3=C.Sub, Font=F.Semi, TextSize=13, TextWrapped=true,
+		TextXAlignment=Enum.TextXAlignment.Center, Size=UDim2.fromScale(1,1), Parent=voiceRow,
+	})
+	local voiceMuted, voiceGain = false, nil
+	local voice = Ext.playerVoice(function(available, muted, percent)
+		local enabled = available and selectedPlayer ~= nil
+		if not enabled then voiceGain.Cancel() end
+		voiceRow.Visible = selectedPlayer ~= nil
+		voiceMute.inst.Visible = enabled
+		voiceGain.frame.Visible = enabled
+		voiceUnavailable.Visible = not enabled
+		voiceMuted = muted
+		voiceMute.SetStyle(muted and "filled" or "tinted", muted and "Desmutar" or "Mutar voz", playersAccent)
+		voiceGain.Set(percent, true)
+		voiceGain.SetActive(not muted)
+		syncDetailScroll()
+	end)
+	Ext.restorePlayerVoice = voice.Destroy
+	local function changeVoice(muted, percent)
+		if selectedPlayer and not voice.Set(selectedPlayer, muted, percent) then
+			toast(T("Não foi possível ajustar a voz."), C.Warn)
+		end
+	end
+	voiceGain = Ext.slider(voiceRow, {
+		compactPercent=true, compactLabel="Voz", readablePercent=true, stableActiveColor=true,
+		min=100, max=300, step=5, value=100, scroller=detailScroll, visibilityRoot=G.Pages[G.TI.players],
+		onChange=function(percent) changeVoice(voiceMuted, percent) end,
+	}, playersAccent)
+	voiceGain.frame.Position = UDim2.new(0.40,6,0,0)
+	voiceGain.frame.Size = UDim2.new(0.60,-8,1,0)
+	voiceMute.Activated:Connect(function() changeVoice(not voiceMuted, voiceGain.value) end)
 	G.defer(syncDetailScroll)
 
 	local spectateOverlay = make("Frame", {
@@ -14173,6 +14353,10 @@ G.onFirstVisit("players", function()
 		local previous = selectedPlayer
 		local changed = previous ~= player
 		selectedPlayer = player
+		if changed then
+			voiceGain.Cancel()
+			voice.Select(player)
+		end
 		placeholder.Visible = player == nil
 		if changed then
 			if previous and rowByUserId[previous.UserId] then
@@ -14576,6 +14760,7 @@ G.onFirstVisit("players", function()
 		refreshFriendSnapshot()
 	end
 	Ext.playersRemoving = function(player)
+		voice.Remove(player)
 		local userId = player.UserId
 		leavingUsers[userId] = true
 		local info = rowByUserId[userId]
@@ -25782,7 +25967,7 @@ G.onFirstVisit("murder", function()
 	end
 	local nav
 	nav=Ext.subBar({
-		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Combat",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="fling_vortex"},{id="weaponSkin",name="Skin Changer",glyph="knife",pic="knife",crossedWeapons=true}},
+		items={{id="esp",name="ESP",glyph="eye",pic="eye"},{id="movement",name="Movement",glyph="move",pic="move"},{id="sheriff",name="Combat",glyph="revolver",pic="revolver"},{id="farm",name="Farm",glyph="farm",pic="farm"},{id="fling",name="Fling",glyph="move",pic="fling_vortex"},{id="weaponSkin",name="Skin Changer",glyph="card",pic="skin_hanger"}},
 		height=G.universalBarH,
 		equalWidth=120,
 		labelStart=44,labeledIconX=22,accent=A,parent=page,
@@ -25824,16 +26009,23 @@ G.onFirstVisit("murder", function()
 		local narrow=width<fullWidth
 		for index,item in ipairs(nav.items) do
 			local compact=width/itemCount<96
-			local textOnly=compact or index==6
-			local start=textOnly and 5 or narrow and 35 or 44
-			item.label.Position=UDim2.fromOffset(start,0)
-			item.label.Size=UDim2.new(1,-start-5,1,0)
+			local skin = index == 6
+			local stacked = skin and compact
+			local textOnly = compact and not skin
+			local start = (textOnly or stacked) and 4 or narrow and 35 or 44
+			local top = stacked and 25 or 0
+			item.label.Position=UDim2.fromOffset(start,top)
+			item.label.Size=UDim2.new(1,-start-4,1,-top)
 			item.label.TextScaled=true; item.label.TextSize=touch and 15 or 14
-			item.label.TextWrapped=textOnly
-			item.label.TextTruncate=textOnly and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
-			item.label.TextXAlignment=textOnly and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+			item.label.TextWrapped=skin or textOnly
+			item.label.TextTruncate=(skin or textOnly) and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+			item.label.TextXAlignment=(stacked or textOnly) and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
 			item.iconHolder.Visible=not textOnly
-			item.iconHolder.Position=UDim2.fromOffset(narrow and 17 or 22,G.universalBarH/2)
+			item.iconHolder.Position=stacked and UDim2.new(0.5,0,0,14) or UDim2.fromOffset(narrow and 17 or 22,height/2)
+			if skin and item.img then
+				local size = stacked and 21 or narrow and 25 or (touch and 34 or 32)
+				item.img.Size = UDim2.fromOffset(size, size)
+			end
 		end
 		lastNavWidth,lastNavHeight=width,height
 	end
