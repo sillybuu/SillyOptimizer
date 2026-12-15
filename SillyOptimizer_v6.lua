@@ -1396,6 +1396,7 @@ local Ext = {
 	Profiles = (G.SaveData and type(G.SaveData.profiles) == "table") and G.SaveData.profiles or {},
 	Gallery = (G.SaveData and type(G.SaveData.gallery) == "table") and G.SaveData.gallery or {},
 	studioFavorites = G.SaveData and type(G.SaveData.studioFavorites)=="table" and table.clone(G.SaveData.studioFavorites) or {},
+	homeShortcuts = G.SaveData and type(G.SaveData.homeShortcuts)=="table" and table.clone(G.SaveData.homeShortcuts) or {},
 }
 
 local ICON_DATA = {
@@ -6197,6 +6198,7 @@ Ext.run(function()
 	local function strOn()
 		Ext.streamer = true
 		if Ext.syncFriendPrivacy then pcall(Ext.syncFriendPrivacy) end
+		if Ext.syncHomePrivacy then Ext.syncHomePrivacy() end
 		for _, plr in ipairs(Players:GetPlayers()) do
 			strPlr(plr)
 		end
@@ -6210,6 +6212,7 @@ Ext.run(function()
 	local function strOff()
 		Ext.streamer = false
 		if Ext.syncFriendPrivacy then pcall(Ext.syncFriendPrivacy) end
+		if Ext.syncHomePrivacy then Ext.syncHomePrivacy() end
 		for _, c in ipairs(STR.conns) do
 			c:Disconnect()
 		end
@@ -8988,6 +8991,7 @@ Ext.run(function()
 		AnchorPoint = Vector2.new(0.5,0.5), Size = UDim2.fromOffset(52,52), Position = UDim2.fromScale(0.5,0.5),
 		BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = G.Brand,
 	}, {corner(13)})
+	side.logo=logo
 	if Ext.iconId("sidebar_galaxy") then
 		make("ImageLabel", {
 			Name="SillyHubLogo", Image=Ext.iconId("sidebar_galaxy"), ScaleType=Enum.ScaleType.Fit,
@@ -9036,35 +9040,65 @@ G.KEY_LIST = { "RightShift", "RightControl", "Insert", "Home", "F6" }
 local refreshKeyCap
 local scheduleSave
 Ext.run(function()
-	make("Frame", {Position=UDim2.new(0,14,1,-89), Size=UDim2.new(1,-28,0,1),
-		BackgroundColor3=C.Stroke, BackgroundTransparency=0.52, BorderSizePixel=0, Parent=G.Sidebar})
-	local foot = make("Frame", {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 18, 1, -18),
-		Size = UDim2.new(1, -36, 0, 22),
-		BackgroundTransparency = 1,
-		Parent = G.Sidebar,
-	}, { list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
-	local cap = make("Frame", {
-		LayoutOrder = 1,
-		Size = UDim2.fromOffset(0, 22),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundColor3 = C.Surface2,
-		BorderSizePixel = 0,
-		Parent = foot,
-	}, { corner(6), pad(8, 0, 8, 0) })
-	local capLabel = text({
-		Text = "",
-		Font = F.Bold,
-		TextSize = 11,
-		TextColor3 = C.Sub,
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Parent = cap,
-	})
-	G.Side.footerLayout = foot:FindFirstChildOfClass("UIListLayout")
-	refreshKeyCap = function()
-		capLabel.Text = Env.touch and "Mobile" or "PC"
+	local side=G.Side
+	local center=Enum.TextXAlignment.Center
+	local U,px=UDim2.new,UDim2.fromOffset
+	local danger=C.Warn:Lerp(rgb(255,86,103),.52)
+	local function tr(pt,en) return Prefs.lang=="en" and en or pt end
+	local brand=text({Name="BrandName",Text="Silly Hub",Font=F.Heavy,TextSize=24,
+		Position=px(77,8),Size=U(1,-84,0,32),Parent=G.Brand})
+	local edition=text({Name="Edition",Text="",Font=F.Semi,TextSize=12,TextColor3=C.Sub,
+		Position=px(78,38),Size=U(1,-86,0,21),Parent=G.Brand})
+	make("Frame",{Position=U(0,13,1,-89),Size=U(1,-26,0,1),
+		BackgroundColor3=C.Stroke,BackgroundTransparency=.48,BorderSizePixel=0,Parent=G.Sidebar})
+	local b=make("TextButton",{Name="ExitHub",Text="",AnchorPoint=Vector2.new(.5,1),AutoButtonColor=false,
+		Position=U(.5,0,1,-12),Size=U(1,-24,0,44),BackgroundColor3=C.Surface:Lerp(danger,.21),
+		BorderSizePixel=0,Parent=G.Sidebar},{corner(10),stroke(danger,1,.49)})
+	local ink=danger:Lerp(C.White,.5)
+	local mark=text({Name="Mark",Text="×",TextXAlignment=center,Font=F.Bold,TextSize=27,
+		TextColor3=ink,Position=U(0,13,.5,-17),Size=px(32,32),Parent=b})
+	local cap=Ext.fitCaption(text({Name="ExitLabel",Text="",Font=F.Bold,TextSize=16,TextColor3=ink,
+		Position=px(51,0),Size=U(1,-59,1,0),Parent=b}),12)
+	local deadline,token=0,0
+	local function update()
+		local compact=side.mode
+		local show=not compact and side.labelsVisible~=false
+		brand.Visible=show
+		edition.Visible=show
+		edition.Text=(Env.touch and "Mobile" or "PC").."  ·  v"..VERSION
+		side.logo.Position=compact and U(.5,0,.5,0) or U(0,41,.5,0)
+		side.toggle.Size=px(52,compact and 40 or 32)
+		side.toggle.Position=compact and U(.5,0,1,-4) or U(.5,0,1,-55)
+		b.Position=compact and U(.5,0,1,-48) or U(.5,0,1,-12)
+		b.Size=compact and px(40,38) or U(1,-24,0,44)
+		mark.Position=show and U(0,13,.5,-17) or U(.5,-16,.5,-17)
+		cap.Visible=show
+		local armed=deadline>os.clock()
+		mark.Text=armed and "✓" or "×"
+		cap.Text=armed and tr("Confirmar?","Confirm?") or tr("Encerrar Hub","Exit Hub")
+		b.BackgroundColor3=C.Surface:Lerp(danger,armed and .52 or .21)
+	end
+	refreshKeyCap=update
+	update()
+	b.Activated:Connect(function()
+		if Destroyed or not G.Boot.ready then return end
+		if os.clock()<deadline then
+			deadline=0
+			token+=1
+			destroyAll()
+			return
+		end
+		token+=1
+		local id=token
+		deadline=os.clock()+3
+		update()
+		toast(tr("Toque de novo para encerrar o Silly Hub","Tap again to exit Silly Hub"),C.Warn)
+		G.delay(3.05,function()
+			if not Destroyed and id==token and b.Parent then deadline=0 update() end
+		end)
+	end)
+	function side.cancelExit()
+		if deadline>0 then token+=1 deadline=0 update() end
 	end
 end)
 
@@ -9638,7 +9672,6 @@ Ext.run(function()
 			move(ui.label, {TextTransparency=compact and 1 or 0}, EASE.Quart, compact and DIR.Out or DIR.In)
 		end
 		side.arrow.Text = compact and "»" or "«"
-		side.footerLayout.HorizontalAlignment = compact and Enum.HorizontalAlignment.Center or Enum.HorizontalAlignment.Left
 		local slide = move(G.Sidebar, {Size=UDim2.new(0,width,1,0)})
 		local function finish()
 			side.moving = false
@@ -9688,13 +9721,11 @@ for i, tab in ipairs(TABS) do
 	})
 
 	if tab.id == "home" then
-		local edition = make("Frame", {
-			Name = "EditionBadge", AnchorPoint = Vector2.new(1,0.5),
-			Position = UDim2.new(1,-20,0,G.SUBBAR_TOP + G.SUBBAR_H/2), Size = UDim2.fromOffset(132,30),
-			BackgroundColor3 = C.Surface2:Lerp(C.Gold,0.10), BorderSizePixel = 0, Parent = page,
-		}, {corner("full"), stroke(C.Stroke:Lerp(C.Gold,0.45),1,0.28)})
-		text({Text = "Premium · v" .. VERSION, Font = F.Semi, TextSize = 13, TextColor3 = C.Gold:Lerp(C.Text,0.46),
-			TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1,1), Parent = edition})
+		local minimize=make("TextButton",{Name="MinimizeHub",Text="−",TextSize=25,Font=F.Bold,
+			AutoButtonColor=false,TextColor3=C.Text,BackgroundColor3=C.Surface2,BorderSizePixel=0,
+			AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(1,-16,0,G.SUBBAR_TOP+G.SUBBAR_H/2),
+			Size=UDim2.fromOffset(46,44),ZIndex=6,Parent=page},{corner(11)})
+		minimize.Activated:Connect(function() if setOpen then setOpen(false) end end)
 		local bodyY = Env.touch and 84 or 82
 		local body = make("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, bodyY),
@@ -9985,12 +10016,13 @@ end
 
 G.HomeNav = Ext.subBar({
 	items = {
-		{ name = "Home", glyph = "home", pic = PIC.home, topNavIndex = 0, accent = TABS[G.TI.home].accent },
-		{ name = "Players", glyph = "players", pic = PIC.players, topNavIndex = 1, accent = TABS[G.TI.players].accent },
+		{ name = Prefs.lang=="en" and "Home" or "Início", glyph = "home", pic = PIC.home, topNavIndex = 0, accent = TABS[G.TI.home].accent },
+		{ name = Prefs.lang=="en" and "Players" or "Jogadores", glyph = "players", pic = PIC.players, topNavIndex = 1, accent = TABS[G.TI.players].accent },
 		{ name = "Temas", glyph = "brush", pic = PIC.themes, topNavIndex = 2, accent = TABS[G.TI.themes].accent },
 		{ name = "Configurações", glyph = "gear", pic = PIC.config, topNavIndex = 3, accent = TABS[G.TI.config].accent },
 	},
 	position = UDim2.fromOffset(14, G.SUBBAR_TOP),
+	equalWidth = 170,
 	visible = false,
 	onChange = function(k)
 		local targets = { G.TI.home, G.TI.players, G.TI.themes, G.TI.config }
@@ -10212,6 +10244,7 @@ function G.mountPage(i)
             Ext.shotSection,Ext.shotModeSeg,Ext.shotHoldStepper,Ext.shotHideStepper=nil,nil,nil,nil
             Ext.rebuildGallery,Ext.cancelStudioComparison=nil,nil
 			Ext.leaveStudio,Ext.openStudioPrint=nil,nil
+			Ext.openStudioTime=nil
         end
 		if Ext.OnShow then Ext.OnShow[i] = nil end
         if Ext.TabEnter then Ext.TabEnter[i]=nil end
@@ -14081,223 +14114,330 @@ function Ext.ensureGameName()
 end
 
 G.onFirstVisit("home", function()
-	local tab = TABS[G.TI.home]
-	local body = G.Bodies[G.TI.home]
-	local A = tab.accent
-	local premium = false
-	pcall(function() premium = LocalPlayer.MembershipType == Enum.MembershipType.Premium end)
-
-	for _, child in ipairs(body:GetChildren()) do
+	local body=G.Bodies[G.TI.home]
+	local U,px=UDim2.new,UDim2.fromOffset
+	local center=Enum.TextXAlignment.Center
+	local mid=Vector2.new(.5,.5)
+	local accent=Prefs.theme=="classic" and C.Coral or C.Pink
+	local function tr(pt,en) return Prefs.lang=="en" and en or pt end
+	local function box(p,n,pos,sz,c,r)
+		return make("Frame",{Name=n,Position=pos,Size=sz,BackgroundColor3=c or C.Surface,
+			BackgroundTransparency=c and 0 or 1,BorderSizePixel=0,Parent=p},r and {corner(r)} or nil)
+	end
+	local function label(p,n,s,pos,sz,fs,font,color,align)
+		return Ext.fitCaption(text({Name=n,Text=s,Position=pos,Size=sz,TextSize=fs,Font=font or F.Semi,
+			TextColor3=color or C.Text,TextXAlignment=align or Enum.TextXAlignment.Left,
+			TextWrapped=false,TextTruncate=Enum.TextTruncate.AtEnd,Parent=p}),math.min(12,fs))
+	end
+	local function button(p,n,pos,sz,c,fn)
+		local b=make("TextButton",{Name=n,Position=pos,Size=sz,Text="",AutoButtonColor=false,
+			BackgroundColor3=c or C.Surface,BackgroundTransparency=c and 0 or 1,BorderSizePixel=0,Parent=p},{corner(11)})
+		b.Activated:Connect(fn)
+		if c and not Env.touch then
+			b.MouseEnter:Connect(function() tween(b,.12,{BackgroundColor3=c:Lerp(accent,.11)}) end)
+			b.MouseLeave:Connect(function() tween(b,.15,{BackgroundColor3=c}) end)
+		end
+		return b
+	end
+	local function icon(p,id,x,y,size,c,alt)
+		local slot=box(p,"Icon",U(x[1],x[2],y[1],y[2]),px(size,size))
+		slot.AnchorPoint=mid
+		local art
+		if type(id)=="number" then art=Ext.studioGlyph(slot,id,size,c)
+		else art=Ext.icon(slot,id,size,c) end
+		if not art then label(slot,"Fallback",alt or "•",px(0,0),U(1,0,1,0),size*.77,F.Bold,c,center) end
+		return slot
+	end
+	local half={.5,0}
+	for _,child in ipairs(body:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
 	end
-	body.ScrollBarThickness = Env.touch and 4 or 0
-	body.ScrollBarImageColor3 = C.Sub
-	body.ScrollingEnabled = true
-	body.AutomaticCanvasSize = Enum.AutomaticSize.None
-	local dashboard = make("Frame", {
-		Position = UDim2.fromOffset(18, 6), BackgroundTransparency = 1, Parent = body,
-	})
-	local left = make("Frame", { BackgroundTransparency = 1, Parent = dashboard },
-		{ list(Enum.FillDirection.Vertical, 10) })
-	local right = make("Frame", { BackgroundTransparency = 1, Parent = dashboard },
-		{ list(Enum.FillDirection.Vertical, 10) })
-	local zoom = make("UIScale", { Parent = dashboard })
-	local function layoutDashboard()
-		local stacked = Env.touch and G.WIN_H >= 880
-		local split = Env.touch and 0.62 or 0.66
-		local height = stacked and 876 or 466
-		local factor = stacked and 1.5 or 1
-		zoom.Scale = factor
-		dashboard.Size = UDim2.new(1/factor, -36/factor, 0, height)
-		left.Size = UDim2.new(stacked and 1 or split, stacked and 0 or -5, 0, 394)
-		right.Position = stacked and UDim2.fromOffset(0,410) or UDim2.new(split,5,0,0)
-		right.Size = UDim2.new(stacked and 1 or 1-split, stacked and 0 or -5, 0, 466)
-		body.CanvasSize = UDim2.fromOffset(0, height*factor+16)
-	end
-	layoutDashboard()
-	if Env.touch then track(G.Holder:GetPropertyChangedSignal("Size"):Connect(layoutDashboard)) end
-
-	local function card(parent, order, height, color)
-		local cardColor = color or C.Surface
-		local children = { corner(17), stroke(C.Stroke, 1, 0.12) }
-		if color == nil then
-			children[#children + 1] = make("UIGradient", {
-				Rotation = 90,
-				Color = ColorSequence.new(cardColor:Lerp(C.Peach, 0.065), cardColor:Lerp(C.Bg, 0.12)),
-				Transparency = NumberSequence.new(0.04, 0.28),
-			})
+	body.ScrollBarThickness=0
+	body.AutomaticCanvasSize=Enum.AutomaticSize.None
+	body.CanvasSize=U(0,0,0,0)
+	body.ScrollingEnabled=false
+	local root=box(body,"Dashboard",px(15,6),U(1,-30,1,-22))
+	local hero=box(root,"Profile",px(0,0),U(1,0,.43,0),C.Surface,14)
+	stroke(C.Stroke,1,.3).Parent=hero
+	local banner=box(hero,"Banner",px(0,0),U(1,0,1,-46),C.Surface,14)
+	make("UIGradient",{Color=ColorSequence.new(C.Surface,C.Surface2:Lerp(accent,.26)),Parent=banner})
+	local scenery=Ext.iconId("hud_twilight_v1")
+	local view
+	if scenery then
+		view=make("ImageLabel",{Name="Landscape",Image=scenery,BackgroundTransparency=1,Size=U(1,0,1,0),
+			ScaleType=Enum.ScaleType.Stretch,ImageRectOffset=Vector2.new(0,280),ImageRectSize=Vector2.new(680,160),
+			Parent=banner},{corner(14),make("UIGradient",{Transparency=NumberSequence.new({
+				NSK(0,1),NSK(.21,.99),NSK(.41,.77),NSK(.61,.05),NSK(.77,.02),NSK(1,.57)})})})
+		local function fit()
+			local s=view.AbsoluteSize
+			if s.X<1 or s.Y<1 then return end
+			local h=math.clamp(math.round(680*s.Y/s.X),48,595)
+			view.ImageRectOffset=Vector2.new(0,354-math.round(.42*h))
+			view.ImageRectSize=Vector2.new(680,h)
 		end
-		local f = make("Frame", {
-			LayoutOrder = order,
-			Size = UDim2.new(1, 0, 0, height),
-			BackgroundColor3 = cardColor,
-			BorderSizePixel = 0,
-			Parent = parent,
-		}, children)
-		return f
+		view:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
 	end
-	local function smallLabel(parent, str, x, y, w, color)
-		return Ext.fitCaption(text({ Text = str, Font = F.Bold, TextSize = 11, TextColor3 = color or C.Dim, Position = UDim2.fromOffset(x, y), Size = w and UDim2.new(0,w,0,16) or UDim2.new(1,-x-8,0,16), Parent = parent }),10)
+	local mascot=Ext.iconId("mascot")
+	local mascotUI
+	if mascot then
+		mascotUI=make("ImageLabel",{Name="HomeMascot",Image=mascot,BackgroundTransparency=1,ScaleType=Enum.ScaleType.Fit,
+			AnchorPoint=Vector2.new(1,.5),Position=U(1,-14,.5,0),Size=U(.185,0,.86,0),Parent=banner})
+	else icon(banner,"sparkle",{.9,0},half,54,C.Peach,"✦") end
+	local avatarBase=box(banner,"AvatarBase",U(0,24,.5,0),px(132,132),C.Pink,"full")
+	avatarBase.AnchorPoint=Vector2.new(0,.5)
+	stroke(C.White,2,.15).Parent=avatarBase
+	make("UIGradient",{Color=ColorSequence.new(C.Peach,C.Pink),Rotation=55,Parent=avatarBase})
+	local avatarFallback=icon(avatarBase,"users",half,half,45,C.Surface,"?")
+	local avatar=make("ImageLabel",{Name="Avatar",Size=U(1,0,1,0),Image="",BackgroundTransparency=1,
+		Visible=false,Parent=avatarBase},{corner("full")})
+	avatar:GetPropertyChangedSignal("Image"):Connect(function() avatarFallback.Visible=avatar.Image=="" end)
+	local online=box(avatarBase,"Online",U(.85,0,.85,0),px(19,19),C.Good,"full")
+	online.AnchorPoint=mid
+	stroke(C.Surface,3,0).Parent=online
+	local identity=box(banner,"Identity",U(0,180,.5,0),U(.62,-180,0,120))
+	identity.AnchorPoint=Vector2.new(0,.5)
+	local name=label(identity,"DisplayName","",px(0,0),U(1,0,.44,0),42,F.Heavy)
+	local user=label(identity,"Username","",U(0,1,.44,0),U(1,-1,.23,0),19,F.Semi,C.Sub:Lerp(C.Text,.37))
+	icon(identity,"perf_gamepad",{0,12},{.855,0},23,C.Text,"◆")
+	local title=label(identity,"Experience","",U(0,32,.71,0),U(1,-32,.29,0),17,F.Bold)
+	local stats=box(hero,"Stats",U(0,0,1,-46),U(1,0,0,46))
+	box(stats,"Divider",px(0,0),U(1,0,0,1),C.Stroke).BackgroundTransparency=.35
+	local function metric(i,x,w,glyph,alt)
+		local cell=box(stats,"Metric"..i,U(x,0,0,0),U(w,0,1,0))
+		if i>1 then box(cell,"Rule",U(0,0,.25,0),U(0,1,.5,0),C.Stroke).BackgroundTransparency=.4 end
+		local inner=box(cell,"Center",U(.5,0,.5,0),U(1,-12,1,-6))
+		inner.AnchorPoint=mid
+		local offset=i==2 and -79 or -47
+		icon(inner,glyph,{.5,offset+10},half,20,C.Sub,alt)
+		return label(inner,"Value","—",U(.5,offset+28,.5,-16),px(i==2 and 144 or 86,32),16,F.Bold)
 	end
-	local function statusLine(parent, y, label, initial, accent)
-		local dot = make("Frame", { Position = UDim2.fromOffset(14, y + 4), Size = UDim2.fromOffset(7, 7), BackgroundColor3 = accent or C.Good, BorderSizePixel = 0, Parent = parent }, { corner("full") })
-		Ext.fitCaption(text({ Text = label, Font = F.Semi, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(29, y), Size = UDim2.new(1, -145, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent }),10)
-		local value = Ext.fitCaption(text({ Text = initial or "—", Font = F.Bold, TextSize = 12, TextColor3 = accent or C.Good, TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -13, 0, y), Size = UDim2.fromOffset(88, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = parent }),10)
-		return value, dot
+	local duration=metric(1,0,.22,3,"◷")
+	local occupancy=metric(2,.22,.32,2,"●")
+	local fps=metric(3,.54,.23,0,"≈")
+	local ping=metric(4,.77,.23,1,"▴")
+	local heading=box(root,"ShortcutHeader",U(0,0,.43,0),U(1,0,.116,0))
+	local headingText=label(heading,"Title",tr("Atalhos","Shortcuts"),px(3,0),U(1,-244,1,0),23,F.Heavy)
+	local tiles=box(root,"Shortcuts",U(0,0,.546,0),U(1,0,.196,0))
+	local sessionHeader=box(root,"SessionHeader",U(0,0,.742,0),U(1,0,.11,0))
+	local sub=label(sessionHeader,"Title",tr("Sua sessão","Your session"),px(3,0),U(1,-8,1,0),23,F.Heavy)
+	local sessions=box(root,"Session",U(0,0,.852,0),U(1,0,.148,0),C.Surface,12)
+	stroke(C.Stroke,1,.4).Parent=sessions
+	local function route(key)
+		local page=G.TI[key]
+		if page then selectTab(page,false) end
 	end
-
-	local welcome = card(left, 1, 128, C.Surface:Lerp(A, 0.10))
-	make("UIGradient", { Rotation = 0, Color = ColorSequence.new(C.Surface:Lerp(A, 0.38), C.Surface:Lerp(C.Peach, 0.13)), Transparency = NumberSequence.new(0.025, 0.24), Parent = welcome })
-	make("Frame", { Position = UDim2.fromOffset(0, 20), Size = UDim2.fromOffset(4, 88), BackgroundColor3 = A, BorderSizePixel = 0, Parent = welcome }, { corner("full") })
-	local mascotId = Ext.iconId("mascot")
-	if mascotId then
-		make("ImageLabel", {
-			Name = "HomeMascot", AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(94, 112),
-			BackgroundTransparency = 1, Image = mascotId, ScaleType = Enum.ScaleType.Fit,
-			ZIndex = welcome.ZIndex + 2, Parent = welcome,
-		})
-	else
-
-		local emblem = make("Frame", { Position = UDim2.fromOffset(18, 18), Size = UDim2.fromOffset(76, 76), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = welcome }, { corner(22), stroke(C.Pink, 1.5, 0.15) })
-		local markTile = brandTile(emblem, 56, 10, 31)
-		markTile.AnchorPoint = Vector2.new(0.5, 0.5)
-		markTile.Position = UDim2.fromScale(0.5, 0.5)
+	local function sessionItem(i,caption,pic,color,key)
+		local b=button(sessions,key,U((i-1)/3,0,0,0),U(1/3,0,1,0),nil,function() route(key) end)
+		if i>1 then box(b,"Divider",U(0,0,.22,0),U(0,1,.56,0),C.Stroke) end
+		icon(b,pic,{0,35},half,30,color,"◆")
+		label(b,"Label",caption,U(0,63,.5,-24),U(1,-100,0,21),14,F.Semi,C.Sub)
+		label(b,"Arrow","›",U(1,-33,0,0),U(0,24,1,0),26,F.Semi,C.Sub,center)
+		return label(b,"Value","",U(0,63,.5,-2),U(1,-100,0,27),19,F.Bold)
 	end
-	text({ Text = "BEM-VINDO AO", Font = F.Bold, TextSize = 11, TextColor3 = A, Position = UDim2.fromOffset(132, 18), Size = UDim2.new(1, -148, 0, 14), Parent = welcome })
-	text({ Text = "Silly Hub!", Font = F.Heavy, TextSize = 21, Position = UDim2.fromOffset(132, 38), Size = UDim2.new(1, -148, 0, 30), TextTruncate = Enum.TextTruncate.AtEnd, Parent = welcome })
-	Ext.fitCaption(text({ Text = "Otimize seu jogo, acompanhe o desempenho e ajuste tudo em poucos toques.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, Position = UDim2.fromOffset(134, 72), Size = UDim2.new(1, -150, 0, 40), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Parent = welcome }),10)
-
-	local metrics = make("Frame", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 106), BackgroundTransparency = 1, Parent = left }, {
-		make("UIGridLayout", { CellSize = UDim2.new(1 / 3, -8, 1, 0), CellPadding = UDim2.fromOffset(10, 0), SortOrder = Enum.SortOrder.LayoutOrder })
-	})
-	local function metric(order, label, iconName, accent)
-		local f = make("Frame", { LayoutOrder = order, BackgroundColor3 = C.Surface, BorderSizePixel = 0, Parent = metrics }, {
-			corner(15), stroke(C.Stroke, 1, 0.12),
-			make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.Surface:Lerp(accent, 0.09), C.Surface:Lerp(C.Bg, 0.10)), Transparency = NumberSequence.new(0.04, 0.24) }),
-		})
-		local iconTile = make("Frame", { Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = C.Surface2:Lerp(accent, 0.12), BorderSizePixel = 0, Parent = f }, { corner(8) })
-		local icon = Ext.icon(iconTile, iconName, 15, accent)
-		if not icon then
-			local _, fg = Ext.drawIcon(iconTile, iconName == "pulse" and "pulse" or (iconName == "wifi" and "wifi" or "spark"), 15)
-			for _, p in ipairs(fg) do p.BackgroundColor3 = accent end
+	local current=sessionItem(1,tr("Perfil","Profile"),"layers",C.Peach,"presets")
+	local protected=sessionItem(2,tr("Proteção","Protection"),"shieldcheck",C.Good,"protect")
+	local optim=sessionItem(3,tr("Otimizações","Optimizations"),"sliders",C.Pink,"tweaks")
+	local defaults={"friends","copy","hud","clock"}
+	local order={"friends","copy","hud","clock","server","profiles","players","visual","network","themes","fab","config"}
+	local catalog={
+		friends={tr("Amigos","Friends"),"users",C.Good,"●"},
+		copy={tr("Copiar link","Copy link"),"perf_link",C.Peach,"↗"},
+		hud={"HUD",6,C.Pink,"▣"},clock={tr("Horário","Time"),20,C.Gold,"☀"},
+		server={tr("Servidor","Server"),"server",C.Peach,"▤"},
+		profiles={tr("Perfis","Profiles"),"bookmark",C.Pink,"◆"},
+		players={tr("Jogadores","Players"),"players",C.Good,"●"},
+		visual={tr("Visual","Visuals"),"eye",C.Pink,"◉"},
+		network={tr("Rede","Network"),"wifi",C.Good,"≋"},
+		themes={tr("Temas","Themes"),"brush",C.Peach,"✦"},
+		fab={tr("Botão flutuante","Floating button"),"sparkle",C.Gold,"✦"},
+		config={tr("Configurações","Settings"),"gear",C.Pink,"⚙"}
+	}
+	local function validate(source)
+		local result={}
+		for i=1,4 do
+			local k=source[i]
+			if not catalog[k] or table.find(result,k) then return table.clone(defaults) end
+			result[i]=k
 		end
-		smallLabel(f, label, 48, 17, nil, C.Sub)
-		local val = text({ Text = "—", Font = F.Heavy, TextSize = 24, Position = UDim2.fromOffset(14, 47), Size = UDim2.new(1, -26, 0, 27), TextTruncate = Enum.TextTruncate.AtEnd, Parent = f })
-		local sub = Ext.fitCaption(text({ Text = "Aguardando leitura", Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(14, 78), Size = UDim2.new(1, -26, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = f }),10)
-		return val, sub
+		return result
 	end
-	local fpsValue, fpsSub = metric(1, "FPS ATUAL", "pulse", C.Salmon)
-	local pingValue, pingSub = metric(2, "PING MÉDIO", "wifi", C.Peach)
-	local stabilityValue, stabilitySub = metric(3, "ESTABILIDADE", "shieldcheck", C.Gold)
-
-	local shortcuts = card(left, 3, 140)
-	smallLabel(shortcuts, "ATALHOS DE RECURSOS", 16, 13, 210, A)
-	Ext.fitCaption(text({ Text = "Acesso direto a ferramentas que ficam dentro de outras categorias.", Font = F.Reg, TextSize = 12, TextColor3 = C.Dim, Position = UDim2.fromOffset(16, 31), Size = UDim2.new(1, -32, 0, 24), Parent = shortcuts }),10)
-	local quickGrid = make("Frame", { Position = UDim2.fromOffset(14, 62), Size = UDim2.new(1, -28, 0, 64), BackgroundTransparency = 1, Parent = shortcuts }, {
-		make("UIGridLayout", { CellSize = UDim2.new(0.25, -7, 1, 0), CellPadding = UDim2.fromOffset(9, 0), SortOrder = Enum.SortOrder.LayoutOrder })
-	})
-	local function quickButton(order, label, iconId, glyph, accent, target)
-		local quickBase = C.Surface2:Lerp(accent, 0.14)
-		local b = make("TextButton", { LayoutOrder = order, Text = "", AutoButtonColor = false, BackgroundColor3 = quickBase, BorderSizePixel = 0, Parent = quickGrid }, { corner(12), stroke(C.Stroke:Lerp(accent, 0.18), 1, 0.20) })
-		local ic = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, Parent = b })
-		local image = Ext.icon(ic, iconId, 22, accent)
-		if not image then
-			local _, fg = Ext.drawIcon(ic, glyph, 18)
-			for _, p in ipairs(fg) do p.BackgroundColor3 = accent end
-		end
-		Ext.fitCaption(text({ Text = label, Font = F.Bold, TextSize = 11, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.new(0, 3, 1, -18), Size = UDim2.new(1, -6, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = b }),10)
-		local sc = make("UIScale", { Parent = b })
-		b.MouseEnter:Connect(function() tween(b, 0.14, { BackgroundColor3 = C.Surface2:Lerp(accent, 0.22) }) end)
-		b.MouseLeave:Connect(function() tween(b, 0.18, { BackgroundColor3 = quickBase }); tween(sc, 0.18, { Scale = 1 }) end)
-		b.InputBegan:Connect(function(input) if isPress(input) then tween(sc, 0.1, { Scale = 0.96 }, EASE.Quad) end end)
-		b.InputEnded:Connect(function(input) if isPress(input) then tween(sc, 0.32, { Scale = 1 }, EASE.Back) end end)
-		b.Activated:Connect(function() selectTab(target, false) end)
-	end
-	quickButton(1, "HUD", PIC.hud, "panel", C.Pink, G.TI.hud)
-	quickButton(2, "Farm", PIC.farm, "battery", C.Gold, G.TI.farm)
-	quickButton(3, "Amigos", PIC.friends, "people", C.Peach, G.TI.friends)
-	quickButton(4, "Botão flutuante", PIC.fab, "spark", C.Terra, G.TI.fab)
-
-	local profile = card(right, 1, 176)
-	smallLabel(profile, "PERFIL ATUAL", 14, 13, 140, A)
-	local avatarRing = make("Frame", { Position = UDim2.fromOffset(14, 42), Size = UDim2.fromOffset(62, 62), BackgroundColor3 = C.Surface2, BorderSizePixel = 0, Parent = profile }, { corner("full"), stroke(C.Salmon, 2, 0.12) })
-	local avatar = make("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -6, 1, -6), BackgroundColor3 = C.Surface, BorderSizePixel = 0, Image = "", Parent = avatarRing }, { corner("full") })
-	local profileName = text({ Text = LocalPlayer.DisplayName, Font = F.Bold, TextSize = 12, Position = UDim2.fromOffset(88, 42), Size = UDim2.new(1, -100, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	local profileUser = text({ Text = "@" .. LocalPlayer.Name, Font = F.Reg, TextSize = 11, TextColor3 = C.Dim, Position = UDim2.fromOffset(88, 62), Size = UDim2.new(1, -100, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	text({ Text = premium and "Roblox Premium" or "Conta Roblox", Font = F.Semi, TextSize = 11, TextColor3 = premium and C.Gold or C.Sub, Position = UDim2.fromOffset(88, 83), Size = UDim2.new(1, -100, 0, 13), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	local accountAgeText = text({ Text = "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias", Font = F.Semi, TextSize = 11, TextColor3 = C.Sub, Position = UDim2.fromOffset(88, 101), Size = UDim2.new(1, -100, 0, 15), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile })
-	local manageProfile = Button(profile, { text = "Gerenciar perfis", style = "tinted", accent = A, size = UDim2.new(1, -26, 0, 34), position = UDim2.fromOffset(13, 132), textSize = 11, radius = 12 })
-	manageProfile.Activated:Connect(function() selectTab(G.TI.profiles, false) end)
-	Ext.skinThumbnail(LocalPlayer, avatar, Enum.ThumbnailSize.Size100x100)
-
-	local system = card(right, 2, 170)
-	smallLabel(system, "STATUS DO SISTEMA", 14, 13, 144, C.Peach)
-	local closeConfirmUntil = 0
-	local exitButton = Button(system, { text = "Encerrar", style = "danger", accent = C.Warn, size = UDim2.fromOffset(Env.touch and 94 or 80, Env.touch and 34 or 26), anchor = Vector2.new(1, 0), position = UDim2.new(1, -12, 0, Env.touch and 4 or 8), textSize = 10, radius = 8 })
-	exitButton.Activated:Connect(function()
-		if os.clock() <= closeConfirmUntil then
-			if destroyAll then destroyAll() end
-			return
-		end
-		closeConfirmUntil = os.clock() + 3
-		exitButton.SetStyle("danger", "Confirmar?", C.Warn)
-		toast("Toque novamente para encerrar o Silly Hub", C.Warn)
-		G.delay(3.1, function()
-			if exitButton and exitButton.inst and exitButton.inst.Parent and os.clock() > closeConfirmUntil then
-				exitButton.SetStyle("danger", "Encerrar", C.Warn)
+	Ext.homeShortcuts=validate(Ext.homeShortcuts)
+	local draft,selected,render
+	local rows,choices={},{}
+	local function run(key)
+		if key=="copy" then
+			if not Env.setclipboard or game.JobId=="" or game.PlaceId<=0 then
+				toast(tr("Link indisponível nesta sessão","Link unavailable in this session"),C.Warn)
+				return
 			end
-		end)
-	end)
-	local presetStatus = statusLine(system, 40, "Preset", State.preset and State.preset.name or "Manual", C.Good)
-	local optionStatus = statusLine(system, 68, "Otimizações", tostring(countActive(OPTIONS)), C.Good)
-	local protectStatus = statusLine(system, 96, "Proteção", tostring(countActive(G.PROTECT_LIST)), C.Good)
-	local networkStatus = statusLine(system, 124, "Rede", tostring(countActive(G.NETWORK_OPTIONS)), C.Good)
-
-	local warning = card(right, 3, 100)
-	local warningIcon = make("Frame", { Position = UDim2.fromOffset(14, 13), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = C.Surface2:Lerp(C.Warn, 0.22), BorderSizePixel = 0, Parent = warning }, { corner(8) })
-	local warningGlyph = Ext.icon(warningIcon, "alert", 15, C.Warn)
-	if not warningGlyph then local _, fg = Ext.drawIcon(warningIcon, "spark", 15); for _, p in ipairs(fg) do p.BackgroundColor3 = C.Warn end end
-	text({ Text = "AVISOS", Font = F.Bold, TextSize = 12, TextColor3 = C.Warn, Position = UDim2.fromOffset(48, 17), Size = UDim2.new(1, -58, 0, 14), Parent = warning })
-	local warningText = Ext.fitCaption(text({ Text = "Nenhuma limitação detectada nesta sessão.", Font = F.Reg, TextSize = 12, TextColor3 = C.Sub, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(14, 51), Size = UDim2.new(1, -28, 0, 42), Parent = warning }),10)
-
-	local function averagePing()
-		local base = Ext.pingBase
-		local sum = (base and base.sum or 0) + (Ext.sessionPingSum or 0)
-		local n = (base and base.n or 0) + (Ext.sessionPingN or 0)
-		return n > 0 and sum / n or nil
+			local link="https://www.roblox.com/games/start?placeId="..game.PlaceId.."&gameInstanceId="..game.JobId
+			local ok,result=pcall(Env.setclipboard,link)
+			if ok and result~=false then toast(tr("Link do servidor copiado","Server link copied"),C.Good)
+			else toast(tr("Não foi possível copiar o link","Could not copy link"),C.Warn) end
+		elseif key=="clock" then
+			route("visual")
+			if Ext.openStudioTime then Ext.openStudioTime() end
+		else route(key) end
 	end
-	fpsValue.TextColor3, pingValue.TextColor3, stabilityValue.TextColor3 = C.Pink, C.Pink, C.Pink
-	fpsSub.Text = "Quadros por segundo"
-	warningText.Text = Env.canSave and "Nenhuma limitação de compatibilidade detectada." or "Salvamento local de perfis indisponível neste ambiente."
-	local function refreshHome()
-		local fps = math.floor((G.fpsValue or 0) + 0.5)
-		local ping = getPing()
-		local avg = averagePing()
-		local state, stateColor, jitter = Ext.stability()
-		Ext.setVisualProp(fpsValue, "Text", tostring(fps) .. " FPS")
-		Ext.setVisualProp(pingValue, "Text", avg and (tostring(math.floor(avg + 0.5)) .. " ms") or (ping and (tostring(math.floor(ping + 0.5)) .. " ms") or "—"))
-		Ext.setVisualProp(pingSub, "Text", avg and "Média da sessão" or "Aguardando amostras")
-		Ext.setVisualProp(stabilityValue, "Text", state)
-		Ext.setVisualProp(stabilityValue, "TextSize", #state > 9 and 15 or 18)
-		Ext.setVisualProp(stabilitySub, "Text", jitter and jitter > 0 and ("Oscilação " .. math.floor(jitter + 0.5) .. " ms") or "Variação do ping")
-		local activeCount = countActive(OPTIONS)
-		Ext.setVisualProp(presetStatus, "Text", State.preset and State.preset.name or (activeCount > 0 and "Personalizado" or "Padrão"))
-		Ext.setVisualProp(optionStatus, "Text", tostring(activeCount))
-		Ext.setVisualProp(protectStatus, "Text", tostring(countActive(G.PROTECT_LIST)))
-		Ext.setVisualProp(networkStatus, "Text", tostring(countActive(G.NETWORK_OPTIONS)))
-		if Ext.streamer then
-			Ext.setVisualProp(profileName, "Text", "Jogador")
-			Ext.setVisualProp(profileUser, "Text", "@••••••")
-			Ext.setVisualProp(accountAgeText, "Text", "Conta protegida")
-		else
-			Ext.setVisualProp(profileName, "Text", LocalPlayer.DisplayName)
-			Ext.setVisualProp(profileUser, "Text", "@" .. LocalPlayer.Name)
-			Ext.setVisualProp(accountAgeText, "Text", "Conta com " .. fmtNum(LocalPlayer.AccountAge) .. " dias")
+	for i=1,4 do
+		local row={}
+		rows[i]=row
+		local b=button(tiles,"Shortcut"..i,U((i-1)/4,(i-1)*3,0,0),U(.25,-9,1,0),C.Surface,function()
+			if draft then selected=i render() else run(Ext.homeShortcuts[i]) end
+		end)
+		row.b=b
+		row.edge=stroke(C.Stroke,1,.28)
+		row.edge.Parent=b
+		row.label=label(b,"Label","",U(0,6,.59,0),U(1,-12,.34,0),17,F.Bold,C.Text,center)
+	end
+	local editor=box(root,"Picker",U(0,0,.823,0),U(1,0,.177,0))
+	local cancel=button(heading,"Cancel",U(1,-212,.5,-20),px(100,40),nil,function()
+		draft=nil render()
+	end)
+	label(cancel,"Caption",tr("Cancelar","Cancel"),px(0,0),U(1,0,1,0),16,F.Semi,C.Sub,center)
+	local edit=button(heading,"Edit",U(1,-108,.5,-20),px(108,40),nil,function()
+		if draft then
+			Ext.homeShortcuts=draft
+			draft=nil
+			if scheduleSave then scheduleSave() end
+			if not Env.canSave then toast(tr("Atalhos salvos só nesta sessão","Shortcuts saved for this session only"),C.Warn) end
+		else selected=1 draft=table.clone(Ext.homeShortcuts) end
+		render()
+	end)
+	local editGlyph=icon(edit,"sliders",{0,23},half,19,accent,"≡")
+	local editText=label(edit,"Label","",px(38,0),U(1,-38,1,0),16,F.Bold,accent,center)
+	local function ensurePicker()
+		if choices[1] then return end
+		for i=1,8 do
+			local col,r=(i-1)%4,math.floor((i-1)/4)
+			local item={}
+			choices[i]=item
+			local b=button(editor,"Choice"..i,U(col*.25,col*3,r*.5,r*3),U(.25,-9,.5,-3),C.Surface2,function()
+				if not draft then return end
+				draft[selected]=item.key
+				render()
+			end)
+			item.label=label(b,"Title","",px(6,0),U(1,-12,1,0),15,F.Bold,C.Text,center)
 		end
 	end
-	G.TabTick[G.TI.home] = refreshHome
-	G.addRefresh("home", refreshHome)
+	render=function()
+		local editing=draft~=nil
+		sessions.Visible=not editing
+		editor.Visible=editing
+		cancel.Visible=editing
+		editText.Text=editing and tr("Salvar","Save") or tr("Editar","Edit")
+		editGlyph.Visible=not editing
+		headingText.Text=editing and tr("Selecione o atalho a trocar","Select a shortcut to replace") or tr("Atalhos","Shortcuts")
+		sub.Text=editing and tr("Substituir por","Replace with") or tr("Sua sessão","Your session")
+		sessionHeader.Size=U(1,0,editing and .081 or .11,0)
+		local keys=draft or Ext.homeShortcuts
+		for i,row in ipairs(rows) do
+			local key=keys[i]
+			local item=catalog[key]
+			if key~=row.key then
+				if row.pic then row.pic:Destroy() end
+				row.pic=icon(row.b,item[2],half,{.5,-12},Env.touch and 30 or 34,item[3],item[4])
+				row.label.Text=item[1]
+				row.key=key
+			end
+			local on=editing and i==selected
+			row.edge.Color=on and accent or C.Stroke
+			row.edge.Thickness=on and 2 or 1
+			row.edge.Transparency=on and 0 or .28
+		end
+		if editing then
+			ensurePicker()
+			local j=0
+			for _,key in ipairs(order) do
+				if not table.find(keys,key) then
+					j+=1
+					choices[j].key=key
+					choices[j].label.Text=catalog[key][1]
+				end
+			end
+		end
+	end
+	function Ext.leaveHome()
+		if draft then draft=nil render() end
+	end
+	function Ext.resetHome()
+		Ext.homeShortcuts=table.clone(defaults)
+		draft=nil render()
+	end
+	render()
+	local zoom=make("UIScale",{Parent=root})
+	local function layout()
+		local h=G.WIN_H-(Env.touch and 84 or 82)-22
+		local scale=math.clamp(h/580,1,1.28)
+		zoom.Scale=scale
+		root.Size=U(1/scale,-30/scale,0,h/scale)
+		local compact=h<490
+		local d=compact and 94 or 130
+		local pad=compact and 17 or 24
+		local start=pad+d+22
+		avatarBase.Size=px(d,d)
+		avatarBase.Position=U(0,pad,.5,0)
+		identity.Position=U(0,start,.5,0)
+		identity.Size=U(h>680 and .66 or .61,-start,0,compact and 100 or 124)
+		local bar=compact and 40 or 48
+		banner.Size=U(1,0,1,-bar)
+		stats.Position=U(0,0,1,-bar)
+		stats.Size=U(1,0,0,bar)
+	end
+	layout()
+	if Env.touch then track(G.Holder:GetPropertyChangedSignal("Size"):Connect(layout)) end
+	local privacy
+	local function syncPrivacy()
+		local hide=Ext.streamer==true
+		if hide==privacy then return end
+		privacy=hide
+		avatar.Visible=not hide
+		online.Visible=not hide
+		if hide then
+			avatar.Image=""
+			avatarFallback.Visible=true
+			name.Text=tr("Jogador","Player")
+			user.Text=tr("Modo streamer","Streamer mode")
+		else
+			name.Text=LocalPlayer.DisplayName
+			user.Text="@"..LocalPlayer.Name
+			Ext.skinThumbnail(LocalPlayer,avatar,Enum.ThumbnailSize.Size180x180,function()
+				return not Ext.streamer and avatar.Parent~=nil
+			end)
+		end
+	end
+	Ext.syncHomePrivacy=syncPrivacy
+	local prevHour
+	local function update()
+		syncPrivacy()
+		local function write(t,v) if t.Text~=v then t.Text=v end end
+		write(title,Ext.gameName~="" and Ext.gameName or T("Este jogo"))
+		local mins=math.max(0,math.floor((os.clock()-Ext.sessionStart)/60))
+		write(duration,mins>=60 and string.format("%dh %02d",math.floor(mins/60),mins%60) or mins.." min")
+		local limit=Players.MaxPlayers
+		write(occupancy,#Players:GetPlayers()..(limit>0 and "/"..limit or "")..tr(" jogadores"," players"))
+		local ms=getPing()
+		write(fps,(G.fpsValue and G.fpsValue>0 and math.round(G.fpsValue) or "—").." FPS")
+		write(ping,(ms and math.round(ms) or "—").." ms")
+		local n=countActive(OPTIONS)
+		local p=countActive(G.PROTECT_LIST)
+		write(current,State.preset and T(State.preset.name) or (n>0 and tr("Personalizado","Custom") or tr("Padrão","Default")))
+		local function total(v) return v..tr(v==1 and " ativa" or " ativas"," active") end
+		write(protected,total(p))
+		write(optim,total(n))
+		if view then
+			local hour=math.floor(Lighting.ClockTime*6)/6
+			if hour~=prevHour then
+				prevHour=hour
+				local daylight=math.clamp((math.cos((hour-12)*math.pi/12)+.25)*.84,0,1)
+				view.ImageColor3=rgb(127,143,215):Lerp(C.White,daylight):Lerp(accent,.09)
+			end
+		end
+	end
+	G.TabTick[G.TI.home]=update
+	G.addRefresh("home",update)
+	update()
 end)
 
 G.onFirstVisit("themes", function()
@@ -18227,6 +18367,7 @@ G.onFirstVisit("visual", function()
 		elseif current=="collection" then updateSelection() end
 	end
 	Ext.openStudioPrint=function() show("print") end
+	Ext.openStudioTime=function() show("home") end
 	Ext.leaveStudio=function()
 		cancelTime()
 		finishDial()
@@ -23293,6 +23434,7 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		profiles = Ext.Profiles,
 		gallery = Ext.Gallery,
 		studioFavorites = table.clone(Ext.studioFavorites),
+		homeShortcuts = table.clone(Ext.homeShortcuts),
 		aimPreview = Ext.aimPreview or (G.SaveData and G.SaveData.aimPreview),
 		movementValues = table.clone(Ext.mv),
         powerWaypoints = {place=game.PlaceId,items=Ext.waypoints},
@@ -23874,6 +24016,7 @@ setOpen = function(v,fromFab)
 	if G.finishMM2ModeTransition then G.finishMM2ModeTransition() end
 	local reversing = G.Boot.intro ~= nil
 	G.isOpen = v
+	if not v and G.Side.cancelExit then G.Side.cancelExit() end
 	if fromFab then FabUI.pulse(v) end
 	if Ext.refreshUiCatalogs then Ext.refreshUiCatalogs() end
 	if v then
@@ -24674,6 +24817,7 @@ G.onFirstVisit("system", function()
 		table.clear(Ext.Games)
 		table.clear(Ext.Gallery)
 		table.clear(Ext.studioFavorites)
+		if Ext.resetHome then Ext.resetHome() else table.clear(Ext.homeShortcuts) end
 		G.motionPreference=nil; table.clear(G.skinPreferences)
 		local defaults = {
 			remember = true, openOnStart = true, reduceMotion = false, sidebarCollapsed = false, keybind = "RightShift",
@@ -24922,6 +25066,7 @@ Ext.run(function()
 		if G.lastAnimatedPage ~= page then
 			local prev = G.lastAnimatedPage
 			G.lastAnimatedPage = page
+			if prev==G.TI.home and Ext.leaveHome then Ext.leaveHome() end
 			if prev == G.TI.farm and G.TabTick[prev] then G.TabTick[prev]() end
 			if prev == G.TI.protect and G.paintProtection then G.paintProtection() end
 			if prev==G.TI.hud and Ext.cancelHudOpacity then Ext.cancelHudOpacity() end
