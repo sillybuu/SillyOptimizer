@@ -4783,7 +4783,7 @@ Ext.run(function()
 	local function weatherOptions()
 		local function tr(pt,en) return Prefs.lang=="en" and en or pt end
 		local ground,actors,lines={},{},{}
-		local tickConn,renderConn,carrier,blocked,params
+		local tickConn,carrier,blocked,params
 		local rainWait,shineWait,maskWait=0,0,0
 		local random=Random.new()
 		local vec=Vector3.new
@@ -4817,6 +4817,43 @@ Ext.run(function()
 			params.RespectCanCollide=true
 			return params
 		end
+		-- CharacterMesh can replace a rectangular R6 limb at render time. Use the original body surface.
+		local function avatarBase(p,rec)
+			local saved=G.Saved and G.Saved.reflectance and G.Saved.reflectance[p]
+			if saved and saved.Reflectance~=nil then
+				-- Performance may have taken a snapshot while the wet finish was active.
+				if rec and same(saved.Reflectance,rec.last) then saved.Reflectance=rec.base end
+				return saved.Reflectance, true
+			end
+			return p.Reflectance, false
+		end
+		local function releaseAvatar(p,rec)
+			local _,managed=avatarBase(p,rec)
+			if same(p.Reflectance,rec.last) then
+				p.Reflectance=managed and Active.reflectance and 0 or rec.base
+			end
+		end
+		local function clearActors(keep)
+			for p,rec in pairs(actors) do
+				if not keep or not keep[p] then
+					pcall(releaseAvatar,p,rec)
+					actors[p]=nil
+				end
+			end
+		end
+		local function avatarFinish(p,amount)
+			local rec=actors[p]
+			local base,managed=avatarBase(p,rec)
+			if not rec then
+				rec={base=base,last=p.Reflectance}
+				actors[p]=rec
+			elseif managed or not same(p.Reflectance,rec.last) then
+				rec.base=base
+			end
+			local goal=rec.base+(1-rec.base)*(.62*amount)
+			if not same(p.Reflectance,goal) then p.Reflectance=goal end
+			rec.last=p.Reflectance
+		end
 		local function clear(set,keep)
 			for p,q in pairs(set) do
 				if not keep or not keep[p] then
@@ -4832,10 +4869,9 @@ Ext.run(function()
 		end
 		local function stop()
 			if tickConn then tickConn:Disconnect() tickConn=nil end
-			if renderConn then renderConn:Disconnect() renderConn=nil end
 			stopRain()
 			clear(ground)
-			clear(actors)
+			clearActors()
 			params=nil
 		end
 		-- Short camera-facing drops in world space. The two endpoints stay vertically aligned.
@@ -4946,37 +4982,6 @@ Ext.run(function()
 			end end
 			clear(ground,keep)
 		end
-		local function shell(p)
-			local q
-			if p:IsA("MeshPart") then
-				if not p.Archivable or p:FindFirstChildOfClass("Bone") then return end
-				q=p:Clone()
-				if not q then return end
-				q:ClearAllChildren()
-				q.TextureID=""
-			elseif p:IsA("Part") then
-				q=Instance.new("Part")
-				q.Shape=p.Shape
-				local head=p:FindFirstChildOfClass("SpecialMesh")
-				if head and head.Archivable then
-					local m=head:Clone()
-					m:ClearAllChildren()
-					m.TextureId=""
-					m.Parent=q
-				end
-			else return end
-			q.LocalTransparencyModifier=0
-			return fx(q,"SillyWetAvatar")
-		end
-		local function follow()
-			for p,q in pairs(actors) do
-				if p.Parent and p:IsDescendantOf(Workspace) and p.Transparency<.98 then
-					q.CFrame=p.CFrame
-					q.LocalTransparencyModifier=p.LocalTransparencyModifier
-					if not q.Parent then q.Parent=Workspace end
-				else q.LocalTransparencyModifier=1 end
-			end
-		end
 		local function wetActors(eye,amount)
 			local near,keep={},{}
 			for _,pl in ipairs(Players:GetPlayers()) do
@@ -4993,29 +4998,18 @@ Ext.run(function()
 				for _,p in ipairs(near[i].c:GetChildren()) do
 					if count>=16 then break end
 					if p:IsA("BasePart") and p.Name~="HumanoidRootPart" and p.Transparency<.92 and not p:GetAttribute("SillyFx") then
-						local q=actors[p]
-						if not q then
-							local ok,v=pcall(shell,p)
-							if ok and v then q=v actors[p]=q end
-						end
-						if q then
-							count+=1
-							keep[p]=true
-							q.Size=p.Size*1.009
-							q.Color=p.Color:Lerp(rgb(77,108,148),.38)
-							q.Reflectance=.04+.33*amount
-							q.Transparency=1-(.085+.39*amount)*(1-p.Transparency)
-						end
+						count+=1
+						keep[p]=true
+						pcall(avatarFinish,p,amount)
 					end
 				end
 			end
-			clear(actors,keep)
-			follow()
+			clearActors(keep)
 		end
 		local function update(dt)
 			if Destroyed then stop() return end
 			local cam=Workspace.CurrentCamera
-			if not cam then stopRain() clear(actors) clear(ground) return end
+			if not cam then stopRain() clearActors() clear(ground) return end
 			rainWait-=dt shineWait-=dt maskWait-=dt
 			local rain=level("studio_rain")
 			if rain>0 then rainStep(dt,cam,rain) elseif carrier then stopRain() end
@@ -5024,11 +5018,10 @@ Ext.run(function()
 			local eye=cam.CFrame.Position
 			local floor,skin=level("studio_floor_gloss"),level("studio_avatar_gloss")
 			if floor>0 then wetGround(eye,floor) else clear(ground) end
-			if skin>0 then wetActors(eye,skin) else clear(actors) end
+			if skin>0 then wetActors(eye,skin) else clearActors() end
 		end
 		local function syncWeather()
 			if Destroyed or not (Active.studio_rain or Active.studio_floor_gloss or Active.studio_avatar_gloss) then stop() return true end
-			if not Active.studio_avatar_gloss and renderConn then renderConn:Disconnect() renderConn=nil end
 			shineWait,rainWait=0,0
 			local ok,err=pcall(update,0)
 			if not ok then stop() return false,tostring(err) end
@@ -5038,7 +5031,6 @@ Ext.run(function()
 					if not success then stop() warn("[Visual] "..tostring(msg)) end
 				end)
 			end
-			if Active.studio_avatar_gloss and not renderConn then renderConn=RunService.RenderStepped:Connect(follow) end
 			return true
 		end
 		local function option(id,title,desc,default)
@@ -5056,7 +5048,7 @@ Ext.run(function()
 		end
 		option("rain",tr("Chuva","Rain"),tr("Chuva local com pausa sob coberturas.","Local rain pauses under cover."),6)
 		option("floor_gloss",tr("Reflexo no chão","Ground reflections"),tr("Camada molhada em pisos planos de blocos próximos.","Wet sky sheen on nearby flat block floors."),7)
-		option("avatar_gloss",tr("Reflexo nos personagens","Avatar reflections"),tr("Brilho do céu no corpo dos avatares próximos.","Sky sheen on nearby avatar bodies."),6)
+		option("avatar_gloss",tr("Reflexo nos personagens","Avatar reflections"),tr("Brilho na superfície do avatar. Varia com o material.","Body sheen varies by material."),6)
 		return stop
 	end
 	local stopWeather=weatherOptions()
@@ -18154,16 +18146,78 @@ G.onFirstVisit("visual", function()
 		return result
 	end
 	local allowed={};for _,opt in ipairs(LOOK) do allowed[opt.id]=opt end
+	local function studioIndex(opt,value)
+		if not opt or not opt.choices or type(value)~="number" then return nil end
+		local i=table.find(opt.choices,value)
+		if i or not opt.studioSlider or value~=value then return i end
+		-- Tolerate round-off from JSON without accepting an out-of-range slider value.
+		for j,v in ipairs(opt.choices) do
+			if math.abs(value-v)<.00001 then return j end
+		end
+	end
+	local function snapshot()
+		local cap={on={},choices={}}
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			if Active[id] then cap.on[#cap.on+1]=id end
+			if opt.choices then cap.choices[id]=assert(opt.choices[opt.choiceIndex],id) end
+		end
+		return cap
+	end
+	local function galleryCap(source)
+		local cap={on=table.clone(source.on),choices=table.clone(source.choices),fine={}}
+		-- Keep the v14 fields for thumbnails, old readers and sharing. Persist each switch with its value.
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			if id=="vis_fullbright" or id:sub(1,7)=="studio_" then
+				cap.fine[id]={enabled=table.find(source.on,id)~=nil,value=source.choices[id]}
+			end
+		end
+		return cap
+	end
 	local function cleanCap(cap)
 		if type(cap)~="table" or type(cap.on)~="table" or type(cap.choices)~="table" then return nil end
-		local result={on={},choices={}};local seen={}
-		for key in pairs(cap.on) do if type(key)~="number" or key%1~=0 or key<1 or key>#cap.on then return nil end end
-		for _,id in ipairs(cap.on) do if type(id)~="string" or not allowed[id] then return nil end;if not seen[id] then result.on[#result.on+1]=id;seen[id]=true end end
-		for id,value in pairs(cap.choices) do local opt=allowed[id];if not opt or not opt.choices or not table.find(opt.choices,value) then return nil end;result.choices[id]=value end
-		for _,k in ipairs({"vis_sky","vis_time","vis_shader"}) do
-			if seen[k] and not result.choices[k] then return nil end
+		if cap.fine~=nil and type(cap.fine)~="table" then return nil end
+		local result={on={},choices={}}
+		local selected={}
+		for key,id in pairs(cap.on) do
+			if type(key)~="number" or key%1~=0 or key<1 or key>#cap.on or not allowed[id] then return nil end
+			selected[id]=true
+		end
+		for id in pairs(cap.choices) do if not allowed[id] then return nil end end
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			local value=cap.choices[id]
+			local rec=cap.fine and cap.fine[id]
+			if rec~=nil then
+				if type(rec)~="table" or type(rec.enabled)~="boolean" or rec.value==nil then return nil end
+				selected[id]=rec.enabled
+				value=rec.value
+			end
+			if value~=nil then
+				local i=studioIndex(opt,value)
+				if not i then return nil end
+				result.choices[id]=opt.choices[i]
+			elseif selected[id] and opt.choices then return nil end
+			if selected[id] then result.on[#result.on+1]=id end
 		end
 		return result
+	end
+	local function confirmedSave(index,entry)
+		if not Env.canSave or not G.flushPreferences or not G.Boot.ready or G.Loading or G.benchmarkActive then return false end
+		G.flushPreferences()
+		local data=HttpService:JSONDecode(Env.readfile(G.SAVE_FILE))
+		local saved=data.gallery and data.gallery[index]
+		if type(saved)~="table" or saved.name~=entry.name or type(saved.cap)~="table" or type(saved.cap.fine)~="table" then return false end
+		local restored=cleanCap(saved.cap)
+		if not restored then return false end
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			if entry.cap.fine[id] and not saved.cap.fine[id] then return false end
+			if restored.choices[id]~=entry.cap.choices[id] then return false end
+			if (table.find(restored.on,id)~=nil)~=(table.find(entry.cap.on,id)~=nil) then return false end
+		end
+		return true
 	end
 	local fav=Ext.studioFavorites
 	local undo,redo={},{}
@@ -18171,15 +18225,42 @@ G.onFirstVisit("visual", function()
 	local refresh,show,openCollection,openFine
 	local current="home"
 	local busy=false
-	local function snapshot() return Ext.captureList(LOOK) end
 	local function applySnapshot(cap)
-		-- A full save has every slider. Reapply only the values that changed.
-		local changed={}
-		for id,v in pairs(cap.choices or {}) do
-			local opt=allowed[id]
-			if opt and opt.choices and opt.choices[opt.choiceIndex]~=v then changed[id]=v end
+		-- Resolve all choices first. Cached widgets can be hidden or not yet built.
+		local enabled,indices,off,wanted={},{},{},{}
+		for _,id in ipairs(cap.on) do enabled[id]=true end
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			local v=cap.choices[id]
+			if v~=nil then indices[id]=assert(studioIndex(opt,v),id) end
+			wanted[id]=enabled[id]==true and not opt.locked
+			if Active[id] and not wanted[id] then off[id]=false end
 		end
-		Ext.applyList(LOOK,{on=cap.on,choices=changed})
+		if next(off) then setOptions(off) end
+		local changed={}
+		for _,opt in ipairs(LOOK) do
+			local i=indices[opt.id]
+			if i and opt.choiceIndex~=i then
+				changed[opt.id]=true
+				opt.choiceIndex=i
+			end
+		end
+		-- Only now rebuild the effects. An individual callback cannot abort the remaining settings.
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			if opt.onChoice and (changed[id] or (Active[id] and wanted[id] and id~="vis_sky")) then
+				local ok,err=pcall(opt.onChoice,opt.choices[opt.choiceIndex])
+				if not ok then
+					local st=G.Stat[id]
+					if st then st.ok=false st.err=tostring(err) end
+				end
+			end
+		end
+		setOptions(wanted)
+		for _,opt in ipairs(LOOK) do
+			if opt.stepper and opt.stepper.Set then pcall(opt.stepper.Set,opt.choiceIndex,true) end
+		end
+		G.syncRows()
 	end
 	local function history(key)
 		local now=os.clock()
@@ -18190,15 +18271,17 @@ G.onFirstVisit("visual", function()
 		lastStamp,lastEdit=now,key
 		table.clear(redo)
 	end
-	local function check(cap)
+	local function check(cap,single)
 		local count=0
-		for _,id in ipairs(cap.on or {}) do
-			local st=G.Stat[id]
-			local opt=G.ById[id]
-			if not Active[id] or (st and (st.ok==false or (st.failed or 0)>0))
-				or (cap.choices[id]~=nil and opt and opt.choices[opt.choiceIndex]~=cap.choices[id]) then count+=1 end
+		for _,opt in ipairs(LOOK) do
+			local id=opt.id
+			if single and id~=single then continue end
+			local requested=table.find(cap.on,id)~=nil
+			local st=G.Stat[id] or {}
+			if (Active[id]==true)~=requested or (st.restoreFailed or 0)>0
+				or (requested and (st.ok==false or (st.failed or 0)>0))
+				or (cap.choices[id]~=nil and opt.choices[opt.choiceIndex]~=cap.choices[id]) then count+=1 end
 		end
-		for _,opt in ipairs(LOOK) do if (G.Stat[opt.id].restoreFailed or 0)>0 then count+=1 end end
 		if count>0 then toast(tr("Ajustes sem confirmação · ","Unconfirmed settings · ")..count,C.Warn) end
 	end
 	local function endCompare()
@@ -18301,7 +18384,7 @@ G.onFirstVisit("visual", function()
 			local v=opt.choices[index]
 			setChoice(opt,v)
 			if not Active[id] then setOptions({[id]=true}) end
-			check({on={id},choices={[id]=v}})
+			check({on={id},choices={[id]=v}},id)
 		end)
 	end
 	local function choose(opt,index)
@@ -18761,8 +18844,10 @@ G.onFirstVisit("visual", function()
 			if opt.stepper then
 				local set=opt.stepper.Set
 				opt.stepper.Set=function(index,silent)
-					if not silent and index~=opt.stepper.index then remember(opt.id) end
-					return set(index,silent)
+					local editing=not silent and index~=opt.stepper.index
+					if editing then remember(opt.id) end
+					set(index,silent)
+					if editing and not Active[opt.id] then setOptions({[opt.id]=true}) end
 				end
 			end
 		end
@@ -18776,6 +18861,7 @@ G.onFirstVisit("visual", function()
 		end)
 	end)
 	openFine=function(index)
+		cancelSky()
 		if compareCap then endCompare() end
 		fineIndex=index
 		show("fine")
@@ -18786,6 +18872,9 @@ G.onFirstVisit("visual", function()
 				for j,opt in ipairs(c.opts) do fineRow(c.page,opt,j) end
 			end
 			if c.page then c.page.Visible=i==index end
+		end
+		for _,opt in ipairs(categories[index].opts) do
+			if opt.stepper and opt.stepper.Set then pcall(opt.stepper.Set,opt.choiceIndex,true) end
 		end
 		G.syncRows()
 	end
@@ -18854,7 +18943,7 @@ G.onFirstVisit("visual", function()
 	local exchange=Ext.card(body,nextOrder(),Env.touch and 124 or 112)
 	local codeBox=make("TextBox",{PlaceholderText="Cole aqui um visual JSON",Text="",ClearTextOnFocus=false,TextSize=12,Font=F.Semi,TextColor3=C.Text,PlaceholderColor3=C.Dim,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,BorderSizePixel=0,Position=UDim2.fromOffset(10,10),Size=UDim2.new(1,-20,0,44),Parent=exchange},{corner(9),pad(8,0,8,0)})
 	Button(exchange,{text="Exportar",style="ghost",accent=A,size=UDim2.new(.5,-14,0,36),position=UDim2.fromOffset(10,64)}).Activated:Connect(function()
-		local ok,encoded=pcall(HttpService.JSONEncode,HttpService,{version=1,cap=compareCap or Ext.captureList(LOOK)})
+		local ok,encoded=pcall(HttpService.JSONEncode,HttpService,{version=1,cap=compareCap or snapshot()})
 		if not ok then toast("Falha ao exportar",C.Warn);return end
 		codeBox.Text=encoded
 		if Env.setclipboard and pcall(Env.setclipboard,encoded) then toast("Visual copiado",A) else toast("Visual exportado no campo de texto",A) end
@@ -18875,15 +18964,26 @@ G.onFirstVisit("visual", function()
 		PlaceholderColor3=C.Sub,TextSize=16,BackgroundColor3=C.Surface,BorderSizePixel=0,ClearTextOnFocus=false,
 		Position=px(1,26),Size=U(1,-173,0,56),Parent=save},{corner(9),pad(12,0,12,0)})
 	local function saveLook()
+		if current~="save" or busy then return end
+		if waitingSky then toast(tr("Aguarde o céu carregar.","Wait for the sky to load."),C.Warn) return end
 		local s=name.Text:match("^%s*(.-)%s*$")
 		if s=="" then s=tr("Meu visual ","My look ")..(#Ext.Gallery+1) end
 		local cut=utf8.offset(s,33)
 		if cut then s=s:sub(1,cut-1) end
-		table.insert(Ext.Gallery,{name=s,cap=compareCap or snapshot()})
+		local entry={name=s,cap=galleryCap(compareCap or snapshot())}
+		if not cleanCap(entry.cap) then toast(tr("Revise os ajustes antes de salvar.","Check the settings before saving."),C.Warn) return end
+		table.insert(Ext.Gallery,entry)
 		name.Text=""
-		scheduleSave()
+		local ok,saved=pcall(confirmedSave,#Ext.Gallery,entry)
+		if not ok or not saved then scheduleSave() end
 		openCollection("gallery")
-		toast(tr("Visual salvo · ","Look saved · ")..s,A)
+		if ok and saved then
+			toast(tr("Visual salvo · ","Look saved · ")..s,A)
+		elseif not Env.canSave then
+			toast(tr("Visual salvo só nesta sessão.","Look saved for this session only."),C.Warn)
+		else
+			toast(tr("Visual na galeria. Gravação não confirmada.","Look in gallery. File save unconfirmed."),C.Warn)
+		end
 	end
 	action(save,"ConfirmSave",U(1,-159,0,26),px(158,56),tr("Salvar","Save"),13,saveLook,"accent")
 	name.FocusLost:Connect(function(enter) if enter and current=="save" then saveLook() end end)
