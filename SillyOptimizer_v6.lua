@@ -4417,13 +4417,18 @@ Ext.run(function()
 		if Ext.iconIds then Ext.iconIds[name]=nil end
 	end
 	local ready={}
-	function Ext.probeSky(index,force)
+	function Ext.probeSky(index,force,valid)
 		local item=SKIES[index]
 		if not item then return 0 end
 		if ready[index] and not force then return 6 end
 		local cp=game:GetService("ContentProvider")
 		local uris,done={},{}
 		for _,key in ipairs(faceKeys) do
+				if item.pack and not item.faces[key] and task and task.wait then
+					task.wait()
+					if Destroyed or (valid and not valid()) then return 0 end
+				end
+
 			local uri=Ext.skyFace(item,key)
 			if uri then uris[#uris+1]=uri end
 		end
@@ -4509,7 +4514,7 @@ Ext.run(function()
 		if Ext.skyReady(index) then return commitSky() end
 		-- Saved profiles can load before the Visual page exists. Never block startup.
 		G.spawn(function()
-			local pass=Ext.probeSky(index)==6
+			local pass=Ext.probeSky(index,false,function() return ticket==skyRevision and Active.vis_sky and Ext.sky==index end)==6
 			if Destroyed or skyRevision~=ticket or Ext.sky~=index or not Active.vis_sky then return end
 			local ok,err=false,"Céu indisponível"
 			if pass then ok,err=commitSky() end
@@ -4607,6 +4612,7 @@ Ext.run(function()
 		return needed and props or nil
 	end
 	local function sync(group)
+		if Ext.studioBatch then Ext.studioBatch.groups[group]=true return true end
 		local cfg=groups[group]
 		local style=Active.vis_shader and SHADERS[Ext.shader] or nil
 		local base=style and style[group]
@@ -4700,6 +4706,7 @@ Ext.run(function()
 		end
 	end
 	local function shaderSync()
+		if Ext.studioBatch then Ext.studioBatch.shader=true return true end
 		local failures={}
 		for _,g in ipairs(order) do
 			local ok,err=sync(g)
@@ -4766,11 +4773,51 @@ Ext.run(function()
 	native("fog_color","ILUMINAÇÃO","Cor da neblina","Usada em jogos com neblina clássica.",lightingT,"FogColor",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
 	native("water_color","ÁGUA","Cor da água","Somente água do Terrain.",function()return Workspace.Terrain end,"WaterColor",{1,2,3,4,5,6,7},5,function(v)return toneNames[v]end,function(v)return tones[v]end)
 	native("water_alpha","ÁGUA","Transparência da água","Somente água do Terrain.",function()return Workspace.Terrain end,"WaterTransparency",range(0,1,.05),.3,pct)
+	-- Never write back from a game property callback. Track the latest game value for restore.
+	function Ext.watchStudioProperty(signal,inst,key,expected,remember)
+		local pending,closed,lastChange,lastWrite,retries=nil,false,0,-math.huge,0
+		local function settle()
+			pending=nil
+			if closed or Destroyed then return end
+			local target=expected()
+			if target==nil then return end
+			local now=os.clock()
+			if now-lastChange<.16 then
+				pending=G.delay(.2,settle)
+				return
+			end
+			local ok,cur=pcall(function() return inst[key] end)
+			if not ok or same(cur,target) then return end
+			remember(cur)
+			retries=now-lastWrite<1.5 and retries+1 or 0
+			lastWrite=now
+			pcall(function() inst[key]=target end)
+		end
+		local conn=signal:Connect(function()
+			if closed or Destroyed then return end
+			local target=expected()
+			if target==nil then return end
+			local cur=inst[key]
+			if same(cur,target) then return end
+			remember(cur)
+			lastChange=os.clock()
+			if not pending then
+				pending=G.delay(retries>=2 and lastChange-lastWrite<1.5 and 1.2 or .2,settle)
+			end
+		end)
+		return {Disconnect=function()
+			closed=true
+			conn:Disconnect()
+			if pending then G.cancel(pending) pending=nil end
+		end}
+	end
+
 	local lightingOriginal,lightingRequests,lightingWatches={},{},{}
 	local lightingWriting=false
 	local fullbrightValue=2
 	local lightingOptions={}
 	lightingSync=function()
+		if Ext.studioBatch then Ext.studioBatch.light=true return true end
 		local desired={}
 		if not Destroyed and Active.vis_shader then
 			for k,v in pairs(SHADERS[Ext.shader].light) do desired[k]=v end
@@ -4812,13 +4859,9 @@ Ext.run(function()
 					lightingOriginal[key]=nil;local conn=lightingWatches[key];if conn then conn:Disconnect();lightingWatches[key]=nil end
 				elseif not lightingWatches[key] then
 					local property=key
-					lightingWatches[key]=Lighting:GetPropertyChangedSignal(property):Connect(function()
-						local v=lightingRequests[property];if Destroyed or lightingWriting or v==nil then return end
-						local read,observed=pcall(function() return Lighting[property] end)
-						if not read or same(observed,v) then return end
-						lightingOriginal[property]=observed
-						lightingWriting=true;pcall(function() Lighting[property]=v end);lightingWriting=false
-					end)
+					lightingWatches[key]=Ext.watchStudioProperty(Lighting:GetPropertyChangedSignal(property),Lighting,property,
+						function() if not lightingWriting then return lightingRequests[property] end end,
+						function(v) lightingOriginal[property]=v end)
 				end
 			end
 		end
@@ -4863,6 +4906,7 @@ Ext.run(function()
 		local ground,actors,lines={},{},{}
 		local tickConn,carrier,blocked,params
 		local rainWait,shineWait,maskWait=0,0,0
+		local rainElapsed,lastRain=0,0
 		local random=Random.new()
 		local vec=Vector3.new
 		local function level(id)
@@ -4942,6 +4986,9 @@ Ext.run(function()
 			local origin,overlap,land
 			local cells,queue,anim,pending={},{},{},{}
 			local cursor,nextPart=1,1
+			local batch,lastScan=nil,-math.huge
+			local resultLimit=Env.touch and 128 or 256
+			local workLimit=Env.touch and 24 or 40
 			local function release(key)
 				local r=ground[key]
 				if r then
@@ -4958,6 +5005,7 @@ Ext.run(function()
 				table.clear(anim)
 				table.clear(pending)
 				cursor,nextPart=1,1
+				batch,lastScan=nil,-math.huge
 				origin=nil
 				overlap,land=nil,nil
 			end
@@ -4987,6 +5035,13 @@ Ext.run(function()
 					if copy then
 						-- A thin mesh or ramp must retain its silhouette. Never wrap it in a box.
 						if not source.Archivable then return end
+						-- Cloning a map hierarchy can stall the client before ClearAllChildren runs.
+						local children=source:GetChildren()
+						if #children>6 then return end
+						for _,child in ipairs(children) do
+							if not (child:IsA("Decal") or child:IsA("Texture") or child:IsA("SurfaceAppearance") or child:IsA("Attachment"))
+								or #child:GetChildren()>0 then return end
+						end
 						q=source:Clone()
 						if not q then return end
 						q:ClearAllChildren()
@@ -5007,8 +5062,10 @@ Ext.run(function()
 					q.Color=color:Lerp(rgb(14,29,46),soft and .35 or .65)
 					r.color=color r.material=material
 				end
-				r.gloss=(.07+.48*amount)*(soft and .56 or 1)
-				r.opacity=(.12+.5*amount)*visible*(soft and .52 or 1)
+				r.factor=soft and .56 or 1
+				r.cover=visible*(soft and .52 or 1)
+				r.gloss=(.07+.48*amount)*r.factor
+				r.opacity=(.12+.5*amount)*r.cover
 				paint(r)
 				transition(key,r,weight)
 				if not q.Parent then q.Parent=Workspace end
@@ -5107,11 +5164,26 @@ Ext.run(function()
 				table.sort(queue,function(a,b) return a.d<b.d end)
 				for key,cell in pairs(cells) do if timer-cell.seen>2 then cells[key]=nil end end
 			end
-			local function scan(eye,value)
-				amount=value
+			local function scan(eye,value,dt)
+				if amount~=value then
+					amount=value
+					for _,r in pairs(ground) do
+						r.gloss=(.07+.48*amount)*r.factor
+						r.opacity=(.12+.5*amount)*r.cover
+						paint(r)
+					end
+				end
 				local char=LocalPlayer.Character
 				local root=char and char:FindFirstChild("HumanoidRootPart")
 				local point=root and root.Position or eye
+				local distance=origin and (point-origin).Magnitude or math.huge
+				if distance<radius*.65 then
+					if batch or nextPart<=#pending then return end
+					if distance<3 and timer+dt-lastScan<.82 then return end
+				end
+				lastScan=timer+dt
+				table.clear(pending)
+				nextPart=1
 				origin=point
 				if not overlap then
 					overlap=OverlapParams.new()
@@ -5122,37 +5194,67 @@ Ext.run(function()
 					land.FilterDescendantsInstances={Workspace.Terrain}
 				end
 				overlap.FilterDescendantsInstances=mask().FilterDescendantsInstances
+				overlap.MaxParts=resultLimit
 				local found=Workspace:GetPartBoundsInBox(CFrame.new(point+vec(0,-15,0)),vec(radius*2,42,radius*2),overlap)
-				local candidates={}
-				for _,p in ipairs(found) do
-					local c=candidate(p,point)
-					if c then candidates[#candidates+1]=c end
+				-- Spatial queries are unordered. Reserve a smaller pass near the player in dense rooms.
+				local near
+				if #found>=resultLimit then
+					overlap.MaxParts=Env.touch and 32 or 64
+					near=Workspace:GetPartBoundsInBox(CFrame.new(point+vec(0,-5,0)),vec(26,16,26),overlap)
 				end
-				if #candidates>quota then table.sort(candidates,function(a,b)return a.score<b.score end) end
-				table.clear(pending)
-				nextPart=1
-				for i=1,math.min(#candidates,quota) do
-					local c=candidates[i]
-					if ground[c.p] then
-						if not pcall(coat,c) then release(c.p) end
-					else pending[#pending+1]=c end
-				end
-				table.sort(pending,function(a,b) return a.d<b.d end)
+				batch={items=near or found,rest=near and found,index=1,seen={},ranked={}}
 				planTerrain(point)
 				for key,r in pairs(ground) do
 					local p=r.source
 					if p and (not p.Anchored or not p:IsDescendantOf(Workspace) or p.Transparency>=.65 or p.LocalTransparencyModifier>=.9) then
 						release(key)
-					elseif timer-r.seen>1.25 then transition(key,r,0) end
+					end
 				end
 			end
+			local function classify()
+				local b=batch
+				if not b then return end
+				local start=os.clock()
+				for i=1,workLimit do
+					local p=b.items[b.index]
+					if not p and b.rest then
+						b.items,b.rest,b.index=b.rest,nil,1
+						p=b.items[1]
+					end
+					if not p then break end
+					b.index+=1
+					if not b.seen[p] then
+						b.seen[p]=true
+						local c=candidate(p,origin)
+						if c then b.ranked[#b.ranked+1]=c end
+					end
+					if i%8==0 and os.clock()-start>.001 then break end
+				end
+				if b.rest or b.index<=#b.items then return end
+				batch=nil
+				table.sort(b.ranked,function(a,b) return a.score<b.score end)
+				for i=1,math.min(#b.ranked,quota) do
+					local c=b.ranked[i]
+					pending[i]=c
+					if ground[c.p] then ground[c.p].seen=timer end
+				end
+				for key,r in pairs(ground) do
+					if timer-r.seen>1.25 then transition(key,r,0) end
+				end
+			end
+
 			local function advance(dt)
 				timer+=dt
+				classify()
+				local start=os.clock()
 				for i=1,(Env.touch and 5 or 9) do
 					local c=pending[nextPart]
 					if not c then break end
 					nextPart+=1
-					if c.p.Anchored and c.p:IsDescendantOf(Workspace) and not pcall(coat,c) then release(c.p) end
+					local p=c.p
+					if p.Anchored and p:IsDescendantOf(Workspace) and p.Transparency<.65 and p.LocalTransparencyModifier<.9 then
+						if not pcall(coat,c) then release(p) end
+					elseif ground[p] then release(p) end
 				end
 				for i=1,(Env.touch and 2 or 4) do
 					local cell=queue[cursor]
@@ -5189,6 +5291,7 @@ Ext.run(function()
 		local function stopRain()
 			if carrier then carrier:Destroy() end
 			carrier,blocked=nil,nil
+			rainElapsed,lastRain=0,0
 			table.clear(lines)
 		end
 		local function stop()
@@ -5252,17 +5355,26 @@ Ext.run(function()
 				end
 			end
 			local count=blocked and 0 or math.round((Env.touch and 58 or 126)*amount)
+			local budget=Env.touch and 6 or 10
 			for i=1,math.max(#lines,count) do
 				local l=lines[i]
 				if i>count then
 					if l.beam.Enabled then l.beam.Enabled=false end
 					l.y=nil
 				else
-					if not l then l=makeLine() lines[i]=l end
-					if not l.y or moved then spawnLine(l,cam,true)
-					else
-						l.y-=dt*l.speed
-						if l.y<=l.bottom then spawnLine(l,cam,false) end
+					if not l then
+						if budget<=0 then break end
+						l=makeLine() lines[i]=l
+					end
+					if l.y and not moved then l.y-=dt*l.speed end
+					if not l.y or moved or l.y<=l.bottom then
+						if budget<=0 then
+							l.y=nil
+							if l.beam.Enabled then l.beam.Enabled=false end
+							continue
+						end
+						budget-=1
+						spawnLine(l,cam,not l.y or moved)
 					end
 					local dist=math.min(l.length,l.y-l.bottom)
 					if dist>.02 then
@@ -5303,7 +5415,13 @@ Ext.run(function()
 			if not cam then stopRain() clearActors() clearGround() shineWait=0 return end
 			rainWait-=dt shineWait-=dt maskWait-=dt
 			local rain=level("studio_rain")
-			if rain>0 then rainStep(dt,cam,rain) elseif carrier then stopRain() end
+			if rain>0 then
+				rainElapsed+=dt
+				if rain~=lastRain or rainElapsed>=1/90 or not carrier or not carrier.Parent then
+					rainStep(rainElapsed,cam,rain)
+					rainElapsed,lastRain=0,rain
+				end
+			elseif carrier then stopRain() end
 			if shineWait>0 then
 				if Active.studio_floor_gloss then advanceFloor(dt) end
 				return
@@ -5311,10 +5429,11 @@ Ext.run(function()
 			shineWait=Env.touch and .5 or .32
 			local eye=cam.CFrame.Position
 			local floor,skin=level("studio_floor_gloss"),level("studio_avatar_gloss")
-			if floor>0 then wetGround(eye,floor) advanceFloor(dt) else clearGround() end
+			if floor>0 then wetGround(eye,floor,dt) advanceFloor(dt) else clearGround() end
 			if skin>0 then wetActors(eye,skin) else clearActors() end
 		end
 		local function syncWeather()
+			if Ext.studioBatch then Ext.studioBatch.weather=true return true end
 			if Destroyed or not (Active.studio_rain or Active.studio_floor_gloss or Active.studio_avatar_gloss) then stop() return true end
 			shineWait,rainWait=0,0
 			local ok,err=pcall(update,0)
@@ -5343,13 +5462,27 @@ Ext.run(function()
 		option("rain",tr("Chuva","Rain"),tr("Chuva local com pausa sob coberturas.","Local rain pauses under cover."),6)
 		option("floor_gloss",tr("Reflexo no chão","Ground reflections"),tr("Pisos próximos e grama. Brilho suave no terreno plano.","Nearby floors and grass. Softer on flat terrain."),7)
 		option("avatar_gloss",tr("Reflexo nos personagens","Avatar reflections"),tr("Brilho na superfície do avatar. Varia com o material.","Body sheen varies by material."),6)
-		return stop
+		return stop,syncWeather
 	end
-	local stopWeather=weatherOptions()
+	local stopWeather,refreshWeather=weatherOptions()
 
 	local grouped,seenCats={},{};for _,opt in ipairs(specs) do if not seenCats[opt.cat] then seenCats[opt.cat]=true;for _,item in ipairs(specs) do if item.cat==opt.cat then grouped[#grouped+1]=item end end end end
 	Ext.studioSpecs=grouped
 	Ext.studioCompose=compose
+	function Ext.flushStudio(batch)
+		local function verify(ok,why)
+			if not ok then error(tostring(why or "Visual"),0) end
+		end
+		if batch.shader then
+			verify(shaderSync())
+		else
+			for _,group in ipairs(order) do
+				if batch.groups[group] then verify(sync(group)) end
+			end
+			if batch.light then verify(lightingSync()) end
+		end
+		if batch.weather then verify(refreshWeather()) end
+	end
 	Ext.studioRelease=function()
 		stopWeather() globalOff() managePostFX(false)
 		for _,group in ipairs(order) do release(group) end
@@ -7706,6 +7839,16 @@ local function watchTarget(id, inst, props)
 			return inst:GetPropertyChangedSignal(prop)
 		end)
 		if ok then
+			if id=="vis_time" or id:sub(1,7)=="studio_" then
+				table.insert(G.Watchers[id],Ext.watchStudioProperty(sig,inst,prop,
+					function() if Active[id] then return value end end,
+					function(v)
+						local rec=G.Saved[id][inst]
+						if rec then rec[prop]=v end
+					end))
+				continue
+			end
+
 			table.insert(G.Watchers[id], sig:Connect(function()
 				if G.Guard or not Active[id] then
 					return
@@ -18555,7 +18698,7 @@ G.onFirstVisit("visual", function()
 	local refresh,show,openCollection,openFine
 	local current="home"
 	local busy=false
-	local function applySnapshot(cap)
+	local function stageSnapshot(cap,force)
 		-- Resolve all choices first. Cached widgets can be hidden or not yet built.
 		local enabled,indices,off,wanted={},{},{},{}
 		for _,id in ipairs(cap.on) do enabled[id]=true end
@@ -18578,7 +18721,8 @@ G.onFirstVisit("visual", function()
 		-- Only now rebuild the effects. An individual callback cannot abort the remaining settings.
 		for _,opt in ipairs(LOOK) do
 			local id=opt.id
-			if opt.onChoice and (changed[id] or (Active[id] and wanted[id] and id~="vis_sky")) then
+			local st=G.Stat[id]
+			if opt.onChoice and (changed[id] or (wanted[id] and Active[id] and (force or (st and (st.ok==false or (st.failed or 0)>0))))) then
 				local ok,err=pcall(opt.onChoice,opt.choices[opt.choiceIndex])
 				if not ok then
 					local st=G.Stat[id]
@@ -18588,9 +18732,23 @@ G.onFirstVisit("visual", function()
 		end
 		setOptions(wanted)
 		for _,opt in ipairs(LOOK) do
-			if opt.stepper and opt.stepper.Set then pcall(opt.stepper.Set,opt.choiceIndex,true) end
+			if (force or changed[opt.id]) and opt.stepper and opt.stepper.Set then pcall(opt.stepper.Set,opt.choiceIndex,true) end
 		end
-		G.syncRows()
+	end
+	local function applySnapshot(cap)
+		local previous=snapshot()
+		local batch={groups={}}
+		Ext.studioBatch=batch
+		local ok,why=pcall(stageSnapshot,cap)
+		Ext.studioBatch=nil
+		if ok and Ext.flushStudio then ok,why=pcall(Ext.flushStudio,batch) end
+		if not ok then
+			-- An unsupported effect must not strand unrelated groups half-applied.
+			local recovered,reason=pcall(stageSnapshot,previous,true)
+			if not recovered then warn("[Visual] "..tostring(reason)) end
+			error(why,0)
+		end
+		if Hooks and Hooks.changed then Hooks.changed() else G.syncRows() end
 	end
 	local function history(key)
 		local now=os.clock()
@@ -18656,7 +18814,7 @@ G.onFirstVisit("visual", function()
 			toast(tr("Tempo esgotado. Visual mantido.","Timed out. Look unchanged."),C.Warn)
 		end)
 		G.spawn(function()
-			local count=Ext.probeSky(index)
+			local count=Ext.probeSky(index,false,function() return ticket==request and root.Parent end)
 			if Destroyed or ticket~=request or not root.Parent then return end
 			waitingSky=nil
 			if count==6 then fn()
@@ -18690,7 +18848,7 @@ G.onFirstVisit("visual", function()
 			lastEdit=nil
 			compareCap=snapshot()
 			Ext.studioCompareCap=compareCap
-			Ext.applyList(LOOK,{on={},choices={}})
+			applySnapshot({on={},choices={}})
 		end)
 	end
 	Ext.cancelStudioComparison=function()
@@ -25991,7 +26149,7 @@ Hooks.changed = function()
 	if Destroyed then
 		return
 	end
-	if G.Boot.deferRefresh then return end
+	if Ext.studioBatch or G.Boot.deferRefresh then return end
 	G.syncRows()
 	refreshBadges()
 	G.refreshPage()
