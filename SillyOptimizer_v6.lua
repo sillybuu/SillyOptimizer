@@ -4200,27 +4200,27 @@ Ext.run(function()
 		{ name = "Padrão do Roblox", faces = ids("rbxasset://textures/sky/sky512_bk.tex", "rbxasset://textures/sky/sky512_dn.tex",
 			"rbxasset://textures/sky/sky512_ft.tex", "rbxasset://textures/sky/sky512_lf.tex",
 			"rbxasset://textures/sky/sky512_rt.tex", "rbxasset://textures/sky/sky512_up.tex") },
-		-- Poly Haven / HDRI Haven, cubemap IDs by pnlmon, SkiesImages.luau
-		-- https://gist.github.com/pnlmon/46fd0dc461f5fcd32a16df940844e6cb
+		-- Poly Haven: only edited sky-only assets (*_puresky). Preserve slot IDs for saved looks.
+		-- Cubemap IDs by pnlmon: https://gist.github.com/pnlmon/46fd0dc461f5fcd32a16df940844e6cb
 		{ name="Pôr do sol", faces=ids(126019217903679,126485599969667,121702102063514,83501256794719,126022763961149,89330237687033), noBodies=true }, -- qwantani_sunset_puresky
-		{ name="Praia isolada", faces=ids(70528411320848,115610987812156,109817703131500,71786541094571,86918214460151,115067728000271), noBodies=true }, -- secluded_beach
-		{ name="Céu limpo", faces=ids(76907159441186,79362551639851,101964480263489,133200071068111,97804405139952,106652485008638), noBodies=true }, -- hausdorf_clear_sky
+		{ name="Sol entre nuvens", faces=ids(99953115806877,71218156536458,116850198989292,129177025500894,72104032855282,139145994824978), noBodies=true }, -- kloofendal_38d_partly_cloudy_puresky
+		{ name="Céu limpo", faces=ids(121841162930007,133551178726005,93065226353325,131625399093331,124044884362247,97384291462386), noBodies=true }, -- kloofendal_43d_clear_puresky
 		{ name="Noite estrelada", faces=ids(81475499788447,70447530701582,127241999452134,121494405589428,117029583247539,100758305400117), noBodies=true }, -- qwantani_night_puresky
-		{ name="Luar", faces=ids(70389162630477,113173675884529,77835381045779,111618563863850,74847614185603,116272859347480), noBodies=true }, -- rogland_moonlit_night
-		{ name="Alpes", faces=ids(75014003895969,75496534802130,72825877231120,102346654115204,95299584715256,135406187543586), noBodies=true }, -- alps_field
-		{ name="Cidade à noite", faces=ids(71332293086504,121001451569997,100456002990209,81133363336546,137395822584179,125510963977148), noBodies=true }, -- modern_buildings_night
+		{ name="Luar", faces=ids(94550964255625,121244157655357,77802082759625,89048821940338,120218082795389,118897206591946), noBodies=true }, -- qwantani_moon_noon_puresky
+		{ name="Sol a pino", faces=ids(133120223959712,125713093477100,134390201925236,86337493377134,80403551923546,70690300670633), noBodies=true }, -- qwantani_noon_puresky
+		{ name="Hora azul", faces=ids(72402114618808,94443326971107,72631819338050,77570807921532,102616763827428,77743144357405), noBodies=true }, -- qwantani_dusk_1_puresky
 		{ name="Crepúsculo", faces=ids(128773376589304,139729345804474,121212169389262,96533849692595,107634226848446,122079442435978), noBodies=true }, -- qwantani_dusk_2_puresky
-		{ name="Lago Radków", faces=ids(102268882735266,74602426211675,86572429539029,83281112818134,137319395888098,70454097202377), noBodies=true }, -- radkow_lake
-		{ name="Céu em chamas", faces=ids(91111645967740,140283494434186,73124607337917,94167142968412,122044579598598,122172735262908), noBodies=true }, -- the_sky_is_on_fire
-		{ name="Nublado", faces=ids(73279499846956,90067201766167,96315042271289,112230220832653,134207327571675,116095058741455), noBodies=true }, -- fouriesburg_mountain_cloudy
-		{ name="Nuvens altas", faces=ids(125548006007595,107616786013964,124395566476611,75783336774209,103132648923998,107576670898008), noBodies=true }, -- furry_clouds
-		{ name="Alvorada rosa", faces=ids(122636513049906,76635261659511,89483161139338,101991816761867,87906049392002,116379079297340), noBodies=true }, -- pink_sunrise
-		{ name="Lagoa noturna", faces=ids(88965715061980,79219751411184,80472768701887,102980218148582,84811874786468,123597188598554), noBodies=true }, -- blue_lagoon_night
-		{ name="Encosta nevada", faces=ids(97103234425235,111626786150883,99642024459865,99755887761693,129886893022679,79324243281970), noBodies=true }, -- snowy_hillside
-		{ name="Tempestade", faces=ids(97916084809498,126305764559070,131800397986354,126887966956806,102139451651731,121810983731413), noBodies=true }, -- approaching_storm
-		{ name="Pinheiros na névoa", faces=ids(133762552912826,107268624888536,85133895952115,71853222103549,120265412299573,98896763909053), noBodies=true }, -- misty_pines
-		{ name="Ouro de Belfast", faces=ids(118953518402828,136500623511721,110466941423336,125178368292947,124071785024779,115120284690039), noBodies=true }, -- belfast_sunset_puresky
-		{ name="Lago congelado", faces=ids(92926055577900,128942652313078,75997873557940,84601968058104,129936576501645,106009620922839), noBodies=true }, -- frozen_lake
+		{ name="Azul da manhã", faces=ids(81209711568467,87293600993668,70674410927034,97550085846363,105140969856706,108999038763015), noBodies=true }, -- qwantani_mid_morning_puresky
+		{ name="Luz dourada", faces=ids(134593783312162,78570917224185,92071779720784,137092654873236,92309567720943,115729530705689), noBodies=true }, -- rosendal_park_sunset_puresky
+		{ name="Nublado", faces=ids(72895720145102,115461067958342,139991468415579,87757564896924,92104263449591,86820830189781), noBodies=true }, -- kloofendal_overcast_puresky
+		{ name="Nuvens altas", faces=ids(89217450920043,92337145868410,72584746291199,78356804802562,131227290129517,81148747738891), noBodies=true }, -- kloofendal_48d_partly_cloudy_puresky
+		{ name="Nascer do sol", faces=ids(133262615074304,90996687708120,83902205929228,87591292142764,115677730879533,117825417287584), noBodies=true }, -- qwantani_sunrise_puresky
+		{ name="Nascer da lua", faces=ids(131862519078216,81925531200870,139195420347571,87297583685696,99419356368680,101099286221813), noBodies=true }, -- qwantani_moonrise_puresky
+		{ name="Azul com névoa", faces=ids(120067821350726,124888857492195,131438047440291,140469139539750,81727658522866,94284365789546), noBodies=true }, -- pizzo_pernice_puresky
+		{ name="Céu encoberto", faces=ids(81272919181294,103312501734608,98490096707286,96358237963939,120497007410003,105349792925337), noBodies=true }, -- overcast_soil_puresky
+		{ name="Névoa da manhã", faces=ids(120038807597137,131284518456812,71424711903774,83904081678606,114271276942746,125358003677885), noBodies=true }, -- kloofendal_misty_morning_puresky
+		{ name="Poente violeta", faces=ids(118953518402828,136500623511721,110466941423336,125178368292947,124071785024779,115120284690039), noBodies=true }, -- belfast_sunset_puresky
+		{ name="Nuvens ao poente", faces=ids(94168704490428,76654955104250,118465994995376,113847972802405,83045927323967,82574182204749), noBodies=true }, -- wasteland_clouds_puresky
 	}
 	local SHADERS = {
 		{ name = "Suave", swatch = { C.Apricot, C.Peach } },
@@ -17925,17 +17925,17 @@ G.onFirstVisit("visual", function()
 	-- The first five time choices are legacy slots; the others start at 00:00 on slot 6.
 	local function at(h,m) return 6+h*60+m end
 	look(tr("Sol de verão","Summer sun"),at(17,32),2,1,-.1,2,.60,.45)
-	look(tr("Noite neon","Neon night"),at(21,20),8,4,.1,1.5,.55,.35)
-	look(tr("Costa tropical","Tropical coast"),at(14,25),3,2,-.1,2.25,.7,.45)
+	look(tr("Noite neon","Neon night"),at(21,20),5,4,.1,1.5,.55,.35)
+	look(tr("Tarde luminosa","Bright afternoon"),at(14,25),3,2,-.1,2.25,.7,.45)
 	look(tr("Dia limpo","Clear daylight"),at(11,15),4,6,0,2,.7,.45)
 	look(tr("Cinema","Cinema"),at(17,42),19,3,-.1,2.25,.65,.5)
-	look(tr("Lago cristalino","Crystal lake"),at(10,20),10,19,0,2,.7,.4)
+	look(tr("Manhã cristalina","Clear morning"),at(10,20),10,19,0,2,.7,.4)
 	look(tr("Hora dourada","Golden hour"),at(17,27),11,11,-.1,2,.65,.6)
 	look(tr("Luar azul","Blue moon"),at(22,10),6,10,.2,1.75,.55,.65)
-	look(tr("Alpes","Alps"),at(13,10),7,14,-.1,2,.8,.55)
+	look(tr("Sol do meio-dia","Midday sun"),at(13,10),7,14,-.1,2,.8,.55)
 	look(tr("Antes da chuva","Before the rain"),at(15,45),17,12,.1,1.75,.7,.8)
 	look(tr("Aurora rosa","Pink dawn"),at(6,25),14,8,0,2,.55,.65)
-	look(tr("Inverno","Winter"),at(10,45),16,7,-.2,1.75,.75,.7)
+	look(tr("Bruma fria","Cool mist"),at(8,45),18,7,-.2,1.75,.75,.7)
 	look(tr("Luz suave","Soft daylight"),at(13,0),12,20,.1,1.75,.6,.8)
 	local builtinCaps={}
 	for _,entry in ipairs(BUILTIN) do builtinCaps[entry.cap]=true end
