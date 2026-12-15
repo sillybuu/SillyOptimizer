@@ -326,6 +326,35 @@ if G.SaveData and type(G.SaveData.prefs) == "table" then
 end
 
 Prefs.remember = true
+-- Remember choices, never runtime switches. A late-built tab must not lose its settings
+-- when a different page writes the first preference file of the session.
+G.choicePrefs={}
+do
+	local data=G.SaveData or {}
+	local function merge(t)
+		if type(t)~="table" then return end
+		for id,v in pairs(t) do
+			local kind=type(v)
+			if type(id)=="string" and #id<=100 and (kind=="boolean" or (kind=="string" and #v<=512)
+				or (kind=="number" and math.abs(v)<math.huge)) then G.choicePrefs[id]=v end
+		end
+	end
+	for _,k in ipairs({"visual","protect","network"}) do
+		if type(data[k])=="table" then merge(data[k].choices) end
+	end
+	merge(data.choices)
+	local ui=type(data.tabPrefs)=="table" and data.tabPrefs or {}
+	G.tabPrefs={
+		friends=G.preferenceIndex(ui.friends,3,1),
+		tweaks=G.preferenceIndex(ui.tweaks,3,1),
+		server=ui.server=="empty" and "empty" or "ping",
+		fabSide=ui.fabSide=="left" and "left" or "right",
+		fabHeight=type(ui.fabHeight)=="number" and ui.fabHeight>=0 and ui.fabHeight<=1 and ui.fabHeight or .5,
+		outfit=G.preferenceIndex(ui.outfit,3,1),
+		universal=G.preferenceIndex(ui.universal,12,1)
+	}
+	if not G.RestartHydrate then Prefs.hudVisible=false end
+end
 
 G.motionPreference=G.SaveData and tonumber(G.SaveData.motionPreference) or nil
 G.skinPreferences=G.SaveData and type(G.SaveData.skinPreferences)=="table" and G.SaveData.skinPreferences or {}
@@ -3723,6 +3752,7 @@ local function register(opt)
 	G.Saved[opt.id] = setmetatable({}, { __mode = "k" })
 	G.Stat[opt.id] = { items = 0, failed = 0, ok = nil }
 	G.Watchers[opt.id] = {}
+	if G.choicesReady and G.restorePreference then G.restorePreference(opt) end
 	if opt.classes then
 		opt.rulesByClass = {}
 		table.insert(G.ClassOptions, opt)
@@ -4703,7 +4733,33 @@ Ext.run(function()
 		specs[#specs+1]=opt
 	end
 
-	native("shadow_soft","ILUMINAÇÃO","Suavidade das sombras","Não liga nem desliga sombras globais.",lightingT,"ShadowSoftness",range(0,1,.05),.5,pct)
+	-- Keep the existing studio_shadow_soft ID and range so saved looks stay compatible.
+	local function shadowText(pt,en) return Prefs.lang=="en" and en or pt end
+	local function shadowConflict()
+		return Active.shadows or Active.part_shadows
+	end
+	local function shadowWarning()
+		if Hooks.toast then Hooks.toast(shadowText("Desative a remoção de sombras em Desempenho.","Disable shadow removal in Performance."),C.Warn) end
+	end
+	local originalShadows
+	local function globalOn()
+		if shadowConflict() then shadowWarning() return false,"Performance" end
+		if originalShadows==nil then originalShadows=Lighting.GlobalShadows end
+		Lighting.GlobalShadows=true
+		return Lighting.GlobalShadows==true
+	end
+	local function globalOff()
+		if originalShadows~=nil then
+			if Lighting.GlobalShadows and not Active.shadows then Lighting.GlobalShadows=originalShadows end
+			originalShadows=nil
+		end
+		return true
+	end
+	specs[#specs+1]={id="studio_global_shadows",cat="SOMBRAS",title=shadowText("Sombras globais","Global shadows"),
+		desc=shadowText("Ativa a projeção do sol e da lua. Desligue para voltar ao jogo.","Enable sun and moon shadows. Disable to restore the game setting."),
+		custom={on=globalOn,off=globalOff}}
+	native("shadow_soft","SOMBRAS",shadowText("Suavidade das sombras","Shadow softness"),shadowText("Bordas mais suaves à direita. Depende da qualidade gráfica.","Softer edges to the right. Depends on graphics quality."),lightingT,"ShadowSoftness",range(0,1,.05),.5,pct)
+	native("sun_latitude","SOMBRAS",shadowText("Inclinação da luz","Sun path"),shadowText("Latitude em graus. Muda a direção do sol e da lua.","Latitude in degrees. Changes sun and moon direction."),lightingT,"GeographicLatitude",range(-70,70,1),20,function(v)return v.."°"end)
 	native("diffuse","ILUMINAÇÃO","Luz ambiental difusa","Intensidade da iluminação indireta.",lightingT,"EnvironmentDiffuseScale",range(0,1,.05),.5,pct)
 	native("light_top","ILUMINAÇÃO","Cor da luz superior","Tonalidade da iluminação superior.",lightingT,"ColorShift_Top",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
 	native("light_bottom","ILUMINAÇÃO","Cor da luz inferior","Tonalidade da iluminação inferior.",lightingT,"ColorShift_Bottom",{1,2,3,4,5,6,7},1,function(v)return toneNames[v]end,function(v)return tones[v]end)
@@ -4726,6 +4782,15 @@ Ext.run(function()
 		if not Destroyed then
 			for _,opt in ipairs(lightingOptions) do
 				if Active[opt.id] then local v=opt.choices[opt.choiceIndex];desired[opt.key]=opt.convert and opt.convert(v) or v end
+			end
+		end
+		-- Compute fill from the original light or the active grade, never the previous darkened result.
+		if not Destroyed and Active.studio_shadow_depth then
+			local depth=G.ById.studio_shadow_depth
+			local amount=depth.choices[depth.choiceIndex]
+			for _,k in ipairs({"Ambient","OutdoorAmbient"}) do
+				local base=desired[k] or lightingOriginal[k] or Lighting[k]
+				desired[k]=base:Lerp(rgb(0,0,0),amount*(k=="Ambient" and .76 or .46))
 			end
 		end
 		local keys={};for k in pairs(desired) do keys[k]=true end;for k in pairs(lightingOriginal) do keys[k]=true end
@@ -4772,6 +4837,19 @@ Ext.run(function()
 		end
 		if not convert then opt.studioSlider={min=choices[1],max=choices[#choices],step=choices[2]-choices[1]} end
 		lightingOptions[#lightingOptions+1]=opt;specs[#specs+1]=opt
+	end
+	do
+		local depth={id="studio_shadow_depth",cat="SOMBRAS",title=shadowText("Profundidade das sombras","Shadow depth"),
+			desc=shadowText("Reduz a luz ambiente, inclusive em interiores.","Reduces ambient fill, including indoors."),
+			choices=range(0,1,.05),choiceIndex=8,fmt=pct,studioSlider={min=0,max=1,step=.05},
+			custom={on=lightingSync,off=lightingSync}}
+		depth.onChoice=function()
+			if Active[depth.id] then
+				local st=G.Stat[depth.id]
+				st.ok,st.err=lightingSync()
+			end
+		end
+		specs[#specs+1]=depth
 	end
 	lightParam("global_brightness","Brilho global","Brightness",range(0,10,.25),2)
 	lightParam("exposure","Exposição","ExposureCompensation",range(-3,3,.1),0)
@@ -4854,14 +4932,260 @@ Ext.run(function()
 			if not same(p.Reflectance,goal) then p.Reflectance=goal end
 			rec.last=p.Reflectance
 		end
-		local function clear(set,keep)
-			for p,q in pairs(set) do
-				if not keep or not keep[p] then
-					q:Destroy()
-					set[p]=nil
+		-- Local, non-colliding finishes. Surfaces are retained by identity, never by sample index.
+		local function floorEffects()
+			local radius=Env.touch and 56 or 88
+			local quota=Env.touch and 68 or 144
+			local step=12
+			local limit=Env.touch and 34 or 52
+			local timer,amount=0,0
+			local origin,overlap,land
+			local cells,queue,anim,pending={},{},{},{}
+			local cursor,nextPart=1,1
+			local function release(key)
+				local r=ground[key]
+				if r then
+					ground[key]=nil
+					anim[key]=nil
+					r.part:Destroy()
 				end
 			end
+			local function clearAll()
+				if not origin then return end
+				for key in pairs(ground) do release(key) end
+				table.clear(cells)
+				table.clear(queue)
+				table.clear(anim)
+				table.clear(pending)
+				cursor,nextPart=1,1
+				origin=nil
+				overlap,land=nil,nil
+			end
+			local function paint(r)
+				local gloss,opacity=r.gloss*r.alpha,r.opacity*r.alpha
+				if r.paintedGloss~=gloss then r.part.Reflectance=gloss r.paintedGloss=gloss end
+				if r.paintedOpacity~=opacity then r.part.Transparency=1-opacity r.paintedOpacity=opacity end
+			end
+			local function transition(key,r,target)
+				r.goal=target
+				if math.abs(r.alpha-target)<.004 then
+					r.alpha=target
+					anim[key]=nil
+					if target==0 then release(key) else paint(r) end
+				else anim[key]=r end
+			end
+			local function strength(distance,range)
+				local t=math.clamp((range-distance)/(range*.38),0,1)
+				return t*t*(3-2*t)
+			end
+			local function finish(key,source,cf,size,color,material,visible,weight,copy)
+				local r=ground[key]
+				if r and (not r.part.Parent or r.copy~=copy) then release(key) r=nil end
+				if not r then
+					if weight<=0 then return end
+					local q
+					if copy then
+						-- A thin mesh or ramp must retain its silhouette. Never wrap it in a box.
+						if not source.Archivable then return end
+						q=source:Clone()
+						if not q then return end
+						q:ClearAllChildren()
+						if q:IsA("MeshPart") then q.TextureID="" end
+						q.LocalTransparencyModifier=0
+					else q=Instance.new("Part") end
+					fx(q,"SillyWetFloor")
+					r={part=q,source=source,copy=copy,alpha=0}
+					ground[key]=r
+				end
+				r.seen=timer
+				local q=r.part
+				if r.size~=size then q.Size=size r.size=size end
+				if r.pose~=cf then q.CFrame=cf r.pose=cf end
+				local grass=material==Enum.Material.Grass or material==Enum.Material.LeafyGrass
+				local soft=grass or material==Enum.Material.Ground or material==Enum.Material.Sand
+				if r.color~=color or r.material~=material then
+					q.Color=color:Lerp(rgb(14,29,46),soft and .35 or .65)
+					r.color=color r.material=material
+				end
+				r.gloss=(.07+.48*amount)*(soft and .56 or 1)
+				r.opacity=(.12+.5*amount)*visible*(soft and .52 or 1)
+				paint(r)
+				transition(key,r,weight)
+				if not q.Parent then q.Parent=Workspace end
+			end
+			local function candidate(p,point)
+				if p==Workspace.Terrain or not p:IsA("BasePart") or not p.Anchored or p.Transparency>=.65
+					or p.LocalTransparencyModifier>=.9 or p:GetAttribute("SillyFx") or p:FindFirstChildOfClass("SpecialMesh") then return end
+				local block=p:IsA("Part") and p.Shape==Enum.PartType.Block
+				if not block and not (p:IsA("MeshPart") or p:IsA("UnionOperation") or p:IsA("WedgePart")
+					or (p:IsA("Part") and (p.Shape==Enum.PartType.Wedge or p.Shape==Enum.PartType.Cylinder))) then return end
+				local cf,sz=p.CFrame,p.Size
+				local n=cf:VectorToObjectSpace(vec(0,1,0))
+				local ax,ay,az=math.abs(n.X)>.93,math.abs(n.Y)>.93,math.abs(n.Z)>.93
+				if not (ax or ay or az) then return end
+				local thick=ax and sz.X or ay and sz.Y or sz.Z
+				local a,b=ax and sz.Y or sz.X,az and sz.Y or sz.Z
+				-- Reject walls, narrow poles and upright props. Thin paving strips are allowed.
+				if math.min(a,b)<.35 or math.max(a,b)<1.4 or thick>math.max(2,math.min(a,b)*1.4) then return end
+				if not block and thick>math.max(1,math.min(a,b)*.42) then return end
+				local here=cf:PointToObjectSpace(point)
+				local half=sz*.5
+				local x=math.clamp(here.X,-half.X,half.X)
+				local y=math.clamp(here.Y,-half.Y,half.Y)
+				local z=math.clamp(here.Z,-half.Z,half.Z)
+				local nx,ny,nz=ax and math.sign(n.X) or 0,ay and math.sign(n.Y) or 0,az and math.sign(n.Z) or 0
+				local top=cf:PointToWorldSpace(vec(ax and nx*half.X or x,ay and ny*half.Y or y,az and nz*half.Z or z))
+				local dy=point.Y-top.Y
+				if dy<-.65 or dy>35 then return end
+				local d=(point-top).Magnitude
+				if d>=radius then return end
+				local grass=p.Material==Enum.Material.Grass or p.Material==Enum.Material.LeafyGrass
+				local lift=grass and .014 or .026
+				local size,pose=sz,cf+vec(0,lift,0)
+				if block then
+					size=vec(ax and .02 or sz.X,ay and .02 or sz.Y,az and .02 or sz.Z)
+					local offset=thick*.5+lift-.01
+					pose=cf*CFrame.new(nx*offset,ny*offset,nz*offset)
+				end
+				return {p=p,d=d,score=d-(ground[p] and 5 or 0),cf=pose,size=size,copy=not block}
+			end
+			local function coat(c)
+				local p=c.p
+				finish(p,p,c.cf,c.size,p.Color,p.Material,(1-p.Transparency)*(1-p.LocalTransparencyModifier),strength(c.d,radius),c.copy)
+			end
+			-- Native Terrain has no per-face Part. Sample a world-locked grid, checking corners
+			-- against the same plane to avoid spanning water, sharp ridges and cliffs.
+			local function sample(cell)
+				local x,z=cell.x,cell.z
+				local down=vec(0,-42,0)
+				local at=vec(x,origin.Y+6,z)
+				local hit=Workspace:Raycast(at,down,land)
+				if not hit or hit.Instance~=Workspace.Terrain or hit.Material==Enum.Material.Water or hit.Normal.Y<.98 then return end
+				local n=hit.Normal
+				local y=hit.Position.Y
+				for i=-1,1,2 do for j=-1,1,2 do
+					local dx,dz=i*step*.5,j*step*.5
+					local corner=Workspace:Raycast(at+vec(dx,0,dz),down,land)
+					if not corner or corner.Instance~=Workspace.Terrain or corner.Material==Enum.Material.Water
+						or corner.Normal.Y<.97 or math.abs(corner.Position.Y-y+(dx*n.X+dz*n.Z)/n.Y)>.045 then return end
+				end end
+				local right=vec(1,-n.X/n.Y,0)
+				local back=right.Unit:Cross(n)
+				local pose=CFrame.fromMatrix(hit.Position+n*.008,right.Unit,n,back)
+				cell.size=vec(step*right.Magnitude,.02,step/back.Z)
+				cell.material=hit.Material
+				cell.color=Workspace.Terrain:GetMaterialColor(hit.Material)
+				cell.cf=pose
+			end
+			local function terrainCoat(cell)
+				if not cell.cf then return end
+				local delta=cell.cf.Position-origin
+				if delta.Y>1 or delta.Y< -35 then return end
+				local d=math.sqrt(delta.X*delta.X+delta.Z*delta.Z)
+				if d>=limit then return end
+				finish(cell.key,nil,cell.cf,cell.size,cell.color,cell.material,1,strength(d,limit),false)
+			end
+			local function planTerrain(point)
+				table.clear(queue)
+				cursor=1
+				local cx,cz=math.round(point.X/step),math.round(point.Z/step)
+				local span=math.ceil(limit/step)
+				for i=cx-span,cx+span do for j=cz-span,cz+span do
+					local x,z=i*step,j*step
+					local d=(x-point.X)^2+(z-point.Z)^2
+					if d<limit*limit then
+						local key=i..":"..j
+						local cell=cells[key]
+						if not cell then cell={key=key,x=x,z=z} cells[key]=cell end
+						cell.seen=timer
+						local stale=not cell.checked or timer-cell.checked>(cell.cf and 2.8 or 1.5)
+							or math.abs(point.Y-(cell.height or point.Y))>9
+						if stale then cell.d=d queue[#queue+1]=cell end
+						terrainCoat(cell)
+					end
+				end end
+				table.sort(queue,function(a,b) return a.d<b.d end)
+				for key,cell in pairs(cells) do if timer-cell.seen>2 then cells[key]=nil end end
+			end
+			local function scan(eye,value)
+				amount=value
+				local char=LocalPlayer.Character
+				local root=char and char:FindFirstChild("HumanoidRootPart")
+				local point=root and root.Position or eye
+				origin=point
+				if not overlap then
+					overlap=OverlapParams.new()
+					overlap.FilterType=Enum.RaycastFilterType.Exclude
+					overlap.RespectCanCollide=false
+					land=RaycastParams.new()
+					land.FilterType=Enum.RaycastFilterType.Include
+					land.FilterDescendantsInstances={Workspace.Terrain}
+				end
+				overlap.FilterDescendantsInstances=mask().FilterDescendantsInstances
+				local found=Workspace:GetPartBoundsInBox(CFrame.new(point+vec(0,-15,0)),vec(radius*2,42,radius*2),overlap)
+				local candidates={}
+				for _,p in ipairs(found) do
+					local c=candidate(p,point)
+					if c then candidates[#candidates+1]=c end
+				end
+				if #candidates>quota then table.sort(candidates,function(a,b)return a.score<b.score end) end
+				table.clear(pending)
+				nextPart=1
+				for i=1,math.min(#candidates,quota) do
+					local c=candidates[i]
+					if ground[c.p] then
+						if not pcall(coat,c) then release(c.p) end
+					else pending[#pending+1]=c end
+				end
+				table.sort(pending,function(a,b) return a.d<b.d end)
+				planTerrain(point)
+				for key,r in pairs(ground) do
+					local p=r.source
+					if p and (not p.Anchored or not p:IsDescendantOf(Workspace) or p.Transparency>=.65 or p.LocalTransparencyModifier>=.9) then
+						release(key)
+					elseif timer-r.seen>1.25 then transition(key,r,0) end
+				end
+			end
+			local function advance(dt)
+				timer+=dt
+				for i=1,(Env.touch and 5 or 9) do
+					local c=pending[nextPart]
+					if not c then break end
+					nextPart+=1
+					if c.p.Anchored and c.p:IsDescendantOf(Workspace) and not pcall(coat,c) then release(c.p) end
+				end
+				for i=1,(Env.touch and 2 or 4) do
+					local cell=queue[cursor]
+					if not cell then break end
+					cursor+=1
+					cell.checked=timer
+					cell.height=origin.Y
+					local hadPlane=cell.cf~=nil
+					cell.cf=nil
+					local ok=pcall(sample,cell)
+					if ok and cell.cf then terrainCoat(cell)
+					else
+						cell.cf=nil
+						-- Retry a transient miss on the next scan, before the old finish fades.
+						if hadPlane then cell.checked=nil end
+					end
+				end
+				for key,r in pairs(anim) do
+					local diff=r.goal-r.alpha
+					local speed=diff>0 and 4 or 2
+					if math.abs(diff)<=dt*speed then
+						r.alpha=r.goal
+						anim[key]=nil
+						if r.goal==0 then release(key) else paint(r) end
+					else
+						r.alpha+=math.sign(diff)*speed*dt
+						paint(r)
+					end
+				end
+			end
+			return scan,advance,clearAll
 		end
+		local wetGround,advanceFloor,clearGround=floorEffects()
 		local function stopRain()
 			if carrier then carrier:Destroy() end
 			carrier,blocked=nil,nil
@@ -4870,7 +5194,7 @@ Ext.run(function()
 		local function stop()
 			if tickConn then tickConn:Disconnect() tickConn=nil end
 			stopRain()
-			clear(ground)
+			clearGround()
 			clearActors()
 			params=nil
 		end
@@ -4949,39 +5273,6 @@ Ext.run(function()
 				end
 			end
 		end
-		-- Only cover the actual upper plane of a solid rectangular floor, even on rotated blocks.
-		local function wetGround(eye,amount)
-			local keep={}
-			local char=LocalPlayer.Character
-			local root=char and char:FindFirstChild("HumanoidRootPart")
-			local point=root and root.Position or eye
-			local radius=Env.touch and 1 or 2
-			for x=-radius,radius do for z=-radius,radius do
-				local hit=Workspace:Raycast(point+vec(x*9,1,z*9),vec(0,-36,0),mask())
-				local p=hit and hit.Instance
-				if p and not keep[p] and hit.Normal.Y>.95 and p:IsA("Part") and p.Anchored
-					and p.Shape==Enum.PartType.Block and p.Transparency<.48 and not p:FindFirstChildOfClass("SpecialMesh") then
-					local sz=p.Size
-					local n=p.CFrame:VectorToObjectSpace(hit.Normal)
-					local ax,ay,az=math.abs(n.X)>.999,math.abs(n.Y)>.999,math.abs(n.Z)>.999
-					local w=ax and .014 or sz.X
-					local h=ay and .014 or sz.Y
-					local d=az and .014 or sz.Z
-					if (ax or ay or az) and (ax or w>=1.5) and (ay or h>=1.5) and (az or d>=1.5) then
-						keep[p]=true
-						local q=ground[p]
-						if not q then q=fx(Instance.new("Part"),"SillyWetFloor") ground[p]=q end
-						q.Size=vec(w,h,d)
-						q.CFrame=p.CFrame*CFrame.new(ax and n.X*sz.X*.5 or 0,ay and n.Y*sz.Y*.5 or 0,az and n.Z*sz.Z*.5 or 0)
-						q.Color=p.Color:Lerp(rgb(14,29,46),.65)
-						q.Reflectance=.07+.48*amount
-						q.Transparency=1-(.12+.5*amount)*(1-p.Transparency)
-						if not q.Parent then q.Parent=Workspace end
-					end
-				end
-			end end
-			clear(ground,keep)
-		end
 		local function wetActors(eye,amount)
 			local near,keep={},{}
 			for _,pl in ipairs(Players:GetPlayers()) do
@@ -5009,15 +5300,18 @@ Ext.run(function()
 		local function update(dt)
 			if Destroyed then stop() return end
 			local cam=Workspace.CurrentCamera
-			if not cam then stopRain() clearActors() clear(ground) return end
+			if not cam then stopRain() clearActors() clearGround() shineWait=0 return end
 			rainWait-=dt shineWait-=dt maskWait-=dt
 			local rain=level("studio_rain")
 			if rain>0 then rainStep(dt,cam,rain) elseif carrier then stopRain() end
-			if shineWait>0 then return end
+			if shineWait>0 then
+				if Active.studio_floor_gloss then advanceFloor(dt) end
+				return
+			end
 			shineWait=Env.touch and .5 or .32
 			local eye=cam.CFrame.Position
 			local floor,skin=level("studio_floor_gloss"),level("studio_avatar_gloss")
-			if floor>0 then wetGround(eye,floor) else clear(ground) end
+			if floor>0 then wetGround(eye,floor) advanceFloor(dt) else clearGround() end
 			if skin>0 then wetActors(eye,skin) else clearActors() end
 		end
 		local function syncWeather()
@@ -5047,7 +5341,7 @@ Ext.run(function()
 			specs[#specs+1]=opt
 		end
 		option("rain",tr("Chuva","Rain"),tr("Chuva local com pausa sob coberturas.","Local rain pauses under cover."),6)
-		option("floor_gloss",tr("Reflexo no chão","Ground reflections"),tr("Camada molhada em pisos planos de blocos próximos.","Wet sky sheen on nearby flat block floors."),7)
+		option("floor_gloss",tr("Reflexo no chão","Ground reflections"),tr("Pisos próximos e grama. Brilho suave no terreno plano.","Nearby floors and grass. Softer on flat terrain."),7)
 		option("avatar_gloss",tr("Reflexo nos personagens","Avatar reflections"),tr("Brilho na superfície do avatar. Varia com o material.","Body sheen varies by material."),6)
 		return stop
 	end
@@ -5057,7 +5351,7 @@ Ext.run(function()
 	Ext.studioSpecs=grouped
 	Ext.studioCompose=compose
 	Ext.studioRelease=function()
-		stopWeather() managePostFX(false)
+		stopWeather() globalOff() managePostFX(false)
 		for _,group in ipairs(order) do release(group) end
 		skyOff();lightingSync()
 		for k,conn in pairs(lightingWatches) do conn:Disconnect();lightingWatches[k]=nil end
@@ -7764,6 +8058,11 @@ function Ext.refreshExperimentalCompatibility()
 	end
 end
 local function setOptions(map)
+	-- Release the temporary lighting override before Performance captures the game's setting.
+	if (map.shadows or map.part_shadows) and Active.studio_global_shadows then
+		setOptions({studio_global_shadows=false})
+		if Hooks.toast then Hooks.toast(Prefs.lang=="en" and "Performance disabled global shadows." or "Desempenho desativou as sombras globais.",C.Warn) end
+	end
 	local toScan = {}
     local uncovered={}
 	for id, v in pairs(map) do
@@ -8283,6 +8582,31 @@ local function setChoice(opt, value, silent)
 		end
 	end
 	return false
+end
+
+function G.restorePreference(opt)
+	if not opt.choices then return end
+	local v=G.choicePrefs[opt.id]
+	if v==nil then return end
+	local i=table.find(opt.choices,v)
+	if not i and type(v)=="number" then
+		for j,item in ipairs(opt.choices) do
+			if type(item)=="number" and math.abs(item-v)<.00001 then i=j break end
+		end
+	end
+	if not i then return end
+	local ok,err=pcall(setChoice,opt,opt.choices[i])
+	if not ok then warn("[Silly Hub] Preference "..opt.id.." · "..tostring(err)) end
+end
+function G.preferenceSnapshot()
+	local values=table.clone(G.choicePrefs)
+	for id,opt in pairs(G.ById) do
+		if opt.choices and opt.choiceIndex then
+			local v=opt.choices[opt.choiceIndex]
+			if v~=nil then values[id]=v end
+		end
+	end
+	return values
 end
 
 G.ById.quality.onChoice = function(v)
@@ -13236,7 +13560,7 @@ G.onFirstVisit("tweaks", function()
     local groupsRoot=make("Frame",{LayoutOrder=categoryOrder+1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundTransparency=1,Parent=body},{list(Enum.FillDirection.Vertical,8)})
     order+=1
     local parking=make("Folder",{Name="HiddenExperimentalTweaks",Parent=body})
-	local filterMode = 1
+	local filterMode = G.tabPrefs.tweaks
 	local emptyLabel
 	local seen, pendingFilter = {}, nil
 	local filter
@@ -13290,12 +13614,14 @@ G.onFirstVisit("tweaks", function()
 	end
 
 	Segmented(controls, {
-		items = { "Todas", "Ligadas", "Desligadas" },
+		items = { "Todas", "Ligadas", "Desligadas" }, index = filterMode,
 		accent = A,
 		size = UDim2.new(1,0,0,36),
 		position = UDim2.fromOffset(0,44),
 		onChange = function(i)
 			filterMode = i
+			G.tabPrefs.tweaks=i
+			scheduleSave()
 			filter()
 		end,
 	})
@@ -16486,7 +16812,9 @@ G.onFirstVisit("friends", function()
 		bar(U(1,-128,0,y-17),124,34,8)
 	end
 
-	local items,filtered,mode={}, {},1
+	local items,filtered,mode={}, {},G.tabPrefs.friends
+	slider.Position=px(3+(mode-1)*124,3)
+	for k,seg in ipairs(segments) do seg.title.TextColor3=k==mode and accent or C.Sub end
 	local loaded,loading,failed,partial=false,false,false,false
 	local generation,stamp,lastTry=0,-math.huge,-math.huge
 	local hidden=Ext.streamer==true
@@ -16738,6 +17066,7 @@ G.onFirstVisit("friends", function()
 		segment.button.Activated:Connect(function()
 			if mode==i then return end
 			mode=i
+			G.tabPrefs.friends=i scheduleSave()
 			tween(slider,.19,{Position=px(3+(i-1)*124,3)})
 			for k,seg in ipairs(segments) do tween(seg.title,.13,{TextColor3=k==mode and accent or C.Sub}) end
 			render(true,false)
@@ -17464,7 +17793,7 @@ Ext.run(function()
 		end
 		local low,lowL=segment(0,"LowPing",tr("Menor ping","Lowest ping"))
 		local few,fewL=segment(1,"Fewest",tr("Mais vazio","Fewest players"))
-		local mode="ping"
+		local mode=G.tabPrefs.server
 		local function selectSort(kind)
 			mode=kind
 			tween(slider,.21,{Position=px(kind=="ping" and 3 or 143,3)})
@@ -17815,6 +18144,7 @@ Ext.run(function()
 		local function sortBy(kind)
 			if pendingJoin or kind==mode then return end
 			if automatic then AS.invalidate() end
+			G.tabPrefs.server=kind scheduleSave()
 			selectSort(kind)
 			if current and #current>0 then render() end
 		end
@@ -18190,7 +18520,7 @@ G.onFirstVisit("visual", function()
 			local value=cap.choices[id]
 			local rec=cap.fine and cap.fine[id]
 			if rec~=nil then
-				if type(rec)~="table" or type(rec.enabled)~="boolean" or rec.value==nil then return nil end
+				if type(rec)~="table" or type(rec.enabled)~="boolean" or (opt.choices and rec.value==nil) then return nil end
 				selected[id]=rec.enabled
 				value=rec.value
 			end
@@ -18809,13 +19139,13 @@ G.onFirstVisit("visual", function()
 	local categories={
 		{tr("Iluminação","Lighting"),20},{tr("Cores","Color"),22},{tr("Atmosfera","Atmosphere"),21},
 		{tr("Efeitos","Effects"),15},{tr("Profundidade","Depth"),12},{tr("Água","Water"),0},
-		{tr("Clima e reflexos","Weather & gloss"),21},
+		{tr("Clima e reflexos","Weather & gloss"),21},{tr("Sombras","Shadows"),20},
 	}
 	local groups={["ILUMINAÇÃO"]=1,["CORREÇÃO DE CORES"]=2,["ATMOSFERA"]=3,["NUVENS"]=3,
-		BLOOM=4,["RAIOS SOLARES"]=4,DESFOQUE=4,["PROFUNDIDADE DE CAMPO"]=5,["ÁGUA"]=6,CLIMA=7}
+		BLOOM=4,["RAIOS SOLARES"]=4,DESFOQUE=4,["PROFUNDIDADE DE CAMPO"]=5,["ÁGUA"]=6,CLIMA=7,SOMBRAS=8}
 	for i,c in ipairs(categories) do
 		c.opts={}
-		c.btn=action(fine,"Category"..i,px(0,(i-1)*(touch and 48 or 53)),px(169,touch and 43 or 47),c[1],c[2],function() openFine(i) end)
+		c.btn=action(fine,"Category"..i,U(0,0,(i-1)/#categories,0),U(0,169,1/#categories,-5),c[1],c[2],function() openFine(i) end)
 	end
 	table.insert(categories[1].opts,G.ById.vis_fullbright)
 	for _,opt in ipairs(Ext.studioSpecs) do table.insert(categories[groups[opt.cat] or 4].opts,opt) end
@@ -18860,6 +19190,25 @@ G.onFirstVisit("visual", function()
 			setOptions(map)
 		end)
 	end)
+	local function shadowShortcuts(parent)
+		local strip=frame(parent,"ShadowShortcuts",px(0,0),U(1,-4,0,touch and 48 or 43))
+		strip.LayoutOrder=0
+		for k,item in ipairs({{tr("Natural","Natural"),.45,.35},{tr("Nítida","Crisp"),.15,.55},{tr("Difusa","Diffuse"),.85,.15}}) do
+			action(strip,"Shadow"..k,U((k-1)/3,3,0,0),U(1/3,-6,1,0),item[1],nil,function()
+				if Active.shadows or Active.part_shadows then
+					toast(tr("Desative a remoção de sombras em Desempenho.","Disable shadow removal in Performance."),C.Warn)
+					return
+				end
+				run(function()
+					remember()
+					setChoice(G.ById.studio_shadow_soft,item[2])
+					setChoice(G.ById.studio_shadow_depth,item[3])
+					setOptions({studio_global_shadows=true,studio_shadow_soft=true,studio_shadow_depth=true})
+					G.syncRows()
+				end)
+			end)
+		end
+	end
 	openFine=function(index)
 		cancelSky()
 		if compareCap then endCompare() end
@@ -18869,6 +19218,7 @@ G.onFirstVisit("visual", function()
 			c.btn.BackgroundColor3=i==index and C.Surface:Lerp(A,.26) or C.Surface2
 			if i==index and not c.page then
 				c.page=scroller(fine,"Controls"..i,px(184,0),U(1,-184,1,0))
+				if i==8 then shadowShortcuts(c.page) end
 				for j,opt in ipairs(c.opts) do fineRow(c.page,opt,j) end
 			end
 			if c.page then c.page.Visible=i==index end
@@ -20653,6 +21003,10 @@ function Ext.bindPageNav(index, onSelect)
 		header.title.Text = T(item.name)
 		header.subtitle.Text = T(item.sub or tab.sub)
 		if onSelect(k, item.id) == false then return end
+		if previous and (tab.id=="outfit" or tab.id=="universal") then
+			G.tabPrefs[tab.id]=k
+			scheduleSave()
+		end
 		if previous and page.Visible then
 			Ext.slideNavContent(body, math.sign(k-previous), 0, false)
 		end
@@ -20708,7 +21062,9 @@ function Ext.bindPageNav(index, onSelect)
 	track(bar.frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutBar))
 	track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(layoutBar))
 	layoutBar()
-	show(1)
+	local initial=G.preferenceIndex(G.tabPrefs[tab.id],#tab.nav,1)
+	if initial~=1 then bar.Set(initial,true) end
+	show(initial)
 end
 
 Ext.run(function()
@@ -24155,14 +24511,8 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		for _, opt in ipairs(G.MOVEMENT_OPTIONS or {}) do
 			data.movement[opt.id] = Active[opt.id] == true
 		end
-		data.choices = {}
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS, G.PROTECT_LIST }) do
-			for _, opt in ipairs(l) do
-				if opt.choices then
-					data.choices[opt.id] = opt.choices[opt.choiceIndex]
-				end
-			end
-		end
+		data.choices=G.preferenceSnapshot()
+		data.tabPrefs=table.clone(G.tabPrefs)
 		G.hudSave(data)
 		data.visual = Ext.captureList(G.VISUAL_OPTIONS, true)
 
@@ -24181,6 +24531,8 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 
 	if Env.canSave then
 		local disk=table.clone(data)
+		disk.prefs=table.clone(data.prefs)
+		disk.prefs.hudVisible=false
 		disk.preset=nil; disk.options=nil; disk.farm=nil; disk.movement=nil
 		for _,key in ipairs({"visual","protect","network"}) do
 			disk[key]={choices=data[key].choices,on={}}
@@ -24196,7 +24548,18 @@ local function writeSave(forceRuntimeSnapshot, runtimeOnly)
 		disk.mm2Visual=G.mm2Preferences(data.mm2Visual)
 		disk.mm2Sheriff=G.mm2SheriffPreferences(data.mm2Sheriff)
 		local ok, json = pcall(function() return HttpService:JSONEncode(disk) end)
-		if ok then pcall(Env.writefile, G.SAVE_FILE, json) end
+		local stored=false
+		if ok then
+			local success,result=pcall(Env.writefile,G.SAVE_FILE,json)
+			stored=success and result~=false
+		end
+		if stored then
+			G.choicePrefs=table.clone(data.choices)
+			G.preferenceWarning=nil
+		elseif not G.preferenceWarning then
+			G.preferenceWarning=true
+			if Hooks.toast then Hooks.toast(Prefs.lang=="en" and "Preferences could not be saved." or "Não foi possível gravar as preferências.",C.Warn) end
+		end
 	end
 	if forceRuntimeSnapshot == true then data.mm2OnlyMode = G.MM2Only end
 	return data
@@ -24226,6 +24589,7 @@ scheduleSave = function()
 end
 
 local function loadSave()
+	G.choicesReady=true
 	local data = G.SaveData
 	if type(data) ~= "table" then
 		return
@@ -24270,14 +24634,7 @@ local function loadSave()
 		setOptions(map)
 	end
 
-	if type(data.choices) == "table" then
-		for _, l in ipairs({ OPTIONS, G.FARM_OPTIONS, G.VISUAL_OPTIONS, G.MOVEMENT_OPTIONS, G.NETWORK_OPTIONS, G.PROTECT_LIST }) do
-			for _, opt in ipairs(l) do
-				local v = opt.choices and data.choices[opt.id]
-				if v ~= nil then setChoice(opt, v) end
-			end
-		end
-	end
+	for _,opt in pairs(G.ById) do G.restorePreference(opt) end
 	if restoreRuntime and type(data.farm) == "table" then
 		local map = {}
 		for id in pairs(G.FarmIds) do map[id] = data.farm[id] == true end
@@ -24288,31 +24645,7 @@ local function loadSave()
 		for _, opt in ipairs(G.MOVEMENT_OPTIONS or {}) do map[opt.id] = data.movement[opt.id] == true end
 		setOptions(map)
 	end
-	if type(data.visual) == "table" then
-		if restoreRuntime then Ext.applyList(G.VISUAL_OPTIONS, data.visual, true)
-		elseif type(data.visual.choices)=="table" then
-			for _,opt in ipairs(G.VISUAL_OPTIONS) do
-				if opt.choices and data.visual.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.visual.choices[opt.id]) end
-			end
-		end
-	end
-	if type(data.protect) == "table" then
-		if restoreRuntime then Ext.applyList(G.PROTECT_LIST, data.protect, true)
-		elseif type(data.protect.choices)=="table" then
-			for _,opt in ipairs(G.PROTECT_LIST) do
-				if opt.choices and data.protect.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.protect.choices[opt.id]) end
-			end
-		end
-	end
-	if type(data.network) == "table" then
-		if restoreRuntime then Ext.applyList(G.NETWORK_OPTIONS, data.network, true)
-		elseif type(data.network.choices)=="table" then
-			for _,opt in ipairs(G.NETWORK_OPTIONS) do
-				if opt.choices and data.network.choices[opt.id]~=nil and (type(data.choices)~="table" or data.choices[opt.id]==nil) then setChoice(opt,data.network.choices[opt.id]) end
-			end
-		end
-	end
-	G.Loading = false
+	if restoreRuntime and type(data.visual)=="table" then Ext.applyList(G.VISUAL_OPTIONS,data.visual,true) end	if restoreRuntime and type(data.protect)=="table" then Ext.applyList(G.PROTECT_LIST,data.protect,true) end	if restoreRuntime and type(data.network)=="table" then Ext.applyList(G.NETWORK_OPTIONS,data.network,true) end	G.Loading = false
 	G.RestartHydrate = false
 end
 
@@ -24777,6 +25110,11 @@ local function snapFab(instant)
 	local x = (px + sz / 2) < vp.X / 2 and 14 or (vp.X - sz - 14)
 	local reserve = Ext.freecamCaptureSession and Ext.freecamCaptureSession() and (math.max(44, sz - 6) + 9) or 0
 	local y = math.clamp(py, G.TopInset + 8, math.max(G.TopInset + 8, vp.Y - sz - 14 - reserve))
+	if not instant and G.Boot.ready then
+		G.tabPrefs.fabSide=x==14 and "left" or "right"
+		G.tabPrefs.fabHeight=math.clamp((y+sz*.5)/math.max(vp.Y,1),0,1)
+		scheduleSave()
+	end
 	if instant then
 		Fab.Position = UDim2.fromOffset(x, y)
 	else
@@ -24842,6 +25180,10 @@ FabUI.chargeCorner.Parent = FabUI.charge
 G.FAB_SIZES, G.FAB_ALPHA = { 46, 56, 66 }, { 1, 0.8, 0.6, 0.4 }
 function Ext.applyFab()
 	local sz = G.FAB_SIZES[Prefs.fabSize] or 56
+	local vp=viewportSize()
+	local x=G.tabPrefs.fabSide=="left" and 14 or vp.X-sz-14
+	Fab.Position=UDim2.fromOffset(x,math.floor(vp.Y*G.tabPrefs.fabHeight-sz*.5+.5))
+	snapFab(true)
 	tween(Fab, 0.25, { Size = UDim2.fromOffset(sz, sz) }, EASE.Sine)
 	local radius = math.max(14, math.floor(sz * 0.30 + 0.5))
 	local iconSize = math.floor(sz * 0.62 + 0.5)
@@ -25479,6 +25821,9 @@ G.onFirstVisit("system", function()
 		table.clear(Ext.studioFavorites)
 		if Ext.resetHome then Ext.resetHome() else table.clear(Ext.homeShortcuts) end
 		G.motionPreference=nil; table.clear(G.skinPreferences)
+		table.clear(G.choicePrefs)
+		G.tabPrefs={friends=1,tweaks=1,server="ping",fabSide="right",fabHeight=.5,outfit=1,universal=1}
+		G.SaveData=nil
 		local defaults = {
 			remember = true, openOnStart = true, reduceMotion = false, sidebarCollapsed = false, keybind = "RightShift",
 			hudVisible = true, hudLayout = 2, hudLocked = false, hudOutline = true, hudOpacity = 90, hudSize = 2, notify = true, fabSize = 2, fabAlpha = 1,
@@ -32447,7 +32792,9 @@ end
 
 session.bootThread = nil
 G.markInteractive()
-G.SaveData, G.RestartUiState, G.RestartEnvelope = nil, nil, nil
+-- Keep only the late page's disk preferences. Discard the active session snapshot.
+G.SaveData=G.SaveData and {aimPreview=G.SaveData.aimPreview} or nil
+G.RestartUiState, G.RestartEnvelope = nil, nil
 end
 
 local BUILD_ID = "2026-12-10-HF14"
