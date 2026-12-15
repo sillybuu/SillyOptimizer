@@ -21064,54 +21064,138 @@ end
 
 function Ext.buildPowers(body,A,nextOrder)
     local touch=Env.touch
-    local head=touch and 112 or 104
-    local modeH=touch and 44 or 36
-    local groups={}
-    for _,category in ipairs({"PODERES","PROTEÇÕES","UTILIDADES"}) do
-        Section(body,nextOrder(),category,A)
-        local root=make("Frame",{LayoutOrder=nextOrder(),Size=UDim2.new(1,-2,0,1),BackgroundTransparency=1,Parent=body})
-        local cards={}
+    local gap=touch and 10 or 12
+    local head=touch and 122 or 112
+    local modeH=touch and 46 or 40
+
+    -- Visão rápida: apresentação isolada da aba Powers.
+    local intro=Ext.card(body,nextOrder(),touch and 78 or 72)
+    intro.Name="PowersOverview"
+    intro.BackgroundColor3=C.Surface:Lerp(A,0.055)
+    local introAccent=make("Frame",{Position=UDim2.fromOffset(12,13),Size=UDim2.fromOffset(3,touch and 52 or 46),BackgroundColor3=A,BorderSizePixel=0,Parent=intro},{corner("full")})
+    local introIcon=make("Frame",{Position=UDim2.fromOffset(25,17),Size=UDim2.fromOffset(34,34),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=intro},{corner(11)})
+    Ext.icon(introIcon,"power_god",25,A)
+    text({Text="CONTROLE DE POWERS",Font=F.Bold,TextSize=touch and 15 or 14,Position=UDim2.fromOffset(70,14),Size=UDim2.new(1,-84,0,22),TextTruncate=Enum.TextTruncate.AtEnd,Parent=intro})
+    text({Text="Ative recursos e ajuste os modos sem sair desta página.",TextSize=touch and 12 or 11,TextColor3=C.Sub,TextWrapped=true,Position=UDim2.fromOffset(70,37),Size=UDim2.new(1,-86,0,34),TextYAlignment=Enum.TextYAlignment.Top,Parent=intro})
+
+    local categories={
+        {name="PODERES",icon="power_god",sub="Aparência e habilidades do personagem"},
+        {name="PROTEÇÕES",icon="power_ragdoll",sub="Recuperação e proteção local"},
+        {name="UTILIDADES",icon="power_interact",sub="Interações e ações rápidas"},
+    }
+    for _,category in ipairs(categories) do
+        local options={}
         for _,opt in ipairs(G.POWERS_OPTIONS) do
-            if opt.cat==category then
-                local height=head+(opt.choices and modeH+10 or 0)
-                local card=Ext.toggleCard(root,0,{height=height,headHeight=head,title=opt.title,desc=opt.desc,icon=opt.icon,accent=A,onToggle=function(v)
-                    setOptions({[opt.id]=v})
-                    local state=G.Stat[opt.id]
-                    if v and state and state.ok==false and not Active[opt.id] then toast(state.err or "Alteração não confirmada",C.Warn) end
-                end})
-                G.registerRow(opt.id,card)
-                cards[#cards+1]={frame=card.frame,height=height}
-                if opt.choices then
-                    local holder=make("Frame",{Position=UDim2.fromOffset(8,head+5),Size=UDim2.new(1,-16,0,modeH),BackgroundTransparency=1,Parent=card.frame})
+            if opt.cat==category.name then options[#options+1]=opt end
+        end
+        -- A ordem é só visual: agrupa God Mode / NoClip e os controles de visibilidade.
+        if category.name=="PODERES" then
+            local order={pw_god=1,mv_noclip=2,pw_invisibility=3,pw_anti_invis=4,pw_reveal=5}
+            table.sort(options,function(a,b) return (order[a.id] or 99)<(order[b.id] or 99) end)
+        end
+
+        local panel=Ext.card(body,nextOrder(),1)
+        panel.Name="PowersSection_"..category.name
+        panel.BackgroundColor3=C.Surface:Lerp(C.Surface2,0.25)
+        local headerH=touch and 68 or 64
+        local iconBox=make("Frame",{Position=UDim2.fromOffset(12,13),Size=UDim2.fromOffset(35,35),BackgroundColor3=C.Surface2:Lerp(A,0.16),BorderSizePixel=0,Parent=panel},{corner(11),stroke(A,1,0.7)})
+        Ext.icon(iconBox,category.icon,23,A)
+        text({Text=category.name,Font=F.Bold,TextSize=14,TextColor3=C.Text,Position=UDim2.fromOffset(58,10),Size=UDim2.new(1,-166,0,23),TextTruncate=Enum.TextTruncate.AtEnd,Parent=panel})
+        text({Text=category.sub,TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(58,32),Size=UDim2.new(1,-75,0,20),TextTruncate=Enum.TextTruncate.AtEnd,Parent=panel})
+        local count=make("Frame",{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,13),Size=UDim2.fromOffset(89,24),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=panel},{corner("full"),stroke(C.Stroke,1,0.4)})
+        text({Text=tostring(#options).." RECURSOS",Font=F.Bold,TextSize=10,TextColor3=A,TextXAlignment=Enum.TextXAlignment.Center,Size=UDim2.fromScale(1,1),Parent=count})
+        make("Frame",{Position=UDim2.fromOffset(12,headerH-5),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.35,BorderSizePixel=0,Parent=panel})
+
+        local cards={}
+        for _,opt in ipairs(options) do
+            local featured=opt.id=="pw_invisibility"
+            local cardHead=featured and (touch and 190 or 178) or head
+            local height=cardHead+(opt.choices and modeH+33 or 0)
+            local card=Ext.toggleCard(panel,0,{height=height,headHeight=cardHead,title=opt.title,desc=opt.desc,icon=opt.icon,accent=A,onToggle=function(v)
+                setOptions({[opt.id]=v})
+                local state=G.Stat[opt.id]
+                if v and state and state.ok==false and not Active[opt.id] then toast(state.err or "Alteração não confirmada",C.Warn) end
+            end})
+            G.registerRow(opt.id,card)
+            cards[#cards+1]={frame=card.frame,height=height,featured=featured}
+
+            -- O texto extenso de Invisibility usa a altura da própria carta, sem alterar sua descrição.
+            if featured then
+                for _,element in ipairs(card.frame:GetDescendants()) do
+                    if element:IsA("TextLabel") and element.Text==T(opt.desc) then
+                        element.Size=UDim2.new(1,-(touch and 58 or 54)-(touch and 76 or 70)-3,0,cardHead-(touch and 36 or 33)-14)
+                        element.TextYAlignment=Enum.TextYAlignment.Top
+                        break
+                    end
+                end
+            end
+            if opt.choices then
+                make("Frame",{Position=UDim2.fromOffset(12,cardHead+3),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.Stroke,BackgroundTransparency=0.55,BorderSizePixel=0,Parent=card.frame})
+                text({Text="MODO",Font=F.Bold,TextSize=10,TextColor3=C.Dim,Position=UDim2.fromOffset(13,cardHead+7),Size=UDim2.new(1,-26,0,14),Parent=card.frame})
+                local holder=make("Frame",{Position=UDim2.fromOffset(10,cardHead+24),Size=UDim2.new(1,-20,0,modeH),BackgroundTransparency=1,Parent=card.frame})
+                if #opt.choices>4 then
+                    -- Somente o seletor extenso recebe rolagem horizontal no celular.
+                    local strip=make("ScrollingFrame",{BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.fromScale(1,1),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.None,ScrollingDirection=Enum.ScrollingDirection.X,ScrollBarThickness=3,ScrollBarImageColor3=A,Active=true,ClipsDescendants=true,Parent=holder})
+                    local seg=Segmented(strip,{items=opt.choices,index=opt.choiceIndex,accent=A,size=UDim2.fromOffset(1,modeH-5),onChange=function(i) setChoice(opt,opt.choices[i]);if scheduleSave then scheduleSave() end end})
+                    opt.stepper={Set=function(i) seg.Set(i,true) end}
+                    local function fitModes()
+                        local width=strip.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
+                        if width<=0 then return end
+                        local content=math.max(width,#opt.choices*(touch and 96 or 104))
+                        seg.frame.Size=UDim2.new(0,content,0,modeH-5)
+                        strip.CanvasSize=UDim2.fromOffset(content,0)
+                    end
+                    track(strip:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitModes))
+                    fitModes()
+                else
                     local seg=Segmented(holder,{items=opt.choices,index=opt.choiceIndex,accent=A,size=UDim2.fromScale(1,1),onChange=function(i) setChoice(opt,opt.choices[i]);if scheduleSave then scheduleSave() end end})
                     opt.stepper={Set=function(i) seg.Set(i,true) end}
                 end
             end
         end
+
         local function layout()
-            local width=root.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
+            local width=panel.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
             if width<=0 then return end
-            local columns=width>=690 and 2 or 1
-            local y,i=0,1
+            local columns=width>=(touch and 790 or 710) and 2 or 1
+            local inset=10
+            local cell=(width-2*inset-gap*(columns-1))/columns
+            local y=headerH+6
+            local i=1
             while i<=#cards do
-                local n=math.min(columns,#cards-i+1);local h=0
-                for j=0,n-1 do h=math.max(h,cards[i+j].height) end
+                local first=cards[i]
+                local pair=columns==2 and not first.featured and cards[i+1] and not cards[i+1].featured
+                local n=pair and 2 or 1
+                local rowH=first.height
+                if n==2 then rowH=math.max(rowH,cards[i+1].height) end
                 for j=0,n-1 do
-                    local f=cards[i+j].frame
-                    f.Position=UDim2.new(j/n,j*8/n,0,y);f.Size=UDim2.new(1/n,-8*(n-1)/n,0,h)
+                    local item=cards[i+j]
+                    local colWidth=n==2 and cell or width-2*inset
+                    item.frame.Position=UDim2.fromOffset(inset+j*(cell+gap),y)
+                    item.frame.Size=UDim2.fromOffset(colWidth,rowH)
                 end
-                y=y+h+8;i=i+n
+                y+=rowH+gap
+                i+=n
             end
-            root.Size=UDim2.new(1,-2,0,math.max(0,y-8))
+            panel.Size=UDim2.new(1,-2,0,y-gap+inset)
         end
-        track(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout));layout()
+        track(panel:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout))
+        layout()
     end
-    Section(body,nextOrder(),"WAYPOINTS",A)
-    local panel=Ext.card(body,nextOrder(),touch and 230 or 206)
-    local tile=make("Frame",{Position=UDim2.fromOffset(12,12),Size=UDim2.fromOffset(35,35),BackgroundTransparency=1,Parent=panel});Ext.icon(tile,"power_waypoint",30,A)
-    text({Text="Waypoints",Font=F.Bold,TextSize=16,Position=UDim2.fromOffset(54,9),Size=UDim2.new(1,-68,0,22),Parent=panel})
-    local info=text({Text="",TextSize=12,TextColor3=C.Sub,TextWrapped=true,Position=UDim2.fromOffset(54,31),Size=UDim2.new(1,-68,0,30),Parent=panel})
-    local name=make("TextBox",{Text="",PlaceholderText="Nome do ponto",TextColor3=C.Text,PlaceholderColor3=C.Dim,Font=F.Semi,TextSize=13,ClearTextOnFocus=false,BackgroundColor3=C.Surface2,Size=UDim2.new(1,-24,0,34),Position=UDim2.fromOffset(12,66),Parent=panel},{corner(9),pad(8,0,8,0)})
+
+    -- Painel de Waypoints: apenas hierarquia, espaçamento e botões foram reformulados.
+    local waypointH=touch and 295 or 274
+    local panel=Ext.card(body,nextOrder(),waypointH)
+    panel.Name="PowersWaypoints"
+    panel.BackgroundColor3=C.Surface:Lerp(C.Surface2,0.20)
+    local tile=make("Frame",{Position=UDim2.fromOffset(13,13),Size=UDim2.fromOffset(38,38),BackgroundColor3=C.Surface2:Lerp(A,0.16),BorderSizePixel=0,Parent=panel},{corner(12),stroke(A,1,0.7)})
+    Ext.icon(tile,"power_waypoint",28,A)
+    text({Text="WAYPOINTS",Font=F.Bold,TextSize=15,Position=UDim2.fromOffset(61,12),Size=UDim2.new(1,-74,0,23),Parent=panel})
+    text({Text="Salve e acesse posições do mapa",TextSize=11,TextColor3=C.Sub,Position=UDim2.fromOffset(61,34),Size=UDim2.new(1,-74,0,19),Parent=panel})
+    local statusBox=make("Frame",{Position=UDim2.fromOffset(12,61),Size=UDim2.new(1,-24,0,51),BackgroundColor3=C.Surface2,BorderSizePixel=0,Parent=panel},{corner(10),stroke(C.Stroke,1,0.6)})
+    make("Frame",{Position=UDim2.fromOffset(8,9),Size=UDim2.fromOffset(3,33),BackgroundColor3=A,BorderSizePixel=0,Parent=statusBox},{corner("full")})
+    local info=text({Text="",TextSize=12,TextColor3=C.Sub,TextWrapped=true,TextYAlignment=Enum.TextYAlignment.Center,Position=UDim2.fromOffset(20,5),Size=UDim2.new(1,-28,1,-10),Parent=statusBox})
+    local name=make("TextBox",{Text="",PlaceholderText="Nome do ponto",TextColor3=C.Text,PlaceholderColor3=C.Dim,Font=F.Semi,TextSize=touch and 14 or 13,ClearTextOnFocus=false,BackgroundColor3=C.Surface2,Size=UDim2.new(1,-24,0,touch and 44 or 40),Position=UDim2.fromOffset(12,122),Parent=panel},{corner(10),stroke(C.Stroke,1,0.35),pad(12,0,12,0)})
     local selected=1
     local marker
     local function clearMarker()
@@ -21129,22 +21213,23 @@ function Ext.buildPowers(body,A,nextOrder)
         end
     end
     local function button(label,x,y,callback)
-        Button(panel,{text=label,style="ghost",accent=A,size=UDim2.new(.5,-16,0,34),position=UDim2.new(x,12,0,y)}).Activated:Connect(callback)
+        local styles={["Salvar posição"]="tinted",["Próximo ponto"]="ghost",["Ir ao ponto"]="filled",["Excluir ponto"]="danger"}
+        Button(panel,{text=label,style=styles[label],accent=A,size=UDim2.new(.5,-17,0,touch and 44 or 40),position=UDim2.new(x,x==0 and 12 or 5,0,y)}).Activated:Connect(callback)
     end
-    button("Salvar posição",0,106,function()
+    button("Salvar posição",0,touch and 174 or 170,function()
         local c=LocalPlayer.Character;local r=c and c:FindFirstChild("HumanoidRootPart")
         if not r or #Ext.waypoints>=32 then toast("Posição indisponível ou limite de 32 pontos",C.Warn);return end
         local v=r.Position;local label=string.sub(name.Text,1,32);if label=="" then label="Ponto "..(#Ext.waypoints+1) end
         Ext.waypoints[#Ext.waypoints+1]={name=label,x=v.X,y=v.Y,z=v.Z};selected=#Ext.waypoints;name.Text="";refresh();if scheduleSave then scheduleSave() end
     end)
-    button("Próximo ponto",.5,106,function() if #Ext.waypoints>0 then selected=selected%#Ext.waypoints+1;refresh() end end)
-    button("Ir ao ponto",0,146,function()
+    button("Próximo ponto",.5,touch and 174 or 170,function() if #Ext.waypoints>0 then selected=selected%#Ext.waypoints+1;refresh() end end)
+    button("Ir ao ponto",0,touch and 227 or 218,function()
         local v=Ext.waypoints[selected];local c=LocalPlayer.Character;local r=c and c:FindFirstChild("HumanoidRootPart")
         if not v or not r or r.Anchored then toast("Ponto ou personagem indisponível",C.Warn);return end
         local ok=pcall(function() r.CFrame=CFrame.new(v.x,v.y,v.z)*r.CFrame.Rotation;r.AssemblyLinearVelocity=Vector3.zero end)
         toast(ok and "Posição solicitada localmente" or "Falha ao mover personagem",ok and A or C.Warn)
     end)
-    button("Excluir ponto",.5,146,function() if Ext.waypoints[selected] then table.remove(Ext.waypoints,selected);refresh();if scheduleSave then scheduleSave() end end end)
+    button("Excluir ponto",.5,touch and 227 or 218,function() if Ext.waypoints[selected] then table.remove(Ext.waypoints,selected);refresh();if scheduleSave then scheduleSave() end end end)
     refresh()
 end
 
