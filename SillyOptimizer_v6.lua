@@ -22398,14 +22398,45 @@ Ext.run(function()
 				runtime.pcAimHeld=false
 			end))
 		end
+		-- Usa as mesmas dimensões e superfície do botão flutuante principal.
+		local function mobileAimDiameter()
+			return (G.FAB_SIZES and G.FAB_SIZES[Prefs.fabSize]) or 56
+		end
+		local function sizeMobileAimButton()
+			local b=runtime.aimButton
+			if not b then return end
+			local diameter=mobileAimDiameter()
+			if b.Size.X.Offset==diameter then return end
+			b.Size=UDim2.fromOffset(diameter,diameter)
+			if runtime.aimButtonCorner then
+				runtime.aimButtonCorner.CornerRadius=UDim.new(0,math.max(14,math.floor(diameter*0.30+0.5)))
+			end
+			local icon=runtime.aimButtonIcon
+			if icon then icon.Size=UDim2.fromOffset(math.floor(diameter*0.62+0.5),math.floor(diameter*0.62+0.5)) end
+		end
 		local function paintMobileAimButton()
 			local b=runtime.aimButton
 			if not b then return end
 			local enabled=runtime.mobileAimEnabled==true
-			b.Text=enabled and T("Desativar AIM") or T("Ativar AIM")
-			b.BackgroundColor3=enabled and C.Surface2:Lerp(accent,0.3) or C.Surface2
+			local green=rgb(116,226,153)
+			local iconColor=enabled and accent or rgb(173,173,178)
+			-- Mesma superfície da FAB, sem textos nem alterações de tamanho ao ativar.
+			b.Text=""
+			b.BackgroundColor3=(G.FabBtn and G.FabBtn.BackgroundColor3) or (Prefs.theme=="glass" and C.Bg:Lerp(C.Surface,0.55) or C.Surface2)
+			b.BackgroundTransparency=0.04
 			local edge=runtime.aimButtonEdge
-			if edge then edge.Color=enabled and accent or C.Stroke; edge.Transparency=enabled and 0.1 or 0.3 end
+			if edge then tween(edge,0.18,{Color=enabled and green or C.Stroke,Transparency=enabled and 0.05 or 0.28},EASE.Sine) end
+			local halo=runtime.aimButtonHalo
+			if halo then tween(halo,0.18,{Color=green,Transparency=enabled and 0.78 or 1},EASE.Sine) end
+			local icon=runtime.aimButtonIcon
+			if icon then
+				if icon:IsA("ImageLabel") then
+					tween(icon,0.18,{ImageColor3=iconColor,ImageTransparency=enabled and 0 or 0.10},EASE.Sine)
+				elseif runtime.aimButtonFallback then
+					for _,part in ipairs(runtime.aimButtonFallback.fg) do part.BackgroundColor3=iconColor end
+					for _,part in ipairs(runtime.aimButtonFallback.holes) do part.BackgroundColor3=b.BackgroundColor3 end
+				end
+			end
 		end
 		-- AIM manual mobile: posição relativa à tela, limitada ao espaço visível.
 		-- A posição só é salva ao terminar um arraste; toques curtos alternam o AIM.
@@ -22470,7 +22501,7 @@ Ext.run(function()
 			local visible=state.showFov or aimManual or triggerManual or (state.trigger and state.indicator)
 			if not visible or Destroyed then
 				if runtime.overlay then runtime.overlay:Destroy() end
-				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.indicator=nil; runtime.held=nil
+				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.aimButtonHalo=nil; runtime.aimButtonIcon=nil; runtime.aimButtonCorner=nil; runtime.aimButtonFallback=nil; runtime.indicator=nil; runtime.held=nil
 				runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 				return
 			end
@@ -22486,9 +22517,27 @@ Ext.run(function()
 			fov.Visible=state.showFov and state.opacity>0
 			runtime.edge.Color=palette[state.color]; runtime.edge.Transparency=1-state.opacity/100; runtime.edge.Thickness=state.thickness
 			if aimManual and not runtime.aimButton then
-				local edge=stroke(accent,1,0.3)
-				local b=make("TextButton",{Name="ToggleAim",Text="",Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.85,0.28),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),edge})
-				runtime.aimButton=b; runtime.aimButtonEdge=edge
+				local diameter=mobileAimDiameter()
+				local green=rgb(116,226,153)
+				local halo=stroke(green,5,1)
+				local edge=stroke(C.Stroke,1.7,0.28)
+				local rounded=make("UICorner",{CornerRadius=UDim.new(0,math.max(14,math.floor(diameter*0.30+0.5)))})
+				local b=make("TextButton",{Name="ToggleAim",Text="",BackgroundColor3=C.Surface2,BackgroundTransparency=0.04,AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.85,0.28),Size=UDim2.fromOffset(diameter,diameter),BorderSizePixel=0,ClipsDescendants=false,ZIndex=4,Parent=runtime.overlay},{rounded,edge})
+				make("Frame",{Name="AimGlow",BackgroundTransparency=1,BorderSizePixel=0,Active=false,Size=UDim2.fromScale(1,1),ZIndex=5,Parent=b},{make("UICorner",{CornerRadius=UDim.new(0.3,0)}),halo})
+				runtime.aimButton=b; runtime.aimButtonEdge=edge; runtime.aimButtonHalo=halo; runtime.aimButtonCorner=rounded
+				local iconSize=math.floor(diameter*0.62+0.5)
+				local aimIcon=Ext.icon(b,"aim_bullseye",iconSize,C.Dim)
+				if not aimIcon then aimIcon=Ext.icon(b,"aim_reticle",iconSize,C.Dim) end
+				if not aimIcon then aimIcon=Ext.icon(b,"target",iconSize,C.Dim) end
+				if not aimIcon then
+					local holder,fg,holes=Ext.drawIcon(b,"target",iconSize)
+					runtime.aimButtonFallback={fg=fg,holes=holes}
+					for _,part in ipairs(fg) do part.ZIndex=6 end
+					for _,part in ipairs(holes) do part.ZIndex=7 end
+					aimIcon=holder
+				end
+				if aimIcon then aimIcon.Name="AimAssistIcon"; aimIcon.ZIndex=6 end
+				runtime.aimButtonIcon=aimIcon
 				b.InputBegan:Connect(function(input)
 					if input.UserInputType~=Enum.UserInputType.Touch or not canPlay() then return end
 					if runtime.aimDragTouch then return end
@@ -22500,6 +22549,7 @@ Ext.run(function()
 				placeMobileAimButton()
 			elseif not aimManual and runtime.aimButton then
 				runtime.aimButton:Destroy(); runtime.aimButton=nil; runtime.aimButtonEdge=nil
+				runtime.aimButtonHalo=nil; runtime.aimButtonIcon=nil; runtime.aimButtonCorner=nil; runtime.aimButtonFallback=nil
 				runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 			end
 			if runtime.aimButton then
@@ -22624,6 +22674,10 @@ Ext.run(function()
 			local usable=canPlay()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
 			if runtime.aimButton and runtime.aimButton.Visible~=usable then runtime.aimButton.Visible=usable end
+			if runtime.aimButton and runtime.aimButton.Size.X.Offset~=mobileAimDiameter() then
+				sizeMobileAimButton()
+				placeMobileAimButton()
+			end
 			if runtime.aimButton and runtime.overlay and runtime.aimOverlaySize~=runtime.overlay.AbsoluteSize then placeMobileAimButton() end
 			local cam=Workspace.CurrentCamera
 			if cam and runtime.fov and state.showFov then
@@ -22757,7 +22811,7 @@ Ext.run(function()
 		Ext.aimDestroy=function()
 			stopRuntime()
 			if runtime.overlay then runtime.overlay:Destroy(); runtime.overlay=nil end
-			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.mobileAimEnabled=false; runtime.indicator=nil
+			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.aimButtonHalo=nil; runtime.aimButtonIcon=nil; runtime.aimButtonCorner=nil; runtime.aimButtonFallback=nil; runtime.mobileAimEnabled=false; runtime.indicator=nil
 			runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 			Ext.aimMenuChanged=nil; Ext.aimDestroy=nil
 		end
