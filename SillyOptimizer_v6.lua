@@ -22420,10 +22420,9 @@ Ext.run(function()
 			local enabled=runtime.mobileAimEnabled==true
 			local green=rgb(116,226,153)
 			local iconColor=enabled and accent or rgb(173,173,178)
-			-- Mesma superfície da FAB, sem textos nem alterações de tamanho ao ativar.
-			b.Text=""
+			-- ImageButton não possui propriedade Text: o controle nunca exibirá legenda.
 			b.BackgroundColor3=(G.FabBtn and G.FabBtn.BackgroundColor3) or (Prefs.theme=="glass" and C.Bg:Lerp(C.Surface,0.55) or C.Surface2)
-			b.BackgroundTransparency=0.04
+			b.BackgroundTransparency=(G.FabBtn and G.FabBtn.BackgroundTransparency) or 0.04
 			local edge=runtime.aimButtonEdge
 			if edge then tween(edge,0.18,{Color=enabled and green or C.Stroke,Transparency=enabled and 0.05 or 0.28},EASE.Sine) end
 			local halo=runtime.aimButtonHalo
@@ -22494,6 +22493,31 @@ Ext.run(function()
 				end
 			end))
 		end
+		-- Remove apenas o antigo botão textual AIM que possa ter restado de outra sessão.
+		local function clearLegacyAimTextButtons()
+			local roots={}
+			local function addRoot(root)
+				if not root then return end
+				for _,existing in ipairs(roots) do if existing==root then return end end
+				roots[#roots+1]=root
+			end
+			addRoot(Gui.Parent)
+			addRoot(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+			local ok,core=pcall(game.GetService,game,"CoreGui")
+			if ok then addRoot(core) end
+			for _,root in ipairs(roots) do
+				local read,children=pcall(root.GetChildren,root)
+				if read then
+					for _,screen in ipairs(children) do
+						if screen:IsA("ScreenGui") and screen.Name==Gui.Name then
+							local overlay=screen:FindFirstChild("SillyAimOverlay")
+							local legacy=overlay and overlay:FindFirstChild("ToggleAim")
+							if legacy and legacy:IsA("TextButton") then legacy:Destroy() end
+						end
+					end
+				end
+			end
+		end
 		local function syncOverlay()
 			local aimManual=Env.touch and state.assist and state.activation==2
 			local triggerManual=Env.touch and state.trigger and state.triggerMode==2
@@ -22517,12 +22541,20 @@ Ext.run(function()
 			fov.Visible=state.showFov and state.opacity>0
 			runtime.edge.Color=palette[state.color]; runtime.edge.Transparency=1-state.opacity/100; runtime.edge.Thickness=state.thickness
 			if aimManual and not runtime.aimButton then
+				clearLegacyAimTextButtons()
 				local diameter=mobileAimDiameter()
 				local green=rgb(116,226,153)
 				local halo=stroke(green,5,1)
 				local edge=stroke(C.Stroke,1.7,0.28)
 				local rounded=make("UICorner",{CornerRadius=UDim.new(0,math.max(14,math.floor(diameter*0.30+0.5)))})
-				local b=make("TextButton",{Name="ToggleAim",Text="",BackgroundColor3=C.Surface2,BackgroundTransparency=0.04,AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.85,0.28),Size=UDim2.fromOffset(diameter,diameter),BorderSizePixel=0,ClipsDescendants=false,ZIndex=4,Parent=runtime.overlay},{rounded,edge})
+				local b=make("ImageButton",{Name="MobileAimControl",Image="",ImageTransparency=1,BackgroundColor3=C.Surface2,BackgroundTransparency=0.04,AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.85,0.28),Size=UDim2.fromOffset(diameter,diameter),BorderSizePixel=0,ClipsDescendants=false,ZIndex=4,Parent=runtime.overlay},{rounded,edge})
+				-- Reaproveita o acabamento do botão flutuante do próprio hub.
+				local fabGradient=G.FabBtn and G.FabBtn:FindFirstChildOfClass("UIGradient")
+				if fabGradient then
+					local fill=fabGradient:Clone()
+					fill.Name="AimSurfaceGradient"
+					fill.Parent=b
+				end
 				make("Frame",{Name="AimGlow",BackgroundTransparency=1,BorderSizePixel=0,Active=false,Size=UDim2.fromScale(1,1),ZIndex=5,Parent=b},{make("UICorner",{CornerRadius=UDim.new(0.3,0)}),halo})
 				runtime.aimButton=b; runtime.aimButtonEdge=edge; runtime.aimButtonHalo=halo; runtime.aimButtonCorner=rounded
 				local iconSize=math.floor(diameter*0.62+0.5)
