@@ -22194,9 +22194,9 @@ Ext.run(function()
 			return ok and key~=nil and key~=Enum.KeyCode.Unknown and key~=Enum.KeyCode.Escape
 				and key~=Enum.KeyCode.Backspace and key~=Enum.KeyCode.Delete
 		end
-		local defaults={assist=false,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,aimBind="MouseButton2",
+		local defaults={assist=false,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,aimBind="MouseButton2",mobileAimX=0,mobileAimY=0,
 			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,predictionAmount=100,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true,anchor=3,triggerColor=1}
-		local limits={predictionAmount={0,200},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
+		local limits={predictionAmount={0,200},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},mobileAimX={0,10000},mobileAimY={0,10000},
 			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2},anchor={1,3},triggerColor={1,27}}
 		local function validated(src)
 			local result=table.clone(defaults)
@@ -22407,6 +22407,62 @@ Ext.run(function()
 			local edge=runtime.aimButtonEdge
 			if edge then edge.Color=enabled and accent or C.Stroke; edge.Transparency=enabled and 0.1 or 0.3 end
 		end
+		-- AIM manual mobile: posição relativa à tela, limitada ao espaço visível.
+		-- A posição só é salva ao terminar um arraste; toques curtos alternam o AIM.
+		local function moveMobileAimTo(x,y)
+			local overlay,b=runtime.overlay,runtime.aimButton
+			if not overlay or not b then return end
+			local size=overlay.AbsoluteSize
+			if size.X<=0 or size.Y<=0 then return end
+			local halfW=math.max(1,b.AbsoluteSize.X,b.Size.X.Offset)/2
+			local halfH=math.max(1,b.AbsoluteSize.Y,b.Size.Y.Offset)/2
+			local minX=math.min(size.X/2,halfW+10)
+			local minY=math.min(size.Y/2,halfH+10)
+			local maxX=math.max(minX,size.X-halfW-10)
+			local maxY=math.max(minY,size.Y-halfH-10)
+			b.Position=UDim2.fromOffset(math.clamp(x,minX,maxX),math.clamp(y,minY,maxY))
+			runtime.aimOverlaySize=size
+		end
+		local function placeMobileAimButton()
+			local overlay,b=runtime.overlay,runtime.aimButton
+			if not overlay or not b or runtime.aimDragTouch then return end
+			local size=overlay.AbsoluteSize
+			if size.X<=0 or size.Y<=0 then return end
+			local custom=state.mobileAimX>0 and state.mobileAimY>0
+			local x=custom and size.X*state.mobileAimX/10000 or size.X-18-math.max(b.AbsoluteSize.X,b.Size.X.Offset)/2
+			local y=custom and size.Y*state.mobileAimY/10000 or size.Y*0.28+math.max(b.AbsoluteSize.Y,b.Size.Y.Offset)/2
+			moveMobileAimTo(x,y)
+		end
+		if touch then
+			track(UserInputService.InputChanged:Connect(function(input)
+				if input~=runtime.aimDragTouch or not runtime.aimButton then return end
+				local delta=Vector2.new(input.Position.X,input.Position.Y)-runtime.aimDragStart
+				if delta.Magnitude>9 then runtime.aimDragMoved=true end
+				if runtime.aimDragMoved then
+					local center=runtime.aimDragCenter+delta
+					moveMobileAimTo(center.X-runtime.overlay.AbsolutePosition.X,center.Y-runtime.overlay.AbsolutePosition.Y)
+				end
+			end))
+			track(UserInputService.InputEnded:Connect(function(input)
+				if input~=runtime.aimDragTouch then return end
+				local moved=runtime.aimDragMoved
+				runtime.aimDragTouch=nil
+				runtime.aimDragMoved=false
+				if moved then
+					local b,overlay=runtime.aimButton,runtime.overlay
+					if b and overlay and overlay.AbsoluteSize.X>0 and overlay.AbsoluteSize.Y>0 then
+						state.mobileAimX=math.clamp(math.floor(10000*b.Position.X.Offset/overlay.AbsoluteSize.X+0.5),1,10000)
+						state.mobileAimY=math.clamp(math.floor(10000*b.Position.Y.Offset/overlay.AbsoluteSize.Y+0.5),1,10000)
+						if scheduleSave then scheduleSave() end
+					end
+				elseif input.UserInputState~=Enum.UserInputState.Cancel and runtime.aimButton and runtime.aimButton.Visible
+					and canPlay() and state.assist and state.activation==2 then
+					runtime.mobileAimEnabled=not runtime.mobileAimEnabled
+					paintMobileAimButton()
+					if not runtime.mobileAimEnabled then runtime.target=nil; runtime.scanTime=0; clearAssistMotion() end
+				end
+			end))
+		end
 		local function syncOverlay()
 			local aimManual=Env.touch and state.assist and state.activation==2
 			local triggerManual=Env.touch and state.trigger and state.triggerMode==2
@@ -22415,6 +22471,7 @@ Ext.run(function()
 			if not visible or Destroyed then
 				if runtime.overlay then runtime.overlay:Destroy() end
 				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.indicator=nil; runtime.held=nil
+				runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 				return
 			end
 			if not runtime.overlay then
@@ -22430,18 +22487,26 @@ Ext.run(function()
 			runtime.edge.Color=palette[state.color]; runtime.edge.Transparency=1-state.opacity/100; runtime.edge.Thickness=state.thickness
 			if aimManual and not runtime.aimButton then
 				local edge=stroke(accent,1,0.3)
-				local b=make("TextButton",{Name="ToggleAim",Text="",Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-18,0.28,0),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),edge})
+				local b=make("TextButton",{Name="ToggleAim",Text="",Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.85,0.28),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),edge})
 				runtime.aimButton=b; runtime.aimButtonEdge=edge
-				b.Activated:Connect(function()
-					if not canPlay() or not state.assist or state.activation~=2 then return end
-					runtime.mobileAimEnabled=not runtime.mobileAimEnabled
-					paintMobileAimButton()
-					if not runtime.mobileAimEnabled then runtime.target=nil; runtime.scanTime=0; clearAssistMotion() end
+				b.InputBegan:Connect(function(input)
+					if input.UserInputType~=Enum.UserInputType.Touch or not canPlay() then return end
+					if runtime.aimDragTouch then return end
+					runtime.aimDragTouch=input
+					runtime.aimDragStart=Vector2.new(input.Position.X,input.Position.Y)
+					runtime.aimDragCenter=b.AbsolutePosition+b.AbsoluteSize/2
+					runtime.aimDragMoved=false
 				end)
+				placeMobileAimButton()
 			elseif not aimManual and runtime.aimButton then
 				runtime.aimButton:Destroy(); runtime.aimButton=nil; runtime.aimButtonEdge=nil
+				runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 			end
-			if runtime.aimButton then paintMobileAimButton(); runtime.aimButton.Visible=canPlay() end
+			if runtime.aimButton then
+				placeMobileAimButton()
+				paintMobileAimButton()
+				runtime.aimButton.Visible=canPlay()
+			end
 			-- O Triggerbot manual conserva o comportamento de segurar, em botão separado.
 			if triggerManual and not runtime.button then
 				local b=make("TextButton",{Name="HoldAim",Text=T("Segure para AIM"),Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-18,0.28,0),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),stroke(accent,1,0.3)})
@@ -22559,6 +22624,7 @@ Ext.run(function()
 			local usable=canPlay()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
 			if runtime.aimButton and runtime.aimButton.Visible~=usable then runtime.aimButton.Visible=usable end
+			if runtime.aimButton and runtime.overlay and runtime.aimOverlaySize~=runtime.overlay.AbsoluteSize then placeMobileAimButton() end
 			local cam=Workspace.CurrentCamera
 			if cam and runtime.fov and state.showFov then
 
@@ -22692,6 +22758,7 @@ Ext.run(function()
 			stopRuntime()
 			if runtime.overlay then runtime.overlay:Destroy(); runtime.overlay=nil end
 			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.mobileAimEnabled=false; runtime.indicator=nil
+			runtime.aimDragTouch=nil; runtime.aimDragMoved=false; runtime.aimOverlaySize=nil
 			Ext.aimMenuChanged=nil; Ext.aimDestroy=nil
 		end
 		syncAimRuntime=syncRuntime
@@ -22746,19 +22813,20 @@ Ext.run(function()
 			end
 			local function choice(g,key,caption,values,pic,fallback)
 				if key=="activation" and not touch then
-					-- O seletor e a captura ocupam a mesma linha; em largura pequena passam para baixo do título.
+					-- Ordem visual: título | bind compacta | modo. Empilhar somente se a largura exigir.
 					local row=g.add(40,nil,"aimActivation")
 					local iconFrame=iconBubble(row,pic,fallback,24,28,4)
-					local captionText=Ext.fitCaption(text({Text=caption,TextSize=13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-314,1,0),TextWrapped=true,Parent=row}),10)
-					local api=Stepper(row,{choices={1,2},index=state.activation,width=142,fmt=function(v) return T(values[v]) end,onChange=function(v) change("activation",v) end},accent,122)
+					local captionText=Ext.fitCaption(text({Text=caption,TextSize=13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-276,1,0),TextWrapped=true,Parent=row}),10)
+					local stepWidth,bindWidth,gap=142,78,8
+					local api=Stepper(row,{choices={1,2},index=state.activation,width=stepWidth,fmt=function(v) return T(values[v]) end,onChange=function(v) change("activation",v) end},accent,0)
 					local border=stroke(C.Stroke,1,0.3)
-					local bind=make("TextButton",{Name="AimAssistBind",Text="",Font=F.Semi,TextSize=12,TextColor3=C.Text,BackgroundColor3=C.Surface2,AutoButtonColor=false,BorderSizePixel=0,AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,0,0.5,0),Size=UDim2.fromOffset(112,34),Parent=row},{corner(10),border})
+					local bind=make("TextButton",{Name="AimAssistBind",Text="",Font=F.Semi,TextSize=11,TextColor3=C.Text,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundColor3=C.Surface2,AutoButtonColor=false,BorderSizePixel=0,AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,-stepWidth-gap,0.5,0),Size=UDim2.fromOffset(bindWidth,34),Parent=row},{corner(10),border})
 					local function displayBind()
-						if runtime.capturingAimBind then return "Pressione..." end
+						if runtime.capturingAimBind then return "Tecla..." end
 						local name=state.aimBind
 						if name=="" then return "Sem bind" end
 						local mouse={MouseButton1="Mouse 1",MouseButton2="Mouse 2",MouseButton3="Mouse 3"}
-						return mouse[name] or ("["..name.."]")
+						return mouse[name] or name
 					end
 					local function paintBind()
 						local capturing=runtime.capturingAimBind
@@ -22775,14 +22843,14 @@ Ext.run(function()
 					end)
 					local entry=g.layoutRows[#g.layoutRows]
 					entry.refreshGeometry=function(w)
-						local stacked=w<400
-						local narrow=w<282
-						entry.height=narrow and 126 or (stacked and 78 or 40)
+						local stacked=w<344
+						local narrow=w<stepWidth+bindWidth+gap
+						entry.height=narrow and 126 or (stacked and 80 or 40)
 						iconFrame.Position=UDim2.fromOffset(0,stacked and 2 or 4)
 						captionText.Position=UDim2.fromOffset(40,0)
-						captionText.Size=stacked and UDim2.new(1,-40,0,32) or UDim2.new(1,-314,1,0)
-						api.frame.Position=UDim2.new(1,narrow and 0 or -122,stacked and 0 or 0.5,stacked and 52 or 0)
-						bind.Position=UDim2.new(1,0,stacked and 0 or 0.5,stacked and (narrow and 100 or 52) or 0)
+						captionText.Size=stacked and UDim2.new(1,-40,0,32) or UDim2.new(1,-276,1,0)
+						api.frame.Position=UDim2.new(1,0,0,stacked and (narrow and 104 or 58) or 20)
+						bind.Position=UDim2.new(1,narrow and 0 or -stepWidth-gap,0,narrow and 58 or (stacked and 58 or 20))
 					end
 					rows.activation=function() api.Set(state.activation,true); paintBind() end
 					rows.aimBind=paintBind
