@@ -12450,26 +12450,17 @@ do
         pw_knock={"Linear","Angular","Hybrid"},
         pw_freeze={"Root","Character"},
 
-        pw_invisibility={"Clone","Displacement","Position","Physics","Freeze","Ghost"},
+        pw_invisibility={"Position","Physics"},
     }
 
+    -- Os modos remanescentes alteram somente o estado fisico do proprio personagem.
+    -- Nenhum deles cria clones, remove o Character ou altera network ownership.
+    -- Nao restaurar CFrame/velocidade antiga ao desligar: isso causaria teleportes.
     local function cleanupInvisibility()
-        if invisState.clone then pcall(function() invisState.clone:Destroy() end);invisState.clone=nil end
-        if invisState.ghostParent~=nil then
-            local c=LocalPlayer.Character
-            if c and c.Parent==nil then pcall(function() c.Parent=invisState.ghostParent end) end
-            invisState.ghostParent=nil
-        end
-        if invisState.desyncCFrame or invisState.desyncOwnerDropped then
-            local c=LocalPlayer.Character
-            local r=c and c:FindFirstChild("HumanoidRootPart")
-            if r then pcall(function() r:SetNetworkOwnershipAuto() end) end
-        end
-        invisState.offsets=nil
-        invisState.frozenCFrame=nil
-        invisState.streamTimer=nil
+        invisState.activeMethod=nil
+        invisState.character=nil
+        invisState.root=nil
         invisState.desyncCFrame=nil
-        invisState.desyncOwnerDropped=nil
     end
     local function mode(id)
         local opt=G.ById[id]
@@ -12742,81 +12733,86 @@ do
         if not h then return end
         attempt("pw_god",function() runGod(c,h,r,dt) end)
         attempt("pw_invisibility",function()
-            local m=mode("pw_invisibility")
-            if invisState.activeMethod and invisState.activeMethod~=m then cleanupInvisibility() end
-            invisState.activeMethod=m
-            if m=="Clone" then
-                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                if not invisState.clone or invisState.clone.Parent==nil then
-                    local decoy=c:Clone()
-                    for _,d in ipairs(decoy:GetDescendants()) do
-                        if d:IsA("BasePart") then d.CanCollide=false;d.CanQuery=false;d.CanTouch=false;pcall(function() d.Massless=true end)
-                        elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("BaseScript") then d:Destroy() end
-                    end
-                    decoy.Name=c.Name.."_SillyDecoyLocal"
-                    decoy.Parent=Workspace
-                    invisState.clone=decoy
-                end
-                pcall(function() invisState.clone:PivotTo(r.CFrame) end)
-                for _,p in ipairs(playerParts(c)) do setProp("pw_invisibility",p,"LocalTransparencyModifier",1) end
-                note("pw_invisibility","Clone decoy local criado · sem eco do servidor, outros clientes não o recebem","warn")
-            elseif m=="Displacement" then
-                invisState.offsets=invisState.offsets or setmetatable({},{__mode="k"})
-                local moved=0
-                for _,p in ipairs(playerParts(c)) do
-                    if p~=r then
-                        if not invisState.offsets[p] then invisState.offsets[p]=p.Position end
-                        setProp("pw_invisibility",p,"LocalTransparencyModifier",1)
-                        moved=moved+1
-                    end
-                end
-                note("pw_invisibility",moved.." parte(s) ocultada(s) localmente · hitbox real não se move","warn")
-            elseif m=="Position" then
+            local selected=mode("pw_invisibility")
+            if invisState.activeMethod~=selected or invisState.character~=c or invisState.root~=r then
+                cleanupInvisibility()
+                invisState.activeMethod=selected
+                invisState.character=c
+                invisState.root=r
+            end
+            if not r or not r:IsDescendantOf(Workspace) then
+                note("pw_invisibility","Aguardando HumanoidRootPart no Workspace","busy")
+                return
+            end
+            if r.Anchored or h.Sit or h.PlatformStand then
+                note("pw_invisibility","Pausado: personagem ancorado, sentado ou imobilizado","busy")
+                return
+            end
+            if flight or Active.mm2_airmove or Active.mv_spin then
+                note("pw_invisibility","Pausado durante movimento especial","busy")
+                return
+            end
 
-                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                local h2=c:FindFirstChildOfClass("Humanoid")
-                if not invisState.desyncCFrame then
-                    invisState.desyncCFrame=r.CFrame
-                    pcall(function() r:SetNetworkOwner(nil) end)
+            -- GetNetworkOwner e apenas consulta. SetNetworkOwner exige o servidor;
+            -- nunca tentar alterar ownership de um LocalScript/executor.
+            local hasOwner,networkOwner=pcall(function() return r:GetNetworkOwner() end)
+            if hasOwner and networkOwner~=LocalPlayer then
+                note("pw_invisibility","Sem ownership local: alteracoes fisicas nao devem replicar","warn")
+                return
+            end
+            local dir=h.MoveDirection
+            local speed=h.WalkSpeed
+            local dirLength=dir.Magnitude
+            if dirLength~=dirLength or dirLength==math.huge
+                or dirLength<0.05 or speed<=0 or speed~=speed or speed==math.huge then
+                note("pw_invisibility","Aguardando movimento para testar replicacao fisica","busy")
+                return
+            end
+            local desired=dir.Unit*math.clamp(speed,0,100)
+            local frameTime=math.clamp(dt,0,0.05)
+            if selected=="Position" then
+                -- Tentativa experimental via transform de uma assembly fisica. Essa
+                -- mudanca pode replicar como MOVIMENTO, nao como invisibilidade.
+                local cf=r.CFrame
+                local last=invisState.desyncCFrame
+                if not last or (last.Position-cf.Position).Magnitude>6 then last=cf end
+                local step=desired*frameTime
+                local pos=last.Position+step
+                pos=Vector3.new(pos.X,cf.Position.Y,pos.Z)
+                if (pos-cf.Position).Magnitude>2 then
+                    pos=cf.Position+(pos-cf.Position).Unit*2
                 end
-
-                pcall(function() r:SetNetworkOwner(nil) end)
-                local moveDir=h2 and h2.MoveDirection or Vector3.new()
-                local speed=h2 and h2.WalkSpeed or 16
-                if moveDir.Magnitude>0.05 then
-                    invisState.desyncCFrame=CFrame.new(invisState.desyncCFrame.Position+moveDir.Unit*speed*dt)*(invisState.desyncCFrame-invisState.desyncCFrame.Position)
+                local nextCF=CFrame.new(pos)*(cf-cf.Position)
+                local ok=pcall(function() r.CFrame=nextCF end)
+                if not ok then
+                    note("pw_invisibility","Position: falha ao escrever CFrame","warn")
+                    return
                 end
+                invisState.desyncCFrame=nextCF
+                note("pw_invisibility","Position: transform local aplicado; efeito remoto nao confirmado","warn")
+            elseif selected=="Physics" then
+                -- Mantem Y para nao cortar salto/queda e limita mudancas bruscas.
+                local now=r.AssemblyLinearVelocity
+                if now.X~=now.X or now.Y~=now.Y or now.Z~=now.Z
+                    or now.Magnitude==math.huge then
+                    note("pw_invisibility","Physics: velocidade invalida; operacao ignorada","warn")
+                    return
+                end
+                local current=Vector3.new(now.X,0,now.Z)
+                local delta=Vector3.new(desired.X,0,desired.Z)-current
+                local limit=math.max(5,math.min(45,math.abs(speed)*1.5))*frameTime
+                local adjustment=delta.Magnitude>limit and delta.Unit*limit or delta
+                local nextVelocity=current+adjustment
                 local ok=pcall(function()
-                    r.CFrame=invisState.desyncCFrame
-                    r.AssemblyLinearVelocity=Vector3.new()
-                    r.AssemblyAngularVelocity=Vector3.new()
+                    r.AssemblyLinearVelocity=Vector3.new(nextVelocity.X,now.Y,nextVelocity.Z)
                 end)
-                note("pw_invisibility",ok and "Desync de CFrame ativo · servidor/outros clientes presos na pose de quando a ownership caiu" or "Falha ao escrever CFrame localmente","warn")
-            elseif m=="Physics" then
-
-                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                local h2=c:FindFirstChildOfClass("Humanoid")
-                if not invisState.desyncOwnerDropped then
-                    invisState.desyncOwnerDropped=true
-                    pcall(function() r:SetNetworkOwner(nil) end)
+                if not ok then
+                    note("pw_invisibility","Physics: falha ao escrever velocidade","warn")
+                    return
                 end
-                pcall(function() r:SetNetworkOwner(nil) end)
-                local moveDir=h2 and h2.MoveDirection or Vector3.new()
-                local speed=h2 and h2.WalkSpeed or 16
-                local ok=pcall(function()
-                    local current=r.AssemblyLinearVelocity
-                    r.AssemblyLinearVelocity=Vector3.new(moveDir.X*speed,current.Y,moveDir.Z*speed)
-                end)
-                note("pw_invisibility",ok and "Desync de velocidade ativo · AssemblyLinearVelocity real não sai da sua máquina sem ownership" or "Falha ao escrever velocidade localmente","warn")
-            elseif m=="Freeze" then
-                if not r then note("pw_invisibility","Raiz do personagem ausente","warn");return end
-                if not invisState.frozenCFrame then invisState.frozenCFrame=r.CFrame end
-                setProp("pw_invisibility",r,"Anchored",true)
-                note("pw_invisibility","Raiz ancorada · replicação de movimento para o servidor para; outros veem posição congelada","warn")
-            elseif m=="Ghost" then
-                if invisState.ghostParent==nil then invisState.ghostParent=c.Parent end
-                if c.Parent~=nil then pcall(function() c.Parent=nil end) end
-                note("pw_invisibility","Modelo removido do Workspace local · estado autoritativo do servidor não é afetado","warn")
+                note("pw_invisibility","Physics: velocidade local aplicada; efeito remoto nao confirmado","warn")
+            else
+                note("pw_invisibility","Modo removido: nao oferecia invisibilidade remota","warn")
             end
         end)
         if flight then if enabled.pw_stun then release("pw_stun") end;return end
@@ -12939,7 +12935,7 @@ do
     local function localStatus() return "Local · servidor não confirmado" end
     G.POWERS_OPTIONS={}
     power("pw_god","God Mode","8 modos locais: ForceField, Health, Hybrid, Infinite Health, HealthChanged Recovery, Disable Dead State, Joint Protection e Physics Protection. Proteção no servidor não garantida.","power_god","PODERES",localStatus)
-    power("pw_invisibility","Invisibility","Clone/Displacement/Position/Physics/Freeze/Ghost: 6 técnicas de cliente distintas (escolha no seletor). Nenhuma tem replicação para outros jogadores confirmada de forma genérica — depende de FilteringEnabled, streaming e do jogo-alvo. Status mostra o que foi verificado no cliente.","power_invisible","PODERES")
+    power("pw_invisibility","Invisibility","Position/Physics: experimentos de física em partes possivelmente controladas pelo cliente. Não tornam o avatar invisível por si sós; replicação e efeito sobre outros jogadores não confirmados.","power_invisible","PODERES")
     power("pw_anti_invis","Anti Invisibility","Tenta recuperar a geometria oculta recebida pelo cliente.","power_anti_invis","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     power("pw_reveal","Reveal Invisible","Destaca modelos ocultos disponíveis no cliente.","power_reveal","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     local clip=G.ById.mv_noclip;clip.cat="PODERES";clip.icon="power_clip";G.POWERS_OPTIONS[#G.POWERS_OPTIONS+1]=clip
