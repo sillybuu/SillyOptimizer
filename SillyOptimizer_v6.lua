@@ -12435,11 +12435,14 @@ end)
 do
     local enabled, saved, stateSaved, highlights = {}, {}, {}, {}
     local connection, forceField, char, safePosition, promptStop, promptItems
+    -- Estado exclusivo do God Mode: somente uma conexao HealthChanged por Humanoid.
+    local godState={hum=nil,activeMode=nil,healthConn=nil,recovering=false}
+    local GOD_HEALTH_CAP=1000000000 -- limite finito: nao usar math.huge na barra de vida
     local elapsed, promptIndex = 0, 1
     local powerStats = {}
     local invisState = {}
     local modes = {
-        pw_god={"ForceField","Health","Hybrid"},
+        pw_god={"ForceField","Health","Hybrid","Infinite Health","HealthChanged Recovery","Disable Dead State","Joint Protection","Physics Protection"},
         pw_ragdoll={"State","Recover","Hybrid"},
         pw_trip={"State","Recover","Hybrid"},
         pw_stun={"PlatformStand","State","Hybrid"},
@@ -12605,8 +12608,123 @@ do
         for target in pairs(highlights) do if not seen[target] then destroyHighlight(target) end end
         powerStats.hidden=count
     end
+    -- Restaura exclusivamente as alteracoes feitas pelo God Mode.
+    -- Outras protecoes continuam independentes.
+    local function releaseGod()
+        if godState.healthConn then
+            godState.healthConn:Disconnect()
+            godState.healthConn=nil
+        end
+        godState.recovering=false
+        godState.hum=nil
+        godState.activeMode=nil
+        if forceField then
+            forceField:Destroy()
+            forceField=nil
+        end
+        release("pw_god")
+    end
+    local function runGod(c,h,r,dt)
+        local selected=mode("pw_god")
+        if godState.hum~=h or godState.activeMode~=selected then
+            releaseGod()
+            godState.hum=h
+            godState.activeMode=selected
+        end
+
+        if selected=="ForceField" or selected=="Hybrid" then
+            if not forceField or forceField.Parent~=c then
+                if forceField then forceField:Destroy() end
+                forceField=Instance.new("ForceField")
+                forceField.Name="SillyLocalProtection"
+                forceField.Visible=false
+                forceField.Parent=c
+            end
+        end
+        if selected=="Health" or selected=="Hybrid" then
+            if h.Health>0 and h.Health<h.MaxHealth then h.Health=h.MaxHealth end
+
+        elseif selected=="Infinite Health" then
+            if h.MaxHealth>0 and h.MaxHealth<GOD_HEALTH_CAP then
+                if not setProp("pw_god",h,"MaxHealth",GOD_HEALTH_CAP) then
+                    error("Falha ao ajustar MaxHealth")
+                end
+            end
+            local maxHealth=h.MaxHealth
+            local goal=math.min(maxHealth,GOD_HEALTH_CAP)
+            if goal>0 and h.Health>0 and h.Health<goal then h.Health=goal end
+
+        elseif selected=="HealthChanged Recovery" then
+            if not godState.healthConn then
+                local watched=h
+                godState.healthConn=watched.HealthChanged:Connect(function(health)
+                    if godState.recovering or not enabled.pw_god or godState.hum~=watched
+                        or mode("pw_god")~="HealthChanged Recovery" or LocalPlayer.Character~=c then return end
+                    -- A vida em zero ja indica morte; nao tentar ressuscitar um Humanoid morto.
+                    if health<=0 or health>=watched.MaxHealth then return end
+                    godState.recovering=true
+                    local ok,err=pcall(function()
+                        if watched.Parent and watched.Health>0 then watched.Health=watched.MaxHealth end
+                    end)
+                    godState.recovering=false
+                    if not ok then
+                        warn("[Silly Hub / God Mode / HealthChanged] "..tostring(err))
+                    end
+                end)
+                -- Cobre dano ocorrido antes da conexao ser instalada.
+                if h.Health>0 and h.Health<h.MaxHealth then h.Health=h.MaxHealth end
+            end
+
+        elseif selected=="Disable Dead State" then
+            disableState("pw_god",h,Enum.HumanoidStateType.Dead,false)
+
+        elseif selected=="Joint Protection" then
+            local joints=setProp("pw_god",h,"BreakJointsOnDeath",false)
+            local neck=setProp("pw_god",h,"RequiresNeck",false)
+            if not joints or not neck then error("Falha ao proteger propriedades das juntas") end
+
+        elseif selected=="Physics Protection" then
+            if not r then
+                note("pw_god","Physics Protection · raiz ausente","warn")
+                return
+            end
+            if r.Anchored or h.Sit or Active.mv_fly or Active.mv_cfly or Active.mm2_airmove then
+                note("pw_god","Physics Protection · pausado para movimento","busy")
+                return
+            end
+            local velocity=r.AssemblyLinearVelocity
+            local horizontal=Vector3.new(velocity.X,0,velocity.Z)
+            local horizontalLimit=math.max(95,math.min(h.WalkSpeed*3,300))
+            local downwardLimit=-65
+            local adjusted=false
+            local hSpeed=horizontal.Magnitude
+            if hSpeed>horizontalLimit and hSpeed<math.huge then
+                horizontal=horizontal*(horizontalLimit/hSpeed)
+                adjusted=true
+            end
+            local vertical=velocity.Y
+            if h.FloorMaterial==Enum.Material.Air and vertical<downwardLimit then
+                vertical=downwardLimit
+                adjusted=true
+            end
+            if adjusted then
+                r.AssemblyLinearVelocity=Vector3.new(horizontal.X,vertical,horizontal.Z)
+            end
+            if not Active.mv_spin then
+                local angular=r.AssemblyAngularVelocity
+                local angularSpeed=angular.Magnitude
+                if angularSpeed>24 and angularSpeed<math.huge then
+                    r.AssemblyAngularVelocity=angular*(24/angularSpeed)
+                    adjusted=true
+                end
+            end
+            note("pw_god",adjusted and "Physics Protection · impulso limitado" or "Physics Protection · monitorando","warn")
+            return
+        end
+        note("pw_god",selected.." · apenas cliente; servidor não confirmado","warn")
+    end
     local function releaseChar()
-        if forceField then forceField:Destroy();forceField=nil end
+        releaseGod()
         cleanupInvisibility();invisState.activeMethod=nil
         for _,id in ipairs({"pw_invisibility","pw_ragdoll","pw_stun","pw_trip","pw_freeze"}) do release(id) end
         safePosition=nil
@@ -12622,17 +12740,7 @@ do
             end
         end
         if not h then return end
-        attempt("pw_god",function()
-            local m=mode("pw_god")
-            if m~="Health" then
-                if not forceField or forceField.Parent~=c then
-                    if forceField then forceField:Destroy() end
-                    forceField=Instance.new("ForceField");forceField.Name="SillyLocalProtection";forceField.Visible=false;forceField.Parent=c
-                end
-            elseif forceField then forceField:Destroy();forceField=nil end
-            if m~="ForceField" and h.Health>0 and h.Health<h.MaxHealth then h.Health=h.MaxHealth end
-            note("pw_god",m.." local · servidor não verificado","warn")
-        end)
+        attempt("pw_god",function() runGod(c,h,r,dt) end)
         attempt("pw_invisibility",function()
             local m=mode("pw_invisibility")
             if invisState.activeMethod and invisState.activeMethod~=m then cleanupInvisibility() end
@@ -12803,7 +12911,7 @@ do
         end
         enabled[id]=nil
         powerStats[id]=nil
-        if id=="pw_god" and forceField then forceField:Destroy();forceField=nil end
+        if id=="pw_god" then releaseGod() end
         if id=="pw_reveal" then clearHighlights() end
         if id=="pw_void" then safePosition=nil end
         if id=="pw_invisibility" then cleanupInvisibility();invisState.activeMethod=nil end
@@ -12813,13 +12921,14 @@ do
     local function power(id,title,desc,icon,cat,status)
         local opt={id=id,title=title,desc=desc,icon=icon,cat=cat,manualOnly=true,custom={on=function() return toggle(id,true) end,off=function() return toggle(id,false) end},statusText=status}
         if modes[id] then
-            opt.choices=modes[id];opt.choiceIndex= #modes[id]==3 and 3 or 1
+            opt.choices=modes[id];opt.choiceIndex=(id=="pw_god" or #modes[id]==3) and 3 or 1
             if id=="pw_knock" then opt.choiceIndex=1 end
             if id=="pw_freeze" then opt.choiceIndex=1 end
             opt.statusText=function() return liveStatus(id) end
             opt.onChoice=function()
                 if enabled[id] then
-                    release(id);powerStats[id]=nil
+                    if id=="pw_god" then releaseGod() else release(id) end
+                    powerStats[id]=nil
                     if id=="pw_invisibility" then cleanupInvisibility();invisState.activeMethod=nil end
                 end
             end
@@ -12829,7 +12938,7 @@ do
     end
     local function localStatus() return "Local · servidor não confirmado" end
     G.POWERS_OPTIONS={}
-    power("pw_god","God Mode","Proteção local; dano do servidor pode prevalecer.","power_god","PODERES",localStatus)
+    power("pw_god","God Mode","8 modos locais: ForceField, Health, Hybrid, Infinite Health, HealthChanged Recovery, Disable Dead State, Joint Protection e Physics Protection. Proteção no servidor não garantida.","power_god","PODERES",localStatus)
     power("pw_invisibility","Invisibility","Clone/Displacement/Position/Physics/Freeze/Ghost: 6 técnicas de cliente distintas (escolha no seletor). Nenhuma tem replicação para outros jogadores confirmada de forma genérica — depende de FilteringEnabled, streaming e do jogo-alvo. Status mostra o que foi verificado no cliente.","power_invisible","PODERES")
     power("pw_anti_invis","Anti Invisibility","Tenta recuperar a geometria oculta recebida pelo cliente.","power_anti_invis","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
     power("pw_reveal","Reveal Invisible","Destaca modelos ocultos disponíveis no cliente.","power_reveal","PODERES",function() return (powerStats.hidden or 0).." detectado(s)" end)
@@ -21516,8 +21625,12 @@ function Ext.buildPowers(body,A,nextOrder)
     closeButton.TextSize=24
     closeButton.Activated:Connect(function() closeModal() end)
     hoverTint(closeButton,surface2)
-    local modePane=frame(popup,"ModeOptions",UDim2.fromOffset(16,82),UDim2.new(1,-32,1,-99),surface,12,73)
-    stroke(line,1,.62).Parent=modePane
+    local modePane=make("ScrollingFrame",{
+        Name="ModeOptions",Position=UDim2.fromOffset(16,82),Size=UDim2.new(1,-32,1,-99),
+        BackgroundColor3=surface,BorderSizePixel=0,ScrollBarThickness=3,
+        ScrollBarImageColor3=accent,ScrollingDirection=Enum.ScrollingDirection.Y,
+        CanvasSize=UDim2.new(),ClipsDescendants=true,ZIndex=73,Parent=popup,
+    },{corner(12),stroke(line,1,.62)})
     local pointsPane=frame(popup,"SavedPoints",UDim2.fromOffset(16,82),UDim2.new(1,-32,1,-99),dark,nil,73)
     pointsPane.BackgroundTransparency=1
     local activeModeOpt
@@ -21555,8 +21668,11 @@ function Ext.buildPowers(body,A,nextOrder)
             if child:IsA("GuiObject") then child:Destroy() end
         end
         local choices=opt.choices
+        local many=#choices>5
+        local optionH=many and (touch and 48 or 50) or math.max(24,math.min(57,(hh-106)/#choices))
+        modePane.CanvasPosition=Vector2.zero
+        modePane.CanvasSize=UDim2.fromOffset(0,#choices*optionH+8)
         for i,choice in ipairs(choices) do
-            local optionH=math.max(24,math.min(57,(hh-106)/#choices))
             local y=(i-1)*optionH
             local chosen=opt.choiceIndex==i
             local btn=click(modePane,tostring(choice),UDim2.fromOffset(7,y+2),UDim2.new(1,-14,0,optionH-4),
