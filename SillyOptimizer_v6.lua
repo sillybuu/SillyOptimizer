@@ -1379,6 +1379,8 @@ local function englishDictionary()
 	["Mostrar FOV"] = "Show FOV",
 	["AIM para NPCs · câmera e ferramentas locais."] = "NPC AIM · camera and local tools.",
 	["Segure para AIM"] = "Hold to AIM",
+	["Ativar AIM"] = "Enable AIM",
+	["Desativar AIM"] = "Disable AIM",
 	["Referência da mira"] = "Aim reference",
 	["Centro"] = "Center",
 	["Cursor (PC)"] = "Cursor (PC)",
@@ -1390,6 +1392,7 @@ local function englishDictionary()
 	["Espessura do FOV"] = "FOV thickness",
 	["Ativação"] = "Activation",
 	["Contínua"] = "Continuous",
+	["Automática"] = "Automatic",
 	["Cabeça"] = "Head",
 	["Peito"] = "Chest",
 	["Atraso (ms)"] = "Delay (ms)",
@@ -22231,7 +22234,7 @@ Ext.run(function()
 		for _,entry in ipairs(Ext.HL_COLORS) do table.insert(triggerNames,T("Pastel").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
 		for _,entry in ipairs(Ext.HL_VIVID) do table.insert(triggerNames,T("Vivas").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
 		for i,name in ipairs({"Vermelho","Laranja","Amarelo","Verde","Ciano","Azul","Roxo","Rosa","Branco"}) do table.insert(triggerNames,"MM2 · "..T(name)); triggerColors[#triggerNames]=Ext.MM2_COLORS[i] end
-		local runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0}
+		local runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0,mobileAimEnabled=false}
 		local function aimPoint(cam)
 			local vp=cam.ViewportSize
 			if not Env.touch and (state.anchor==2 or (state.anchor==3 and UserInputService.MouseBehavior==Enum.MouseBehavior.Default)) then
@@ -22330,16 +22333,28 @@ Ext.run(function()
 		end
 		local function manualHeld()
 			if not Env.touch then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
+			-- No mobile, segurar permanece exclusivo do Triggerbot manual.
 			local input=runtime.held
 			if input and (input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel) then runtime.held=nil end
 			return runtime.held~=nil
 		end
+		local function paintMobileAimButton()
+			local b=runtime.aimButton
+			if not b then return end
+			local enabled=runtime.mobileAimEnabled==true
+			b.Text=enabled and T("Desativar AIM") or T("Ativar AIM")
+			b.BackgroundColor3=enabled and C.Surface2:Lerp(accent,0.3) or C.Surface2
+			local edge=runtime.aimButtonEdge
+			if edge then edge.Color=enabled and accent or C.Stroke; edge.Transparency=enabled and 0.1 or 0.3 end
+		end
 		local function syncOverlay()
-			local manual=Env.touch and ((state.assist and state.activation==2) or (state.trigger and state.triggerMode==2))
-			local visible=state.showFov or manual or (state.trigger and state.indicator)
+			local aimManual=Env.touch and state.assist and state.activation==2
+			local triggerManual=Env.touch and state.trigger and state.triggerMode==2
+			if not aimManual then runtime.mobileAimEnabled=false end
+			local visible=state.showFov or aimManual or triggerManual or (state.trigger and state.indicator)
 			if not visible or Destroyed then
 				if runtime.overlay then runtime.overlay:Destroy() end
-				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.indicator=nil; runtime.held=nil
+				runtime.overlay=nil; runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.indicator=nil; runtime.held=nil
 				return
 			end
 			if not runtime.overlay then
@@ -22353,13 +22368,31 @@ Ext.run(function()
 			fov.Size=UDim2.fromOffset(state.fov*2,state.fov*2)
 			fov.Visible=state.showFov and state.opacity>0
 			runtime.edge.Color=palette[state.color]; runtime.edge.Transparency=1-state.opacity/100; runtime.edge.Thickness=state.thickness
-			if manual and not runtime.button then
+			if aimManual and not runtime.aimButton then
+				local edge=stroke(accent,1,0.3)
+				local b=make("TextButton",{Name="ToggleAim",Text="",Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-18,0.28,0),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),edge})
+				runtime.aimButton=b; runtime.aimButtonEdge=edge
+				b.Activated:Connect(function()
+					if not canPlay() or not state.assist or state.activation~=2 then return end
+					runtime.mobileAimEnabled=not runtime.mobileAimEnabled
+					paintMobileAimButton()
+					if not runtime.mobileAimEnabled then runtime.target=nil; runtime.scanTime=0; clearAssistMotion() end
+				end)
+			elseif not aimManual and runtime.aimButton then
+				runtime.aimButton:Destroy(); runtime.aimButton=nil; runtime.aimButtonEdge=nil
+			end
+			if runtime.aimButton then paintMobileAimButton(); runtime.aimButton.Visible=canPlay() end
+			-- O Triggerbot manual conserva o comportamento de segurar, em botão separado.
+			if triggerManual and not runtime.button then
 				local b=make("TextButton",{Name="HoldAim",Text=T("Segure para AIM"),Font=F.Bold,TextSize=14,TextColor3=C.Text,BackgroundColor3=C.Surface2,BackgroundTransparency=0.15,AutoButtonColor=false,AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-18,0.28,0),Size=UDim2.fromOffset(126,48),ZIndex=4,Parent=runtime.overlay},{corner(12),stroke(accent,1,0.3)})
 				runtime.button=b
 				b.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.Touch and canPlay() then runtime.held=input end end)
 				b.InputEnded:Connect(function(input) if runtime.held==input then runtime.held=nil end end)
-			elseif not manual and runtime.button then runtime.button:Destroy(); runtime.button=nil; runtime.held=nil end
-			if runtime.button then runtime.button.Visible=canPlay() end
+			elseif not triggerManual and runtime.button then runtime.button:Destroy(); runtime.button=nil; runtime.held=nil end
+			if runtime.button then
+				runtime.button.Position=UDim2.new(1,-18,0.28,aimManual and 56 or 0)
+				runtime.button.Visible=canPlay()
+			end
 			if state.trigger and state.indicator and not runtime.indicator then
 				runtime.indicator=make("Frame",{Name="TriggerIndicator",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,0,0.5,16),Size=UDim2.fromOffset(7,7),BackgroundColor3=C.Good,BorderSizePixel=0,Visible=false,Parent=runtime.overlay},{corner("full")})
 			elseif not (state.trigger and state.indicator) and runtime.indicator then runtime.indicator:Destroy(); runtime.indicator=nil end
@@ -22465,6 +22498,7 @@ Ext.run(function()
 		local function step(dt)
 			local usable=canPlay()
 			if runtime.button and runtime.button.Visible~=usable then runtime.button.Visible=usable end
+			if runtime.aimButton and runtime.aimButton.Visible~=usable then runtime.aimButton.Visible=usable end
 			local cam=Workspace.CurrentCamera
 			if cam and runtime.fov and state.showFov then
 
@@ -22495,7 +22529,7 @@ Ext.run(function()
 				if not inSight(cam,part,model) then return nil,nil,"occluded" end
 				return part,pixels
 			end
-			if state.assist and (state.activation==1 or held) then
+			if state.assist and (state.activation==1 or (Env.touch and runtime.mobileAimEnabled) or (not Env.touch and held)) then
 				if runtime.aimTargetMode~=state.target then
 					runtime.target=nil; runtime.scanTime=0; clearAssistMotion()
 					runtime.aimTargetMode=state.target
@@ -22595,7 +22629,7 @@ Ext.run(function()
 		Ext.aimDestroy=function()
 			stopRuntime()
 			if runtime.overlay then runtime.overlay:Destroy(); runtime.overlay=nil end
-			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.indicator=nil
+			runtime.fov=nil; runtime.edge=nil; runtime.button=nil; runtime.aimButton=nil; runtime.aimButtonEdge=nil; runtime.mobileAimEnabled=false; runtime.indicator=nil
 			Ext.aimMenuChanged=nil; Ext.aimDestroy=nil
 		end
 		syncAimRuntime=syncRuntime
@@ -22704,7 +22738,7 @@ Ext.run(function()
 			end
 			local assist=group("Aim Assist","aim_bullseye",nil,"assist")
 			slider(assist,"smooth","Smooth (%)",0,100,1,"aim_smooth",nil)
-			choice(assist,"activation","Ativação",{"Contínua","Manual"},"layout","layout")
+			choice(assist,"activation","Ativação",{"Automática","Manual"},"layout","layout")
 			choice(assist,"anchor","Referência da mira",{"Centro","Cursor (PC)","Automático"},"aim_target",nil)
 			choice(assist,"target","Target",{"Crosshair","Distance"},"aim_target",nil)
 			choice(assist,"lockOn","Lock On",{"Cabeça","Peito"},"aim_lock","lock")
