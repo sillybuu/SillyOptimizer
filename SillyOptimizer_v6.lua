@@ -22185,7 +22185,16 @@ Ext.run(function()
 
 	do
 		local touch,accent=Env.touch,A
-		local defaults={assist=false,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,
+		-- Apenas os inputs efetivamente expostos pelo cliente entram na configuração.
+		local function validAimBind(name)
+			if type(name)~="string" or #name>40 then return false end
+			if name=="" then return true end
+			if name=="MouseButton1" or name=="MouseButton2" or name=="MouseButton3" then return true end
+			local ok,key=pcall(function() return Enum.KeyCode[name] end)
+			return ok and key~=nil and key~=Enum.KeyCode.Unknown and key~=Enum.KeyCode.Escape
+				and key~=Enum.KeyCode.Backspace and key~=Enum.KeyCode.Delete
+		end
+		local defaults={assist=false,smooth=40,fov=120,showFov=false,color=1,opacity=80,thickness=2,activation=1,aimBind="MouseButton2",
 			target=1,lockOn=1,visibleOnly=true,teamCheck=true,prediction=false,predictionAmount=100,trigger=false,delay=100,rangeMode=1,range=100,triggerMode=1,indicator=true,anchor=3,triggerColor=1}
 		local limits={predictionAmount={0,200},smooth={0,100},fov={30,300},color={1,5},opacity={0,100},thickness={1,6},activation={1,2},
 			target={1,2},lockOn={1,2},delay={0,500},rangeMode={1,2},range={10,500},triggerMode={1,2},anchor={1,3},triggerColor={1,27}}
@@ -22195,6 +22204,7 @@ Ext.run(function()
 			for k,v in pairs(defaults) do
 				local n=src[k]
 				if type(v)=="boolean" and type(n)=="boolean" then result[k]=n
+				elseif k=="aimBind" and validAimBind(n) then result[k]=n
 				elseif type(v)=="number" and type(n)=="number" and n==n and limits[k] then
 					result[k]=math.clamp(math.floor(n+0.5),limits[k][1],limits[k][2])
 				end
@@ -22212,8 +22222,12 @@ Ext.run(function()
 		local redraw=function() end
 		local updateTriggerSample=function() end
 		local syncAimRuntime=function() end
+		local runtime
 		local function change(key,value)
 			state[key]=value
+			if runtime and (key=="aimBind" or key=="activation" or key=="assist") then
+				runtime.pcAimHeld=false
+			end
 			redraw()
 			syncAimRuntime()
 			if scheduleSave then scheduleSave() end
@@ -22234,7 +22248,7 @@ Ext.run(function()
 		for _,entry in ipairs(Ext.HL_COLORS) do table.insert(triggerNames,T("Pastel").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
 		for _,entry in ipairs(Ext.HL_VIVID) do table.insert(triggerNames,T("Vivas").." · "..T(entry[1])); triggerColors[#triggerNames]=entry[2] end
 		for i,name in ipairs({"Vermelho","Laranja","Amarelo","Verde","Ciano","Azul","Roxo","Rosa","Branco"}) do table.insert(triggerNames,"MM2 · "..T(name)); triggerColors[#triggerNames]=Ext.MM2_COLORS[i] end
-		local runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0,mobileAimEnabled=false}
+		runtime={humanoids={},signals={},bound=false,scanTime=0,triggerTime=0,clock=0,mobileAimEnabled=false,pcAimHeld=false,capturingAimBind=false}
 		local function aimPoint(cam)
 			local vp=cam.ViewportSize
 			if not Env.touch and (state.anchor==2 or (state.anchor==3 and UserInputService.MouseBehavior==Enum.MouseBehavior.Default)) then
@@ -22337,6 +22351,52 @@ Ext.run(function()
 			local input=runtime.held
 			if input and (input.UserInputState==Enum.UserInputState.End or input.UserInputState==Enum.UserInputState.Cancel) then runtime.held=nil end
 			return runtime.held~=nil
+		end
+		-- AIM no PC tem bind própria; Triggerbot continua independente, com o hold original.
+		local function matchesAimBind(input)
+			local bind=state.aimBind
+			if bind=="" or not input then return false end
+			if input.UserInputType==Enum.UserInputType.Keyboard then
+				return input.KeyCode~=Enum.KeyCode.Unknown and input.KeyCode.Name==bind
+			end
+			return input.UserInputType.Name==bind
+		end
+		local function finishAimBindCapture()
+			runtime.capturingAimBind=false
+			if runtime.paintAimBind then runtime.paintAimBind() end
+		end
+		if not touch then
+			track(UserInputService.InputBegan:Connect(function(input)
+				if Destroyed then return end
+				if runtime.capturingAimBind then
+					if not (G.isOpen and Gui.Enabled) then finishAimBindCapture(); return end
+					if UserInputService:GetFocusedTextBox() then return end
+					local bind
+					if input.UserInputType==Enum.UserInputType.Keyboard then
+						local key=input.KeyCode
+						if key==Enum.KeyCode.Escape then finishAimBindCapture(); return end
+						if key==Enum.KeyCode.Backspace or key==Enum.KeyCode.Delete then bind=""
+						elseif key.Name==Prefs.keybind then toast("Tecla reservada para abrir o menu.",C.Warn); return
+						else bind=key.Name end
+					elseif input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.MouseButton2 or input.UserInputType==Enum.UserInputType.MouseButton3 then
+						bind=input.UserInputType.Name
+					end
+					if not validAimBind(bind) then return end
+					finishAimBindCapture()
+					change("aimBind",bind)
+					return
+				end
+				if state.assist and state.activation==2 and matchesAimBind(input) and canPlay()
+					and not (input.UserInputType==Enum.UserInputType.Keyboard and input.KeyCode.Name==Prefs.keybind) then
+					runtime.pcAimHeld=true
+				end
+			end))
+			track(UserInputService.InputEnded:Connect(function(input)
+				if matchesAimBind(input) then runtime.pcAimHeld=false end
+			end))
+			track(UserInputService.WindowFocusReleased:Connect(function()
+				runtime.pcAimHeld=false
+			end))
 		end
 		local function paintMobileAimButton()
 			local b=runtime.aimButton
@@ -22529,7 +22589,7 @@ Ext.run(function()
 				if not inSight(cam,part,model) then return nil,nil,"occluded" end
 				return part,pixels
 			end
-			if state.assist and (state.activation==1 or (Env.touch and runtime.mobileAimEnabled) or (not Env.touch and held)) then
+			if state.assist and (state.activation==1 or (Env.touch and runtime.mobileAimEnabled) or (not Env.touch and runtime.pcAimHeld)) then
 				if runtime.aimTargetMode~=state.target then
 					runtime.target=nil; runtime.scanTime=0; clearAssistMotion()
 					runtime.aimTargetMode=state.target
@@ -22602,7 +22662,7 @@ Ext.run(function()
 		end
 		local function pauseRuntime()
 			if runtime.bound then RunService:UnbindFromRenderStep(renderName); runtime.bound=false end
-			resetTrigger(); runtime.target=nil; runtime.scanTime=0; runtime.held=nil
+			resetTrigger(); runtime.target=nil; runtime.scanTime=0; runtime.held=nil; runtime.pcAimHeld=false
 			clearAssistMotion(); runtime.aimTargetMode=nil
 			runtime.predictionSampleAt=nil; runtime.predictionLatency=nil
 			if runtime.character then runtime.character=nil; params.FilterDescendantsInstances={} end
@@ -22624,7 +22684,9 @@ Ext.run(function()
 			end
 		end
 		Ext.aimMenuChanged=function()
-			runtime.held=nil; syncRuntime()
+			runtime.held=nil; runtime.pcAimHeld=false
+			finishAimBindCapture()
+			syncRuntime()
 		end
 		Ext.aimDestroy=function()
 			stopRuntime()
@@ -22683,6 +22745,50 @@ Ext.run(function()
 				rows[key]=function() api.Set(state[key],true) end
 			end
 			local function choice(g,key,caption,values,pic,fallback)
+				if key=="activation" and not touch then
+					-- O seletor e a captura ocupam a mesma linha; em largura pequena passam para baixo do título.
+					local row=g.add(40,nil,"aimActivation")
+					local iconFrame=iconBubble(row,pic,fallback,24,28,4)
+					local captionText=Ext.fitCaption(text({Text=caption,TextSize=13,Font=F.Semi,TextColor3=C.Text,Position=UDim2.fromOffset(40,0),Size=UDim2.new(1,-314,1,0),TextWrapped=true,Parent=row}),10)
+					local api=Stepper(row,{choices={1,2},index=state.activation,width=142,fmt=function(v) return T(values[v]) end,onChange=function(v) change("activation",v) end},accent,122)
+					local border=stroke(C.Stroke,1,0.3)
+					local bind=make("TextButton",{Name="AimAssistBind",Text="",Font=F.Semi,TextSize=12,TextColor3=C.Text,BackgroundColor3=C.Surface2,AutoButtonColor=false,BorderSizePixel=0,AnchorPoint=Vector2.new(1,0.5),Position=UDim2.new(1,0,0.5,0),Size=UDim2.fromOffset(112,34),Parent=row},{corner(10),border})
+					local function displayBind()
+						if runtime.capturingAimBind then return "Pressione..." end
+						local name=state.aimBind
+						if name=="" then return "Sem bind" end
+						local mouse={MouseButton1="Mouse 1",MouseButton2="Mouse 2",MouseButton3="Mouse 3"}
+						return mouse[name] or ("["..name.."]")
+					end
+					local function paintBind()
+						local capturing=runtime.capturingAimBind
+						bind.Text=displayBind()
+						bind.TextColor3=capturing and accent or C.Text
+						bind.BackgroundColor3=capturing and C.Surface2:Lerp(accent,0.17) or C.Surface2
+						border.Color=capturing and accent or C.Stroke
+					end
+					runtime.paintAimBind=paintBind
+					bind.Activated:Connect(function()
+						if not G.isOpen then return end
+						runtime.capturingAimBind=not runtime.capturingAimBind
+						paintBind()
+					end)
+					local entry=g.layoutRows[#g.layoutRows]
+					entry.refreshGeometry=function(w)
+						local stacked=w<400
+						local narrow=w<282
+						entry.height=narrow and 126 or (stacked and 78 or 40)
+						iconFrame.Position=UDim2.fromOffset(0,stacked and 2 or 4)
+						captionText.Position=UDim2.fromOffset(40,0)
+						captionText.Size=stacked and UDim2.new(1,-40,0,32) or UDim2.new(1,-314,1,0)
+						api.frame.Position=UDim2.new(1,narrow and 0 or -122,stacked and 0 or 0.5,stacked and 52 or 0)
+						bind.Position=UDim2.new(1,0,stacked and 0 or 0.5,stacked and (narrow and 100 or 52) or 0)
+					end
+					rows.activation=function() api.Set(state.activation,true); paintBind() end
+					rows.aimBind=paintBind
+					paintBind()
+					return
+				end
 				local row=g.add(touch and 48 or 40,320,"choice")
 				label(row,caption,164,pic,fallback)
 				local indices={}; for i=1,#values do indices[i]=i end
@@ -22827,6 +22933,7 @@ Ext.run(function()
 			redraw=function()
 				updateTriggerSample()
 				rows.color()
+				if rows.aimBind then rows.aimBind() end
 				circle.Visible=state.showFov
 				local scale=math.max(0.01,G.FitScale.Scale)
 				local available=math.max(1,math.min(preview.AbsoluteSize.X/scale-16,preview.AbsoluteSize.Y/scale-26))
@@ -22847,6 +22954,7 @@ Ext.run(function()
 				local rows=g.layoutRows
 				while i<=#rows do
 					local first=rows[i]
+					if first.refreshGeometry then first.refreshGeometry(available) end
 					local count,height=1,first.height
 					if first.minWidth then
 						local maxCols=first.kind=="action" and 3 or 2
