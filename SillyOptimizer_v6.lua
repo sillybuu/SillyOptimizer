@@ -21141,13 +21141,23 @@ end
 function Ext.buildPowers(body,A,nextOrder)
     -- Apresentação da aba Powers. As rotinas de powers e de waypoints permanecem as originais.
     local touch=Env.touch
-    local accent=rgb(255,176,194)
-    local dark=rgb(15,15,17)
-    local surface=rgb(32,32,35)
-    local surface2=rgb(40,40,43)
-    local line=rgb(67,67,71)
-    local muted=rgb(182,182,190)
-    local white=rgb(250,250,250)
+    -- C ja corresponde a Prefs.theme; A e o acento da propria aba Universal.
+    -- O reinicio do tema reconstrói esta aba com a paleta selecionada.
+    local accent=A
+    local dark=C.Bg
+    local surface=C.Surface
+    local surface2=C.Surface2
+    local line=C.Stroke
+    local muted=C.Sub
+    local white=C.Text
+    local inactive=C.Off
+    local faint=C.Dim
+    local cardTop=surface:Lerp(surface2,0.34)
+    local cardBottom=surface:Lerp(dark,0.16)
+
+    local function animate(inst,seconds,props,instant)
+        return tween(inst,(instant or not G.isOpen or not Gui.Enabled) and 0 or seconds,props,EASE.Quart,DIR.Out)
+    end
     local itemH=touch and 56 or 57
     local catH=54
     local gap=touch and 11 or 13
@@ -21174,22 +21184,33 @@ function Ext.buildPowers(body,A,nextOrder)
         local image=Ext.icon(holder,name,size,color or muted)
         return holder,image
     end
+    local function hoverTint(button,base)
+        -- A conexao pertence ao proprio botao e desaparece quando ele e destruido.
+        button.MouseEnter:Connect(function()
+            if not Destroyed then animate(button,.14,{BackgroundColor3=base:Lerp(base==accent and white or accent,.13)}) end
+        end)
+        button.MouseLeave:Connect(function()
+            if not Destroyed then animate(button,.15,{BackgroundColor3=base}) end
+        end)
+    end
 
     -- Toda a aba é um único painel, com duas colunas no PC e seções recolhíveis no celular.
     local root=frame(body,"PowersPreviewLayout",UDim2.new(),UDim2.new(1,-2,0,1),dark,19)
     root.LayoutOrder=nextOrder()
-    stroke(line,1,0.35).Parent=root
+    local rootEdge=stroke(line,1,.27)
+    rootEdge.Parent=root
     local head=frame(root,"Header",UDim2.new(),UDim2.new(1,0,0,77),dark,nil,2)
     head.BackgroundTransparency=1
     label(head,"Powers",UDim2.fromOffset(19,14),UDim2.fromOffset(180,34),F.Bold,touch and 26 or 29,white)
-    local statusDot=frame(head,"ActiveDot",UDim2.fromOffset(21,56),UDim2.fromOffset(8,8),accent,"full",3)
+    local statusDot=frame(head,"ActiveDot",UDim2.fromOffset(21,56),UDim2.fromOffset(8,8),faint,"full",3)
     local activeText=label(head,"0 ativos",UDim2.fromOffset(35,50),UDim2.fromOffset(150,21),F.Semi,12,muted)
     local openPoints=click(head,"",UDim2.new(1,-150,0,17),UDim2.fromOffset(133,43),surface2,11)
     local pointsCount=label(openPoints,"Pontos   0",UDim2.fromOffset(42,0),UDim2.new(1,-46,1,0),F.Semi,touch and 13 or 14,white,5)
     local pointGlyph=pictogram(openPoints,"power_waypoint",18,white)
     pointGlyph.Position=UDim2.fromOffset(14,12)
     pointGlyph.ZIndex=5
-    stroke(line,1,0.35).Parent=openPoints
+    stroke(line,1,0.28).Parent=openPoints
+    hoverTint(openPoints,surface2)
     divider(root,77,2)
 
     local categories={
@@ -21203,10 +21224,11 @@ function Ext.buildPowers(body,A,nextOrder)
 
     for index,category in ipairs(categories) do
         local section=frame(root,"PowersGroup"..index,UDim2.new(),UDim2.fromOffset(1,1),surface,16,2)
-        section.ClipsDescendants=true
-        local gradient=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(35,35,38)),ColorSequenceKeypoint.new(1,rgb(28,28,31))})
+        -- Nao recortar o UIStroke dos filhos: ele extrapola meio pixel do retangulo.
+        section.ClipsDescendants=false
+        local gradient=ColorSequence.new({ColorSequenceKeypoint.new(0,cardTop),ColorSequenceKeypoint.new(1,cardBottom)})
         make("UIGradient",{Color=gradient,Rotation=118,Parent=section})
-        local sectionEdge=stroke(line,1,0.40)
+        local sectionEdge=stroke(line,1,.24)
         sectionEdge.Parent=section
         local bar=click(section,"",UDim2.new(),UDim2.new(1,0,0,catH),nil,nil,3)
         local title=label(bar,category.title,UDim2.fromOffset(16,0),UDim2.new(1,-150,1,0),F.Bold,touch and 17 or 19,white,4)
@@ -21214,11 +21236,12 @@ function Ext.buildPowers(body,A,nextOrder)
         mini.TextXAlignment=Enum.TextXAlignment.Right
         local arrow=label(bar,"⌄",UDim2.new(1,-27,0,0),UDim2.fromOffset(18,catH),F.Bold,19,muted,4)
         arrow.TextXAlignment=Enum.TextXAlignment.Center
-        local group=frame(section,"Rows",UDim2.fromOffset(0,catH),UDim2.new(1,0,0,1),surface,nil,2)
+        local group=frame(section,"Rows",UDim2.fromOffset(1,catH),UDim2.new(1,-2,0,1),surface,16,2)
         group.BackgroundTransparency=1
-        corner(16).Parent=group
+        -- As linhas ficam contidas durante a expansao, sem cortar a borda externa.
+        group.ClipsDescendants=true
         make("UIGradient",{Color=gradient,Rotation=118,Parent=group})
-        local groupEdge=stroke(line,1,0.40)
+        local groupEdge=stroke(line,1,.24)
         groupEdge.Parent=group
         groupEdge.Enabled=false
         local sec={frame=section,category=category,group=group,mini=mini,arrow=arrow,rows={},sectionEdge=sectionEdge,groupEdge=groupEdge}
@@ -21226,15 +21249,20 @@ function Ext.buildPowers(body,A,nextOrder)
         bar.Activated:Connect(function()
             if not updateLayout or not sec.mobile then return end
             category.open=not category.open
-            updateLayout()
+            updateLayout(true)
             if G.syncRows then G.syncRows() end
         end)
         for _,opt in ipairs(G.POWERS_OPTIONS) do
             if opt.cat==category.id then
                 local position=#sec.rows*itemH
-                local row=frame(group,"Power_"..opt.id,UDim2.fromOffset(0,position),UDim2.new(1,0,0,itemH),surface,nil,3)
+                local row=frame(group,"Power_"..opt.id,UDim2.fromOffset(0,position),UDim2.new(1,0,0,itemH),surface2,nil,3)
                 row.BackgroundTransparency=1
                 if #sec.rows>0 then divider(row,0,4) end
+                local activeTint=frame(row,"ActiveTint",UDim2.fromOffset(7,4),UDim2.new(1,-14,1,-8),surface2:Lerp(accent,.22),9,3)
+                activeTint.BackgroundTransparency=1
+                local activeMark=frame(row,"ActiveMark",UDim2.new(0,3,.5,0),UDim2.fromOffset(3,0),accent,2,4)
+                activeMark.AnchorPoint=Vector2.new(0,.5)
+                activeMark.BackgroundTransparency=1
                 local iconHolder,iconImage=pictogram(row,opt.icon,22,muted)
                 iconHolder.Position=UDim2.fromOffset(14,math.floor((itemH-24)/2))
                 iconHolder.ZIndex=4
@@ -21246,16 +21274,28 @@ function Ext.buildPowers(body,A,nextOrder)
                     mode.TextXAlignment=Enum.TextXAlignment.Right
                 end
                 local switchHit=click(row,"",UDim2.new(1,-62,0,0),UDim2.fromOffset(62,itemH),nil,nil,5)
-                local trackSwitch=frame(switchHit,"Track",UDim2.new(0.5,-22,0.5,-13),UDim2.fromOffset(45,26),rgb(84,84,88),"full",6)
+                local trackSwitch=frame(switchHit,"Track",UDim2.new(.5,-22, .5,-13),UDim2.fromOffset(45,26),inactive,"full",6)
                 local knob=frame(trackSwitch,"Knob",UDim2.fromOffset(3,3),UDim2.fromOffset(20,20),white,"full",7)
                 local rowAPI={frame=row,accent=accent,locked=opt.locked==true}
-                local value=false
-                local function paint(v)
-                    value=v==true
-                    trackSwitch.BackgroundColor3=value and accent or rgb(84,84,88)
-                    knob.Position=UDim2.fromOffset(value and 22 or 3,3)
+                local value=nil
+                local function paint(v,instant)
+                    local enabled=v==true
+                    if value==enabled then return end
+                    value=enabled
+                    local duration=instant and 0 or .20
+                    animate(trackSwitch,duration,{BackgroundColor3=enabled and accent or inactive},instant)
+                    animate(knob,duration,{Position=UDim2.fromOffset(enabled and 22 or 3,3)},instant)
+                    animate(activeTint,duration,{BackgroundTransparency=enabled and .71 or 1},instant)
+                    animate(activeMark,duration,{
+                        Size=UDim2.fromOffset(3,enabled and 27 or 0),
+                        BackgroundTransparency=enabled and 0 or 1,
+                    },instant)
+                    animate(iconHolder,duration,{
+                        BackgroundTransparency=enabled and .86 or 1,
+                        BackgroundColor3=accent,
+                    },instant)
                     if typeof(iconImage)=="Instance" and iconImage:IsA("ImageLabel") then
-                        iconImage.ImageColor3=value and accent or muted
+                        animate(iconImage,duration,{ImageColor3=enabled and accent or muted},instant)
                     end
                 end
                 function rowAPI.Set(v)
@@ -21284,7 +21324,7 @@ function Ext.buildPowers(body,A,nextOrder)
                     if updateSummary then updateSummary() end
                 end
                 rowAPI.SetLocked(opt.locked)
-                paint(Active[opt.id] and not rowAPI.locked)
+                paint(Active[opt.id] and not rowAPI.locked,true)
                 switchHit.Activated:Connect(rowAPI.Toggle)
                 titleButton.Activated:Connect(function()
                     if opt.choices then openModes(opt) else rowAPI.Toggle() end
@@ -21299,7 +21339,7 @@ function Ext.buildPowers(body,A,nextOrder)
                 G.registerRow(opt.id,rowAPI)
             end
         end
-        group.Size=UDim2.new(1,0,0,#sec.rows*itemH)
+        group.Size=UDim2.new(1,-2,0,#sec.rows*itemH)
     end
 
     updateSummary=function()
@@ -21314,83 +21354,135 @@ function Ext.buildPowers(body,A,nextOrder)
             end
         end
         activeText.Text=tostring(total)..(total==1 and " ativo" or " ativos")
-        statusDot.BackgroundColor3=total>0 and accent or rgb(119,119,126)
+        if statusDot.BackgroundColor3~=(total>0 and accent or faint) then
+            animate(statusDot,.17,{BackgroundColor3=total>0 and accent or faint})
+        end
         for n,sec in ipairs(sections) do
             sec.mini.Text=counts[n]>0 and (counts[n]..(counts[n]==1 and " ativo" or " ativos")) or ""
         end
     end
 
-    updateLayout=function()
+    local layoutVersion=0
+    updateLayout=function(transition)
+        layoutVersion+=1
+        local version=layoutVersion
         local scale=math.max(.01,G.FitScale.Scale)
-        local width=root.AbsoluteSize.X/scale
+        -- A largura do body nao muda durante o tween da altura do root.
+        local width=body.AbsoluteSize.X/scale-2
         if width<=2 then return end
         local two=width>=695
         local inset=touch and 10 or 17
         local inner=width-inset*2
         local y=88
-        for n,sec in ipairs(sections) do
+        local smooth=transition==true and not Prefs.reduceMotion and not G.performanceReduceMotion
+        local duration=smooth and .24 or 0
+        for _,sec in ipairs(sections) do
             sec.mobile=not two
             sec.arrow.Visible=not two
             sec.mini.Visible=not two
-            sec.group.Visible=two or sec.category.open
+            local expanded=two or sec.category.open
             sec.frame.BackgroundTransparency=two and 1 or 0
             sec.sectionEdge.Enabled=not two
             sec.group.BackgroundTransparency=two and 0 or 1
             sec.groupEdge.Enabled=two
-            local rowsH=(two or sec.category.open) and #sec.rows*itemH or 0
-            local height=catH+rowsH
-            sec.frame.Size=UDim2.fromOffset(two and (inner-gap)/2 or inner,height)
-            sec.group.Size=UDim2.new(1,0,0,rowsH)
-            sec.arrow.Text=sec.category.open and "⌃" or "⌄"
+            local rowsH=expanded and #sec.rows*itemH or 0
+            sec.targetHeight=catH+rowsH
+            if expanded then sec.group.Visible=true end
+            animate(sec.frame,duration,{Size=UDim2.fromOffset(two and (inner-gap)/2 or inner,sec.targetHeight)},not smooth)
+            local groupTween=animate(sec.group,duration,{Size=UDim2.new(1,-2,0,rowsH)},not smooth)
+            animate(sec.arrow,.19,{Rotation=sec.category.open and 180 or 0},not smooth)
+            if not expanded then
+                if groupTween then
+                    groupTween.Completed:Once(function(state)
+                        if version==layoutVersion and state==Enum.PlaybackState.Completed and not sec.category.open and not two then
+                            sec.group.Visible=false
+                        end
+                    end)
+                else
+                    sec.group.Visible=false
+                end
+            end
         end
         if two then
-            sections[1].frame.Position=UDim2.fromOffset(inset,y)
-            sections[2].frame.Position=UDim2.fromOffset(inset+(inner+gap)/2,y)
-            sections[3].frame.Position=UDim2.fromOffset(inset,y+sections[1].frame.Size.Y.Offset+gap)
-            y+=math.max(sections[1].frame.Size.Y.Offset+gap+sections[3].frame.Size.Y.Offset,sections[2].frame.Size.Y.Offset)
+            animate(sections[1].frame,duration,{Position=UDim2.fromOffset(inset,y)},not smooth)
+            animate(sections[2].frame,duration,{Position=UDim2.fromOffset(inset+(inner+gap)/2,y)},not smooth)
+            animate(sections[3].frame,duration,{Position=UDim2.fromOffset(inset,y+sections[1].targetHeight+gap)},not smooth)
+            y+=math.max(sections[1].targetHeight+gap+sections[3].targetHeight,sections[2].targetHeight)
         else
             for _,sec in ipairs(sections) do
-                sec.frame.Position=UDim2.fromOffset(inset,y)
-                y+=sec.frame.Size.Y.Offset+gap
+                animate(sec.frame,duration,{Position=UDim2.fromOffset(inset,y)},not smooth)
+                y+=sec.targetHeight+gap
             end
             y-=gap
         end
-        root.Size=UDim2.new(1,-2,0,y+18)
+        animate(root,duration,{Size=UDim2.new(1,-2,0,y+18)},not smooth)
     end
-    track(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateLayout))
-    track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(updateLayout))
+    track(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateLayout(false) end))
+    track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(function() updateLayout(false) end))
 
     -- Janela da aba (não aparece nas outras sub-abas).
     local page=G.Pages[G.TI.universal]
-    local shade=frame(page,"PowersModalBackdrop",UDim2.new(),UDim2.fromScale(1,1),rgb(4,4,5),nil,70)
+    local shade=frame(page,"PowersModalBackdrop",UDim2.new(),UDim2.fromScale(1,1),dark:Lerp(C.Black,.6),nil,70)
     shade.Visible=false
     shade.BackgroundTransparency=.20
     shade.Active=true
     local dismiss=click(shade,"",UDim2.new(),UDim2.fromScale(1,1),nil,nil,71)
-    local popup=frame(shade,"PowersModal",UDim2.new(.5,0,.5,0),UDim2.fromOffset(620,470),dark,20,72)
+    local popup=make("CanvasGroup",{
+        Name="PowersModal",Position=UDim2.new(.5,0,.5,0),
+        Size=UDim2.fromOffset(620,470),BackgroundColor3=dark,
+        BorderSizePixel=0,ZIndex=72,Active=true,GroupTransparency=0,Parent=shade,
+    },{corner(20),stroke(line,1,.18)})
     popup.AnchorPoint=Vector2.new(.5,.5)
-    popup.Active=true
-    stroke(line,1,0.20).Parent=popup
-    local function closeModal() shade.Visible=false end
-    dismiss.Activated:Connect(closeModal)
+    local popupScale=make("UIScale",{Scale=1,Parent=popup})
+    local modalVersion=0
+    local function closeModal(instant)
+        if not shade.Visible then return end
+        modalVersion+=1
+        local version=modalVersion
+        local smooth=instant~=true and not Prefs.reduceMotion and not G.performanceReduceMotion
+        if not smooth then
+            shade.Visible=false
+            popupScale.Scale=1
+            popup.GroupTransparency=0
+            return
+        end
+        animate(shade,.18,{BackgroundTransparency=1})
+        animate(popupScale,.18,{Scale=.965})
+        local finishing=animate(popup,.18,{GroupTransparency=1})
+        if finishing then
+            finishing.Completed:Once(function(state)
+                if version==modalVersion and state==Enum.PlaybackState.Completed and shade.Parent then
+                    shade.Visible=false
+                    popup.GroupTransparency=0
+                    popupScale.Scale=1
+                end
+            end)
+        else
+            shade.Visible=false
+        end
+    end
+    dismiss.Activated:Connect(function() closeModal() end)
     track(root:GetPropertyChangedSignal("Visible"):Connect(function()
-        if not root.Visible then closeModal() end
+        if not root.Visible then closeModal(true) end
     end))
     track(page:GetPropertyChangedSignal("Visible"):Connect(function()
-        if not page.Visible then closeModal() end
+        if not page.Visible then closeModal(true) end
     end))
     local modalTitle=label(popup,"",UDim2.fromOffset(20,12),UDim2.new(1,-90,0,34),F.Bold,23,white,75)
     local modalSub=label(popup,"",UDim2.fromOffset(21,45),UDim2.new(1,-90,0,20),F.Reg,13,muted,75)
     local closeButton=click(popup,"×",UDim2.new(1,-59,0,15),UDim2.fromOffset(40,40),surface2,"full",76)
     closeButton.TextSize=24
-    closeButton.Activated:Connect(closeModal)
+    closeButton.Activated:Connect(function() closeModal() end)
+    hoverTint(closeButton,surface2)
     local modePane=frame(popup,"ModeOptions",UDim2.fromOffset(16,82),UDim2.new(1,-32,1,-99),surface,12,73)
+    stroke(line,1,.62).Parent=modePane
     local pointsPane=frame(popup,"SavedPoints",UDim2.fromOffset(16,82),UDim2.new(1,-32,1,-99),dark,nil,73)
     pointsPane.BackgroundTransparency=1
     local activeModeOpt
     local function openModal(kind)
         modePane.Visible=kind=="modes"
         pointsPane.Visible=kind=="points"
+        modalVersion+=1
         shade.Visible=true
         local ratio=page.AbsoluteSize.X/math.max(.01,G.FitScale.Scale)
         local h=page.AbsoluteSize.Y/math.max(.01,G.FitScale.Scale)
@@ -21399,8 +21491,16 @@ function Ext.buildPowers(body,A,nextOrder)
         local modeHeight=activeModeOpt and (#activeModeOpt.choices*56+107) or 350
         local hh=math.max(185,math.min(h-18,kind=="modes" and modeHeight or (narrow and 565 or 486)))
         popup.Size=UDim2.fromOffset(ww,hh)
-        popup.Position=narrow and UDim2.new(.5,0,1,-4) or UDim2.fromScale(.5,.5)
+        local target=narrow and UDim2.new(.5,0,1,-4) or UDim2.fromScale(.5,.5)
         popup.AnchorPoint=Vector2.new(.5,narrow and 1 or .5)
+        local smooth=not Prefs.reduceMotion and not G.performanceReduceMotion
+        popup.Position=smooth and target+UDim2.fromOffset(0,16) or target
+        popup.GroupTransparency=smooth and 1 or 0
+        popupScale.Scale=smooth and .96 or 1
+        shade.BackgroundTransparency=smooth and 1 or .20
+        animate(shade,.19,{BackgroundTransparency=.20},not smooth)
+        animate(popup,.24,{Position=target,GroupTransparency=0},not smooth)
+        animate(popupScale,.24,{Scale=1},not smooth)
         return ww,hh,narrow
     end
 
@@ -21417,22 +21517,32 @@ function Ext.buildPowers(body,A,nextOrder)
             local optionH=math.max(24,math.min(57,(hh-106)/#choices))
             local y=(i-1)*optionH
             local chosen=opt.choiceIndex==i
-            local btn=click(modePane,tostring(choice),UDim2.fromOffset(0,y),UDim2.new(1,0,0,optionH),chosen and surface2 or nil,nil,74)
+            local btn=click(modePane,tostring(choice),UDim2.fromOffset(7,y+2),UDim2.new(1,-14,0,optionH-4),
+                chosen and surface2:Lerp(accent,.14) or surface2,10,74)
             btn.TextColor3=chosen and accent or white
             btn.TextXAlignment=Enum.TextXAlignment.Left
             btn.TextSize=14
-            local inset=make("UIPadding",{PaddingLeft=UDim.new(0,17),PaddingRight=UDim.new(0,16),Parent=btn})
+            make("UIPadding",{PaddingLeft=UDim.new(0,17),PaddingRight=UDim.new(0,16),Parent=btn})
+            local edge=stroke(chosen and accent or line,1,chosen and .14 or .72)
+            edge.Parent=btn
             if chosen then
-                stroke(accent,1,0.15).Parent=btn
-                corner(11).Parent=btn
                 label(btn,"✓",UDim2.new(1,-33,0,0),UDim2.fromOffset(20,btn.Size.Y.Offset),F.Bold,18,accent,75)
-            elseif i>1 then
-                divider(btn,0,75)
+            else
+                hoverTint(btn,surface2)
             end
             btn.Activated:Connect(function()
+                animate(btn,.12,{BackgroundColor3=surface2:Lerp(accent,.25),TextColor3=accent})
+                animate(edge,.12,{Color=accent,Transparency=.08})
                 setChoice(opt,choice)
                 if scheduleSave then scheduleSave() end
-                closeModal()
+                if Prefs.reduceMotion or G.performanceReduceMotion then
+                    closeModal()
+                else
+                    local openedVersion=modalVersion
+                    G.delay(.12,function()
+                        if not Destroyed and modalVersion==openedVersion then closeModal() end
+                    end)
+                end
             end)
         end
     end
@@ -21448,6 +21558,7 @@ function Ext.buildPowers(body,A,nextOrder)
     local saveButton=click(pointsPane,"Salvar posição",UDim2.new(1,-155,0,0),UDim2.fromOffset(155,46),accent,11,75)
     saveButton.TextColor3=dark
     saveButton.TextSize=13
+    hoverTint(saveButton,accent)
     local list=make("ScrollingFrame",{Name="WaypointList",Position=UDim2.fromOffset(0,67),Size=UDim2.new(.5,-7,1,-97),BackgroundColor3=surface,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=accent,CanvasSize=UDim2.new(),ZIndex=74,ClipsDescendants=true,Parent=pointsPane},{corner(13),stroke(line,1,.4)})
     local details=frame(pointsPane,"WaypointDetails",UDim2.new(.5,7,0,67),UDim2.new(.5,-7,1,-97),surface,13,74)
     stroke(line,1,.4).Parent=details
@@ -21459,7 +21570,9 @@ function Ext.buildPowers(body,A,nextOrder)
     local goButton=click(details,"Ir ao ponto",UDim2.fromOffset(13,111),UDim2.new(1,-26,0,43),accent,10,75)
     goButton.TextColor3=dark
     local deleteButton=click(details,"Excluir ponto",UDim2.fromOffset(13,165),UDim2.new(1,-26,0,43),surface2,10,75)
-    deleteButton.TextColor3=rgb(255,148,155)
+    deleteButton.TextColor3=C.Warn
+    hoverTint(goButton,accent)
+    hoverTint(deleteButton,surface2)
     local message=label(pointsPane,"",UDim2.new(0,0,1,-22),UDim2.new(1,0,0,21),F.Reg,12,muted,75)
     message.TextXAlignment=Enum.TextXAlignment.Center
     local info=text({Text="",TextSize=12,TextColor3=muted,Size=UDim2.fromOffset(1,1),Visible=false,Parent=pointsPane})
@@ -21481,7 +21594,12 @@ function Ext.buildPowers(body,A,nextOrder)
         list.CanvasSize=UDim2.fromOffset(0,math.max(54,n*56))
         for i,point in ipairs(Ext.waypoints) do
             local chosen=i==selected
-            local b=click(list,"",UDim2.fromOffset(0,(i-1)*56),UDim2.new(1,0,0,56),chosen and surface2 or nil,nil,75)
+            local b=click(list,"",UDim2.fromOffset(0,(i-1)*56),UDim2.new(1,0,0,56),surface2,nil,75)
+            b.BackgroundTransparency=chosen and 0 or 1
+            if chosen then
+                b.BackgroundColor3=surface2
+                animate(b,.20,{BackgroundColor3=surface2:Lerp(accent,.18)})
+            end
             local waypointGlyph=pictogram(b,"power_waypoint",18,chosen and accent or muted)
             waypointGlyph.Position=UDim2.fromOffset(14,18)
             waypointGlyph.ZIndex=76
