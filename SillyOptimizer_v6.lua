@@ -21152,9 +21152,10 @@ function Ext.buildPowers(body,A,nextOrder)
     local white=C.Text
     local inactive=C.Off
     local faint=C.Dim
-    -- Usar a cor real do tema, sem UIGradient colorido: no Roblox,
-    -- UIGradient.Color multiplica BackgroundColor3 e escurece a superfície.
-    local glassSurfaceAlpha=Prefs.theme=="glass" and .12 or 0
+    -- A superficie de cada card utiliza um token da paleta, nao um preto fixo.
+    -- O painel usa C.Bg e os cards C.Surface2, mantendo contraste em todos os temas.
+    local cardSurface=surface2
+    local cardAlpha=Prefs.theme=="glass" and .12 or 0
 
     local function animate(inst,seconds,props,instant)
         return tween(inst,(instant or not G.isOpen or not Gui.Enabled) and 0 or seconds,props,EASE.Quart,DIR.Out)
@@ -21195,8 +21196,10 @@ function Ext.buildPowers(body,A,nextOrder)
         end)
     end
 
-    -- Toda a aba é um único painel, com duas colunas no PC e seções recolhíveis no celular.
-    local root=frame(body,"PowersPreviewLayout",UDim2.new(),UDim2.new(1,-2,0,1),dark,19)
+    -- A aba fica dentro de um ScrollingFrame com UIPadding. Size.X.Scale=1
+    -- ignorava as margens na geometria das colunas e fazia o card direito vazar.
+    -- A largura do painel é calculada da área de conteúdo real do body.
+    local root=frame(body,"PowersPreviewLayout",UDim2.new(),UDim2.new(1,-38,0,1),dark,19)
     root.LayoutOrder=nextOrder()
     local rootEdge=stroke(line,1,.27)
     rootEdge.Parent=root
@@ -21224,7 +21227,7 @@ function Ext.buildPowers(body,A,nextOrder)
     local updateLayout,updateSummary,openModes
 
     for index,category in ipairs(categories) do
-        local section=frame(root,"PowersGroup"..index,UDim2.new(),UDim2.fromOffset(1,1),surface,16,2)
+        local section=frame(root,"PowersGroup"..index,UDim2.new(),UDim2.fromOffset(1,1),cardSurface,16,2)
         -- A moldura é uma superfície única da paleta, sem sobreposição de gradientes.
         section.ClipsDescendants=false
         local sectionEdge=stroke(line,1,.24)
@@ -21235,7 +21238,7 @@ function Ext.buildPowers(body,A,nextOrder)
         mini.TextXAlignment=Enum.TextXAlignment.Right
         local arrow=label(bar,"⌄",UDim2.new(1,-27,0,0),UDim2.fromOffset(18,catH),F.Bold,19,muted,4)
         arrow.TextXAlignment=Enum.TextXAlignment.Center
-        local group=frame(section,"Rows",UDim2.fromOffset(1,catH),UDim2.new(1,-2,0,1),surface,16,2)
+        local group=frame(section,"Rows",UDim2.fromOffset(1,catH),UDim2.new(1,-2,0,1),cardSurface,16,2)
         group.BackgroundTransparency=1
         -- No desktop este frame desenha o card; no celular a seção é o card.
         -- O recorte só é necessário durante a expansão das seções no celular.
@@ -21361,14 +21364,27 @@ function Ext.buildPowers(body,A,nextOrder)
         end
     end
 
+    local bodyPadding=body:FindFirstChildOfClass("UIPadding")
+    local function contentWidth()
+        -- Medida em unidades locais (antes do UIScale). O UIPadding desloca a
+        -- posição do filho, mas seu Size.Scale não deve incluir essa área.
+        local scale=math.max(.01,G.FitScale.Scale)
+        local bodyWidth=body.AbsoluteSize.X/scale
+        if bodyWidth<=2 then return 0 end
+        local left,right=0,0
+        if bodyPadding then
+            left=bodyPadding.PaddingLeft.Offset+bodyPadding.PaddingLeft.Scale*bodyWidth
+            right=bodyPadding.PaddingRight.Offset+bodyPadding.PaddingRight.Scale*bodyWidth
+        end
+        local scrollbar=body.ScrollBarThickness>0 and (body.ScrollBarThickness+2) or 0
+        return math.max(1,bodyWidth-left-right-scrollbar-2)
+    end
+
     local layoutVersion=0
     updateLayout=function(transition)
         layoutVersion+=1
         local version=layoutVersion
-        -- O body possui UIPadding: AbsoluteSize do ScrollingFrame inclui as margens.
-        -- O root já representa a largura útil real, inclusive após UIScale.
-        local scale=math.max(.01,G.FitScale.Scale)
-        local width=root.AbsoluteSize.X/scale
+        local width=contentWidth()
         if width<=2 then return end
         local two=width>=695
         local inset=touch and 10 or 17
@@ -21380,9 +21396,11 @@ function Ext.buildPowers(body,A,nextOrder)
             sec.arrow.Visible=not two
             sec.mini.Visible=not two
             local expanded=two or sec.category.open
-            sec.frame.BackgroundTransparency=two and 1 or glassSurfaceAlpha
+            sec.frame.BackgroundColor3=cardSurface
+            sec.group.BackgroundColor3=cardSurface
+            sec.frame.BackgroundTransparency=two and 1 or cardAlpha
             sec.sectionEdge.Enabled=not two
-            sec.group.BackgroundTransparency=two and glassSurfaceAlpha or 1
+            sec.group.BackgroundTransparency=two and cardAlpha or 1
             sec.groupEdge.Enabled=two
             sec.group.ClipsDescendants=not two
             local rowsH=expanded and #sec.rows*itemH or 0
@@ -21418,7 +21436,11 @@ function Ext.buildPowers(body,A,nextOrder)
             end
             y-=gap
         end
-        animate(root,duration,{Size=UDim2.new(1,-2,0,y+18)},not smooth)
+        -- Root e colunas compartilham a mesma referência geométrica.
+        -- Descartar a escala X evita depender do UIPadding/UIScale na resolução
+        -- dos UDim2 de cada descendente; somente a altura é animada.
+        root.Size=UDim2.fromOffset(width,root.Size.Y.Offset)
+        animate(root,duration,{Size=UDim2.fromOffset(width,y+18)},not smooth)
     end
     -- A largura útil pode mudar sem que a largura externa do ScrollingFrame mude
     -- (por exemplo, a mudança de padding ou o primeiro ciclo de layout).
@@ -21431,6 +21453,10 @@ function Ext.buildPowers(body,A,nextOrder)
         end
     end))
     track(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateLayout(false) end))
+    if bodyPadding then
+        track(bodyPadding:GetPropertyChangedSignal("PaddingLeft"):Connect(function() updateLayout(false) end))
+        track(bodyPadding:GetPropertyChangedSignal("PaddingRight"):Connect(function() updateLayout(false) end))
+    end
     track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(function() updateLayout(false) end))
 
     -- Janela da aba (não aparece nas outras sub-abas).
