@@ -21152,8 +21152,9 @@ function Ext.buildPowers(body,A,nextOrder)
     local white=C.Text
     local inactive=C.Off
     local faint=C.Dim
-    local cardTop=surface:Lerp(surface2,0.34)
-    local cardBottom=surface:Lerp(dark,0.16)
+    -- Usar a cor real do tema, sem UIGradient colorido: no Roblox,
+    -- UIGradient.Color multiplica BackgroundColor3 e escurece a superfície.
+    local glassSurfaceAlpha=Prefs.theme=="glass" and .12 or 0
 
     local function animate(inst,seconds,props,instant)
         return tween(inst,(instant or not G.isOpen or not Gui.Enabled) and 0 or seconds,props,EASE.Quart,DIR.Out)
@@ -21224,10 +21225,8 @@ function Ext.buildPowers(body,A,nextOrder)
 
     for index,category in ipairs(categories) do
         local section=frame(root,"PowersGroup"..index,UDim2.new(),UDim2.fromOffset(1,1),surface,16,2)
-        -- Nao recortar o UIStroke dos filhos: ele extrapola meio pixel do retangulo.
+        -- A moldura é uma superfície única da paleta, sem sobreposição de gradientes.
         section.ClipsDescendants=false
-        local gradient=ColorSequence.new({ColorSequenceKeypoint.new(0,cardTop),ColorSequenceKeypoint.new(1,cardBottom)})
-        make("UIGradient",{Color=gradient,Rotation=118,Parent=section})
         local sectionEdge=stroke(line,1,.24)
         sectionEdge.Parent=section
         local bar=click(section,"",UDim2.new(),UDim2.new(1,0,0,catH),nil,nil,3)
@@ -21238,9 +21237,9 @@ function Ext.buildPowers(body,A,nextOrder)
         arrow.TextXAlignment=Enum.TextXAlignment.Center
         local group=frame(section,"Rows",UDim2.fromOffset(1,catH),UDim2.new(1,-2,0,1),surface,16,2)
         group.BackgroundTransparency=1
-        -- As linhas ficam contidas durante a expansao, sem cortar a borda externa.
-        group.ClipsDescendants=true
-        make("UIGradient",{Color=gradient,Rotation=118,Parent=group})
+        -- No desktop este frame desenha o card; no celular a seção é o card.
+        -- O recorte só é necessário durante a expansão das seções no celular.
+        group.ClipsDescendants=false
         local groupEdge=stroke(line,1,.24)
         groupEdge.Parent=group
         groupEdge.Enabled=false
@@ -21366,13 +21365,13 @@ function Ext.buildPowers(body,A,nextOrder)
     updateLayout=function(transition)
         layoutVersion+=1
         local version=layoutVersion
+        -- O body possui UIPadding: AbsoluteSize do ScrollingFrame inclui as margens.
+        -- O root já representa a largura útil real, inclusive após UIScale.
         local scale=math.max(.01,G.FitScale.Scale)
-        -- A largura do body nao muda durante o tween da altura do root.
-        local width=body.AbsoluteSize.X/scale-2
+        local width=root.AbsoluteSize.X/scale
         if width<=2 then return end
         local two=width>=695
         local inset=touch and 10 or 17
-        local inner=width-inset*2
         local y=88
         local smooth=transition==true and not Prefs.reduceMotion and not G.performanceReduceMotion
         local duration=smooth and .24 or 0
@@ -21381,14 +21380,18 @@ function Ext.buildPowers(body,A,nextOrder)
             sec.arrow.Visible=not two
             sec.mini.Visible=not two
             local expanded=two or sec.category.open
-            sec.frame.BackgroundTransparency=two and 1 or 0
+            sec.frame.BackgroundTransparency=two and 1 or glassSurfaceAlpha
             sec.sectionEdge.Enabled=not two
-            sec.group.BackgroundTransparency=two and 0 or 1
+            sec.group.BackgroundTransparency=two and glassSurfaceAlpha or 1
             sec.groupEdge.Enabled=two
+            sec.group.ClipsDescendants=not two
             local rowsH=expanded and #sec.rows*itemH or 0
             sec.targetHeight=catH+rowsH
             if expanded then sec.group.Visible=true end
-            animate(sec.frame,duration,{Size=UDim2.fromOffset(two and (inner-gap)/2 or inner,sec.targetHeight)},not smooth)
+            -- UDim2 relativo impede que as colunas ultrapassem a borda do root.
+            local colScale=two and .5 or 1
+            local colOffset=two and -(inset+gap/2) or -2*inset
+            animate(sec.frame,duration,{Size=UDim2.new(colScale,colOffset,0,sec.targetHeight)},not smooth)
             local groupTween=animate(sec.group,duration,{Size=UDim2.new(1,-2,0,rowsH)},not smooth)
             animate(sec.arrow,.19,{Rotation=sec.category.open and 180 or 0},not smooth)
             if not expanded then
@@ -21405,7 +21408,7 @@ function Ext.buildPowers(body,A,nextOrder)
         end
         if two then
             animate(sections[1].frame,duration,{Position=UDim2.fromOffset(inset,y)},not smooth)
-            animate(sections[2].frame,duration,{Position=UDim2.fromOffset(inset+(inner+gap)/2,y)},not smooth)
+            animate(sections[2].frame,duration,{Position=UDim2.new(.5,gap/2,0,y)},not smooth)
             animate(sections[3].frame,duration,{Position=UDim2.fromOffset(inset,y+sections[1].targetHeight+gap)},not smooth)
             y+=math.max(sections[1].targetHeight+gap+sections[3].targetHeight,sections[2].targetHeight)
         else
@@ -21417,6 +21420,16 @@ function Ext.buildPowers(body,A,nextOrder)
         end
         animate(root,duration,{Size=UDim2.new(1,-2,0,y+18)},not smooth)
     end
+    -- A largura útil pode mudar sem que a largura externa do ScrollingFrame mude
+    -- (por exemplo, a mudança de padding ou o primeiro ciclo de layout).
+    local observedRootWidth=root.AbsoluteSize.X
+    track(root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        local currentWidth=root.AbsoluteSize.X
+        if math.abs(currentWidth-observedRootWidth)>.5 then
+            observedRootWidth=currentWidth
+            updateLayout(false)
+        end
+    end))
     track(body:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() updateLayout(false) end))
     track(G.FitScale:GetPropertyChangedSignal("Scale"):Connect(function() updateLayout(false) end))
 
