@@ -4776,14 +4776,16 @@ Ext.run(function()
 	-- Never write back from a game property callback. Track the latest game value for restore.
 	function Ext.watchStudioProperty(signal,inst,key,expected,remember)
 		local pending,closed,lastChange,lastWrite,retries=nil,false,0,-math.huge,0
+		local pendingSince=0
 		local function settle()
 			pending=nil
 			if closed or Destroyed then return end
 			local target=expected()
 			if target==nil then return end
 			local now=os.clock()
-			if now-lastChange<.16 then
-				pending=G.delay(.2,settle)
+			-- Keep the debounce, but never wait forever for a game that updates every frame.
+			if now-lastChange<.16 and now-pendingSince<.35 then
+				pending=G.delay(.05,settle)
 				return
 			end
 			local ok,cur=pcall(function() return inst[key] end)
@@ -4802,6 +4804,7 @@ Ext.run(function()
 			remember(cur)
 			lastChange=os.clock()
 			if not pending then
+				pendingSince=lastChange
 				pending=G.delay(retries>=2 and lastChange-lastWrite<1.5 and 1.2 or .2,settle)
 			end
 		end)
@@ -5483,7 +5486,80 @@ Ext.run(function()
 		end
 		if batch.weather then verify(refreshWeather()) end
 	end
+	-- The game may keep driving ClockTime (and reinstall Sky objects) every frame.
+	-- Enforce only currently selected local visual overrides, after its render updates.
+	local visualGuardName="SillyStudioVisualGuard_"..HttpService:GenerateGUID(false)
+	local visualGuardDue=0
+	local function visualGuard()
+		if Destroyed or Ext.studioBatch then return end
+		if Active.vis_time then
+			local selected=TIMES[Ext.time]
+			if selected then
+				local current=Lighting.ClockTime
+				if not same(current,selected.v) then
+					local saved=G.Saved.vis_time
+					if saved and saved[Lighting] then saved[Lighting].ClockTime=current end
+					Lighting.ClockTime=selected.v
+				end
+			end
+		end
+		-- Shader/Fullbright overrides share this table with Studio lighting controls.
+		for key,wanted in pairs(lightingRequests) do
+			if wanted~=nil then
+				local current=Lighting[key]
+				if not same(current,wanted) then
+					lightingOriginal[key]=current
+					Lighting[key]=wanted
+				end
+			end
+		end
+		if not Active.vis_sky or not SKY.current then return end
+		local currentSky=SKY.current
+		if currentSky.Parent~=Lighting then
+			local restored=pcall(function() currentSky.Parent=Lighting end)
+			if not restored then
+				local index=SKY.index
+				SKY.current,SKY.index=nil,nil
+				if index and Ext.skyReady(index) then
+					local chosen=Ext.sky
+					Ext.sky=index
+					commitSky()
+					Ext.sky=chosen
+				end
+				currentSky=SKY.current
+			end
+		end
+		if not currentSky then return end
+		local now=os.clock()
+		if now<visualGuardDue then return end
+		visualGuardDue=now+.12
+		-- Competing skies can be reparented or recreated by the game after selection.
+		for _,sky in ipairs(Lighting:GetChildren()) do
+			if sky:IsA("Sky") and sky~=currentSky and not sky:GetAttribute("SillyFx") then
+				SKY.moved[sky]=SKY.moved[sky] or Lighting
+				sky.Parent=nil
+			end
+		end
+		local selected=SKIES[SKY.index]
+		if selected then
+			for key,value in pairs(selected.faces) do
+				if currentSky[key]~=value then currentSky[key]=value end
+			end
+			if selected.noBodies then
+				if currentSky.CelestialBodiesShown then currentSky.CelestialBodiesShown=false end
+				if currentSky.StarCount~=3000 then currentSky.StarCount=3000 end
+			end
+			if selected.sun and currentSky.SunAngularSize~=selected.sun then currentSky.SunAngularSize=selected.sun end
+		end
+	end
+	local visualGuardBound=pcall(function()
+		RunService:BindToRenderStep(visualGuardName,Enum.RenderPriority.Last.Value+100,visualGuard)
+	end)
+	local visualGuardConnection
+	if not visualGuardBound then visualGuardConnection=RunService.RenderStepped:Connect(visualGuard) end
 	Ext.studioRelease=function()
+		if visualGuardBound then pcall(function() RunService:UnbindFromRenderStep(visualGuardName) end)
+		elseif visualGuardConnection then visualGuardConnection:Disconnect();visualGuardConnection=nil end
 		stopWeather() globalOff() managePostFX(false)
 		for _,group in ipairs(order) do release(group) end
 		skyOff();lightingSync()
